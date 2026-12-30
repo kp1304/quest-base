@@ -70,7 +70,6 @@ switch ($in['op'] ?? 'save') {
             'seen' => (int) $h['seen_at'],
             'version' => (int) $h['version'],
             'paired' => (int) $h['paired_at'],
-            'ssh' => $h['ssh'] === '' ? null : array_diff_key(json_decode($h['ssh'], true), ['hostkey' => 0]),
             'online' => $h['seen_at'] > time() - 90 || in_array($h['host'], $busy, true),
         ], q('SELECT * FROM helpers ORDER BY host'));
         out(200, ['version' => (int) @file_get_contents(__DIR__ . '/../VERSION'), 'passkeys' => count(passkeys()), 'helpers' => $helpers, 'phones' => q('SELECT host, seen_at AS seen FROM phones'), 'jobs' => q('SELECT id, host, model, label, status FROM jobs ORDER BY id')]);
@@ -93,7 +92,6 @@ switch ($in['op'] ?? 'save') {
     case 'disconnect': // the token stops working at once
         q('DELETE FROM helpers WHERE host = ?', [(string) ($in['host'] ?? '')]);
         q('DELETE FROM jobs WHERE host = ?', [(string) ($in['host'] ?? '')]);
-        ssh_changed(); // the others stop accepting its SSH key
         out(200, ['ok' => true]);
 
     case 'ask':
@@ -127,8 +125,6 @@ $id = $in['id'] ?? null;
 if (!is_string($id) || !preg_match('/\A[\w-]{1,80}\z/', $id) || !array_key_exists('data', $in)) {
     out(422, ['error' => 'Needs an id and data']);
 }
-$address = fn () => array_column(q("SELECT coalesce(json_extract(data, '$.ssh'), '') AS a FROM items WHERE id = ?", [$id]), 'a')[0] ?? '';
-$before = $address();
 if ($in['data'] === null) {
     q('DELETE FROM items WHERE id = ?', [$id]);
 } elseif (is_array($in['data']) && in_array($in['data']['t'] ?? '', ['asset', 'upkeep', 'quest', 'service', 'key'], true)) {
@@ -136,5 +132,4 @@ if ($in['data'] === null) {
 } else {
     out(422, ['error' => 'Unknown item type']);
 }
-$address() === $before || ssh_changed();
 out(200, ['ok' => true]);

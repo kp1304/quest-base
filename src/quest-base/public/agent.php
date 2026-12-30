@@ -1,7 +1,6 @@
 <?php
-// Where helpers call in. A helper can fetch its own AI tasks, send answers, send its own scan
-// and, if you turned that on, share its public SSH key and get the list of the others.
-// It cannot read your items, and this file never sends commands.
+// Where helpers call in. A helper can fetch its own AI tasks, send answers, and
+// send its own scan. It cannot read your items, and this file never sends commands.
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 
@@ -41,8 +40,7 @@ if ($do === 'pair') {
     $ok = q('DELETE FROM pair_codes WHERE code_hash = ? AND expires_at >= ? RETURNING 1', [hash('sha256', (string) ($_SERVER['HTTP_X_QUEST_CODE'] ?? '')), time()]);
     $ok || out(401, ['error' => 'That code was used already or has expired. Get a new command from the website']);
     $token = bin2hex(random_bytes(24));
-    q('INSERT INTO helpers (host, token_hash, paired_at) VALUES (?, ?, ?) ON CONFLICT(host) DO UPDATE SET token_hash = excluded.token_hash, paired_at = excluded.paired_at, scanned_at = 0, seen_at = 0, ssh = \'\'', [$host, hash('sha256', $token), time()]);
-    ssh_changed(); // a reinstalled computer: the others drop its old key
+    q('INSERT INTO helpers (host, token_hash, paired_at) VALUES (?, ?, ?) ON CONFLICT(host) DO UPDATE SET token_hash = excluded.token_hash, paired_at = excluded.paired_at, scanned_at = 0, seen_at = 0', [$host, hash('sha256', $token), time()]);
     header('Content-Type: text/plain');
     exit($token);
 }
@@ -80,10 +78,6 @@ switch ($do) {
                 header('X-Quest-Do: scan');
                 out(200, ['ok' => true]);
             }
-            if (q("SELECT 1 FROM helpers WHERE host = ? AND ssh <> '' AND ssh_seen <> ?", [$host, ssh_rev()])) {
-                header('X-Quest-Do: ssh');
-                out(200, ['ok' => true]);
-            }
             if (time() >= $end) {
                 header('X-Quest-Do: wait');
                 out(200, ['ok' => true]);
@@ -98,15 +92,6 @@ switch ($do) {
             [$error ? 'error' : 'done', $error ? null : $content, $error, (int) ($_GET['job'] ?? 0), $host, 'running']);
         q('UPDATE helpers SET seen_at = ? WHERE host = ?', [time(), $host]);
         out(200, ['ok' => true]);
-
-    case 'ssh': // only a computer where you turned this on sends it
-        $in = body(32768);
-        $new = ($in['on'] ?? null) === 1 ? json_encode(ssh_report($in)) : '';
-        q('UPDATE helpers SET ssh = ? WHERE host = ? AND ssh <> ? RETURNING 1', [$new, $host, $new]) && ssh_changed();
-        q('UPDATE helpers SET ssh_seen = ?, seen_at = ? WHERE host = ?', [ssh_rev(), time(), $host]);
-        header('Content-Type: text/plain');
-        header('Cache-Control: no-store');
-        exit($new === '' ? "quest-ssh 1\nend\n" : ssh_list($host));
 
     case 'scan':
         $in = body(262144);

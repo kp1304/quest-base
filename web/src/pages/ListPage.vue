@@ -41,7 +41,7 @@ const add = () => newItem(list.value.type, route.page === 'quests' && LINES[filt
   <div class="grid gap-5">
     <PageHeader :title="list.title">
       <Button v-if="route.page === 'gear' && isPhone()" variant="secondary" @click="openDialog('phone')"><Smartphone />{{ app.items[myPhone()] ? 'Update this phone' : 'Add this phone' }}</Button>
-      <Button v-if="route.page === 'keys' && app.mode === 'server'" variant="secondary" @click="openDialog('ssh')"><Link />Connect devices</Button>
+      <Button v-if="route.page === 'keys'" variant="secondary" @click="openDialog('ssh')"><Link />Connect devices</Button>
       <Button v-if="route.page === 'licences'" variant="secondary" @click="newItem('asset', { kind: 'domain' })"><Plus />Add domain</Button>
       <Button @click="add"><Plus />{{ list.add }}</Button>
     </PageHeader>

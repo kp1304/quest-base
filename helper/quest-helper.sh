@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
 # Quest base helper for Linux and macOS. Needs only bash and curl.
-#   install [--ssh] [--updates OWNER/REPO] URL CODE [CF_ID CF_SECRET] [NAME]   connect this computer (the website writes this for you)
+#   install [--updates OWNER/REPO] URL CODE [CF_ID CF_SECRET] [NAME]   connect this computer (the website writes this for you)
 #   show        print exactly what a scan would send
 #   copy        copy a scan, to paste under "Import a scan"
-#   ssh on|off  share this computer's public SSH key with your other computers, and accept theirs
 #   uninstall   stop and remove the helper
 # It calls out to your website and opens no ports. It lists Ollama
 # models, passes AI tasks to Ollama on this computer, and sends a scan. It cannot run
-# commands for the website. After "ssh on" it also keeps your other computers' public
-# keys in ~/.ssh, usable from private networks only. With --updates it keeps itself up
-# to date from that GitHub repository, never from the website. It never sends private
-# SSH keys, and for cron jobs it reads the schedule and program name only.
-VER=5
+# commands for the website. With --updates it keeps itself up to date from that GitHub
+# repository, never from the website. It never sends private SSH keys, and for cron
+# jobs it reads the schedule and program name only.
+VER=6
 set -u
 export LC_ALL=C
 OLLAMA=${OLLAMA_URL:-http://127.0.0.1:11434}
@@ -158,7 +156,7 @@ stop() {
 }
 
 install_helper() {
-  repo=""; share=""; while :; do case ${1:-} in --updates) repo=${2:-}; shift 2 || exit 1;; --ssh) share=1; shift;; *) break;; esac; done
+  repo=""; while :; do case ${1:-} in --updates) repo=${2:-}; shift 2 || exit 1;; --ssh) shift;; *) break;; esac; done
   [ $# -ge 2 ] || { echo "Copy the full command from the website."; exit 1; }
   url=${1%/}; code=$2; shift 2; id=""; secret=""
   if [ $# -ge 2 ]; then id=$1; secret=$2; shift 2; fi
@@ -174,7 +172,6 @@ install_helper() {
   rm -f "$conf/repo"; if printf %s "$repo" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then printf %s "$repo" > "$conf/repo"; fi
   cat "$src" > "$app.new" && chmod 700 "$app.new" && mv "$app.new" "$app"
   stop
-  [ -z "$share" ] || ssh_on
   if [ "$(uname)" = Darwin ]; then
     mkdir -p "$(dirname "$plist")"
     cat > "$plist" <<X
@@ -195,11 +192,6 @@ X
   echo "$host is connected. It will appear on the website in a moment."
 }
 
-# Shares this computer's public SSH key, and accepts the ones of your other computers.
-# The website sends names, addresses and public keys as plain words. Each is checked
-# here, and this file writes the settings, so the website cannot slip in an option.
-NETS='127.0.0.0/8,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fc00::/7,fe80::/10'
-is_key() { [[ $1 =~ ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com)$ && $2 =~ ^[A-Za-z0-9+/]+=*$ && ${#2} -ge 40 && ${#2} -lt 3000 ]]; }
 my_address() { # ZeroTier first, because it works away from home too
   if [ "$(uname)" = Darwin ]; then
     a=$(ifconfig 2>/dev/null | awk '/^[a-z]/{i=$1} /inet /&&i~/^(feth|zt)/{print $2;exit}')
@@ -210,64 +202,15 @@ my_address() { # ZeroTier first, because it works away from home too
   fi
   printf %s "$a"
 }
-# Prints file $1 without the lines Quest base put there. An unfinished block is left alone.
+# Versions 4 and 5 could share SSH keys. That is gone, so take its lines out again.
 others_lines() { [ ! -f "$1" ] || awk '$0=="# quest-base start"{if(b!="")printf "%s",b;b=$0"\n";on=1;next} on{b=b $0"\n";if($0=="# quest-base end"){b="";on=0}next} {print} END{printf "%s",b}' "$1"; }
-# Replaces file $1 with file $2, in one step, and only when they differ.
 swap() { if cmp -s "$1" "$2"; then rm -f "$2"; elif [ -L "$1" ]; then cat "$2" > "$1"; rm -f "$2"; else chmod 600 "$2"; mv -f "$2" "$1"; fi; }
-
-ssh_apply() (
-  umask 077; got=$1; d="$HOME/.ssh"; keys=""; hosts='# Written by Quest base. Changes here are lost.'; known=""
-  [ "$(head -n 1 "$got")" = 'quest-ssh 1' ] && [ "$(tail -n 1 "$got")" = end ] || return 1
-  while read -r what n a b c t k rest; do
-    [[ $n =~ ^[a-z0-9][a-z0-9_-]*$ && ${#n} -lt 64 ]] || continue
-    if [ "$what" = key ] && is_key "$a" "$b"; then keys="$keys"$'\n'"from=\"$NETS\" $a $b quest-$n"
-    elif [ "$what" = host ] && [[ $a =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ && $b =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ && $c =~ ^[0-9]+$ ]]; then
-      # A name you set up yourself stays yours.
-      awk -v n="$n" 'tolower($1)=="host"{for(i=2;i<=NF;i++)if($i==n)f=1} END{exit !f}' "$d/config" 2>/dev/null && continue
-      hosts="$hosts"$'\n'"Host $n"$'\n'"  HostName $b"$'\n'"  User $a"$'\n'"  Port $c"
-      if is_key "$t" "$k"; then hosts="$hosts"$'\n'"  HostKeyAlias quest-$n"$'\n'"  UserKnownHostsFile ~/.ssh/quest-base.known"; known="$known"$'\n'"quest-$n $t $k"; fi
-    fi
-  done < "$got"
-  mkdir -p "$d" && cd "$d" || return 1
-  [ ! -f authorized_keys ] || [ -f authorized_keys.before-quest ] || cp authorized_keys authorized_keys.before-quest
-  { others_lines authorized_keys; [ -z "$keys" ] || printf '# quest-base start%s\n# quest-base end\n' "$keys"; } > .quest.new && swap authorized_keys .quest.new || return 1
-  printf '%s\n' "$hosts" > .quest.new && swap quest-base.conf .quest.new || return 1
-  printf '%s\n' "${known#?}" > .quest.new && swap quest-base.known .quest.new || return 1
-  grep -qx 'Include quest-base.conf' config 2>/dev/null || { { printf 'Include quest-base.conf\n\n'; cat config 2>/dev/null; } > .quest.new; swap config .quest.new; }
-)
 ssh_remove() (
   umask 077; cd "$HOME/.ssh" 2>/dev/null || return 0
   [ ! -f authorized_keys ] || { others_lines authorized_keys > .quest.new && swap authorized_keys .quest.new; }
   [ ! -f config ] || { grep -vx 'Include quest-base.conf' config > .quest.new; swap config .quest.new; }
   rm -f quest-base.conf quest-base.known .quest.new
 )
-ssh_key() { # the key ssh uses by itself; makes one if there is none
-  for t in ed25519 ecdsa rsa; do
-    p="$HOME/.ssh/id_$t"; [ -f "$p" ] || continue
-    [ -f "$p.pub" ] && cat "$p.pub" || ssh-keygen -y -P '' -f "$p" 2>/dev/null; return
-  done
-  (umask 077; mkdir -p "$HOME/.ssh"); ssh-keygen -q -t ed25519 -N '' -C "$(id -un)@$host" -f "$HOME/.ssh/id_ed25519" </dev/null && cat "$HOME/.ssh/id_ed25519.pub"
-}
-two() { awk 'NR==1{print $1" "$2}'; }
-ssh_sync() {
-  port=$(cat /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | awk 'tolower($1)=="port"{print $2;exit}'); port=$(num "${port:-22}")
-  open=false; (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && open=true
-  got=$(mktemp) || return 1
-  printf '{"on":1,"user":%s,"addr":%s,"port":%s,"open":%s,"key":%s,"hostkey":%s}' "$(q "$(id -un)")" "$(q "$(my_address)")" "$port" "$open" "$(q "$(ssh_key | two)")" "$(q "$(two 2>/dev/null < /etc/ssh/ssh_host_ed25519_key.pub)")" |
-    call -f -o "$got" -H 'Content-Type: application/json' --data-binary @- "$(cat "$conf/url")/agent.php?do=ssh" && ssh_apply "$got"; r=$?
-  rm -f "$got"; return $r
-}
-ssh_on() {
-  touch "$conf/ssh"; ssh_sync || { echo "Could not share the SSH key yet. The helper keeps trying."; return 1; }
-  echo "SSH keys are shared. Your other computers accept this one within a minute, if they are on."
-  [ "$open" = true ] && return
-  if [ "$(uname)" = Darwin ]; then echo "To let them connect to this Mac: System Settings, General, Sharing, turn on Remote Login."
-  else echo "To let them connect to this one, it needs an SSH server: sudo apt install openssh-server"; fi
-}
-ssh_off() {
-  rm -f "$conf/ssh"; ssh_remove
-  call -f -o /dev/null -H 'Content-Type: application/json' --data-binary '{"on":0}' "$(cat "$conf/url")/agent.php?do=ssh" 2>/dev/null
-}
 
 # Fetches a newer helper from GitHub and switches to it.
 RAW=https://raw.githubusercontent.com
@@ -284,13 +227,13 @@ self_update() {
 run() {
   url=$(cat "$conf/url") || exit 1; work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; trap 'exit 0' TERM INT
   last=0; upd=0; wait=5
+  [ ! -f "$conf/ssh" ] || { ssh_remove; rm -f "$conf/ssh"; }
   while :; do
     now=$(date +%s)
     if [ $((now - upd)) -ge 1800 ]; then upd=$now; self_update; fi
     if [ $((now - last)) -ge 300 ]; then
       curl -fsS --max-time 5 "$OLLAMA/api/tags" > "$work/models" 2>/dev/null || : > "$work/models"
       call -o /dev/null --data-binary @"$work/models" "$url/agent.php?do=models" 2>/dev/null && last=$now
-      [ ! -f "$conf/ssh" ] || ssh_sync
     fi
     code=$(call -o "$work/body" -D "$work/head" -w '%{http_code}' -X POST -d '' "$url/agent.php?do=next" 2>/dev/null)
     get() { tr -d '\r' < "$work/head" | awk -F': *' -v k="$1" 'tolower($1)==k{print $2;exit}'; }
@@ -298,7 +241,6 @@ run() {
     case "$code $(get x-quest-do)" in
       '200 wait') wait=5;;
       '200 scan') wait=5; scan > "$work/scan"; call -o /dev/null -H 'Content-Type: application/json' --data-binary @"$work/scan" "$url/agent.php?do=scan";;
-      '200 ssh') wait=5; [ -f "$conf/ssh" ] || { sleep 5; continue; }; ssh_sync || sleep 20;;
       '200 ask') wait=5; job=$(get x-quest-job)
         curl -sS --max-time 600 -H 'Content-Type: application/json' --data-binary @"$work/body" -o "$work/answer" "$OLLAMA/api/chat" 2>/dev/null || printf '{"error":"Ollama is not answering on this computer, or took over 10 minutes"}' > "$work/answer"
         for i in 1 2 3; do call -f -o /dev/null --data-binary @"$work/answer" "$url/agent.php?do=result&job=$job" && break; sleep 5; done;;
@@ -316,8 +258,6 @@ case ${1:-} in
     for c in pbcopy wl-copy "xclip -selection clipboard" clip.exe; do
       if command -v ${c%% *} >/dev/null 2>&1 && printf %s "$json" | $c 2>/dev/null; then echo "Copied. Paste it under Import a scan."; exit; fi; done
     printf '%s\n' "$json";;
-  ssh) [ -r "$conf/curl" ] || { echo "Connect this computer to the website first."; exit 1; }
-    case ${2:-} in on) ssh_on;; off) ssh_off; echo "Stopped. Quest base's keys and names are gone from ~/.ssh.";; *) echo "Use: ssh on, or ssh off"; exit 1;; esac;;
-  uninstall) [ ! -f "$conf/ssh" ] || ssh_off; stop; rm -rf "$conf" "$(dirname "$app")"; rm -f "$unit" "$plist"; echo "Removed. Also press Disconnect on the website.";;
-  *) sed -n '2,13p' "$src";;
+  uninstall) [ ! -f "$conf/ssh" ] || ssh_remove; stop; rm -rf "$conf" "$(dirname "$app")"; rm -f "$unit" "$plist"; echo "Removed. Also press Disconnect on the website.";;
+  *) sed -n '2,11p' "$src";;
 esac

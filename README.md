@@ -47,7 +47,7 @@ On the website, press **Add**, then **Connect a computer**. Copy the command and
 - On Linux, if it says so, run the `sudo loginctl enable-linger` line it prints. Without it the helper stops when you log out.
 - **Disconnect** on the website makes that computer's key useless at once.
 
-What a helper can do: list Ollama models, pass an AI task to Ollama, send a scan and, if you turned it on, keep the list of shared SSH keys. The website cannot make it run commands. To see exactly what a scan sends:
+What a helper can do: list Ollama models, pass an AI task to Ollama, and send a scan. The website cannot make it run commands. To see exactly what a scan sends:
 
     bash ~/.local/share/quest-helper/quest-helper.sh show
     powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\QuestHelper\quest-helper.ps1" show
@@ -76,18 +76,9 @@ Licences, domains and rented servers have their own page. Each has a term: you r
 
 ### SSH between your devices
 
-Leave **Share SSH keys with my other computers** ticked when you connect a computer. For one that is connected already, open **SSH keys**, press **Connect devices**, and paste the command it shows.
+Fill in the **SSH address** of each computer or server in Gear, then open **SSH keys** and press **Connect devices**. Choose a device and who may connect to it, and paste the command there. The website only writes the command. It never runs it, and never sees a private key.
 
-- Computers that share accept each other's key within a minute, and get short names, so `ssh nova` works. A computer with no key makes one.
-- After a reinstall, connect it again with the same name. The others drop its old key, take the new one, and do not complain about a changed host.
-- **Disconnect** makes the others stop accepting that computer. `ssh off` (`ssh-off` on Windows) stops sharing on one computer and cleans up after itself.
-- To be reachable, a computer needs an SSH server: `openssh-server` on Linux, Remote Login on a Mac, `ssh-server` in the helper on Windows. That last one asks for an administrator PowerShell, accepts keys only, and opens port 22 to private networks only.
-- The address is found by itself, ZeroTier first. An **SSH address** in Gear replaces it, and also gives a name to a server or NAS without a helper.
-- Phones are left out.
-
-The helper writes a list between two `# quest-base` lines in `~/.ssh/authorized_keys`, names in `~/.ssh/quest-base.conf`, and server identities in `~/.ssh/quest-base.known`. Your own lines stay, and the first version is kept as `authorized_keys.before-quest`. The shared keys only work from private networks, not from the internet.
-
-Know the risk: whoever gets into your Quest base account can connect a computer of their own, and so add its key to all that share. They would still need to be on one of your networks. Private keys never leave a computer.
+On Linux and Mac it keeps a list between two `# quest-base` lines in `~/.ssh/authorized_keys`, and short names in `~/.ssh/quest-base.conf`, so `ssh nova` works. The file from before is kept as `authorized_keys.before-quest`. On Windows it only writes the short names.
 
 ### On your home screen
 

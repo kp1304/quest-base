@@ -13,12 +13,12 @@ import { panelOpen, route } from './route'
 import { readScan, scanEdits } from './scans'
 import { closeDialog, openDialog, ui } from './ui'
 
-export interface Helper { host: string, models: string[], seen: number, version: number, paired: number, online: boolean, ssh?: { user: string, addr: string, port: number, open: boolean, key: string } | null }
+export interface Helper { host: string, models: string[], seen: number, version: number, paired: number, online: boolean }
 export interface Job { id: number, host: string, label: string, status: string }
 export interface ModelGroup { label: string, models: { value: string, name: string }[] }
 
 const LS = 'quest-base-v1', VERSION: number = +__APP_VERSION__
-export const HELPER_VERSION = 5
+export const HELPER_VERSION = 6
 export const app = reactive({
   mode: '' as '' | 'server' | 'claude' | 'browser', ready: false, problem: '',
   signedOut: false, hasPasskeys: false, passkeys: -1,
