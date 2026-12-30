@@ -1,0 +1,37 @@
+<script setup lang="ts">
+// One item in any list: optional button or picture, name, one line of detail, and its state.
+import type { Row } from '@/lib/model'
+import { computed } from 'vue'
+import Art from '@/components/Art.vue'
+import DoneButton from '@/components/DoneButton.vue'
+import StatusBadge from '@/components/StatusBadge.vue'
+import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item'
+import { cap, isDone, LINES, repeats, TYPE_NAME } from '@/lib/model'
+import { openItem } from '@/lib/route'
+import { nameOf, toggleDone } from '@/lib/store'
+
+const props = withDefaults(defineProps<{ item: Row, tick?: boolean, picture?: boolean, showType?: boolean, hideLine?: boolean }>(), { tick: false, picture: false, showType: false, hideLine: false })
+const detail = computed(() => {
+  const v = props.item, on = nameOf(v.asset), steps = v.steps?.length ? `${v.steps.filter((s: any) => s.d).length} of ${v.steps.length} steps` : ''
+  const parts = v.t === 'quest' ? [!props.hideLine && LINES[v.line], steps]
+    : v.t === 'upkeep' ? [!v.name.includes(on) && on, repeats(v.every)]
+      : v.t === 'service' ? [cap(v.kind), v.schedule]
+        : v.t === 'key' ? [v.pub.split(' ')[0], on] : [cap(v.kind), v.where]
+  return [props.showType && cap(TYPE_NAME[v.t]), ...parts].filter(Boolean).join(', ')
+})
+</script>
+
+<template>
+  <Item size="sm" class="relative flex-nowrap px-2 py-1.5 hover:bg-accent/40">
+    <DoneButton v-if="tick" class="relative z-1" :done="isDone(item) || !!item.closed" :label="`${isDone(item) || item.closed ? 'Reopen' : 'Complete'} ${item.name}`" @click="toggleDone(item.id)" />
+    <ItemMedia v-if="picture"><Art :name="item.kind || 'license'" class="h-9 w-12" /></ItemMedia>
+    <ItemContent class="min-w-0 gap-0 py-1">
+      <ItemTitle class="text-base font-normal">
+        <!-- the name is the button; its ::after covers the row, so the whole row can be pressed -->
+        <button type="button" class="text-left outline-none wrap-anywhere after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-3 focus-visible:after:ring-ring/50" @click="openItem(item.id)">{{ item.name }}</button>
+      </ItemTitle>
+      <ItemDescription v-if="detail">{{ detail }}</ItemDescription>
+    </ItemContent>
+    <ItemActions><slot><StatusBadge :item="item" /></slot></ItemActions>
+  </Item>
+</template>

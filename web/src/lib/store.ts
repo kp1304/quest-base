@@ -1,0 +1,246 @@
+// All data, and every way to change it. The page works in three places: on the homelab server
+// (api.php), as a claude.ai artifact, and as a plain file that keeps its data in the browser.
+import type { Edit } from './ai'
+import type { Item, Items, Lamp, Row } from './model'
+import { computed, reactive, toRaw } from 'vue'
+import { toast } from 'vue-sonner'
+import { prompt, readAnswer, SCHEMA } from './ai'
+import { api } from './api'
+import { clean, finish, hash, isAuto, isDone, LINES, PUB, SERVICE_KINDS, stateOf, TYPES } from './model'
+import { canPasskey } from './passkeys'
+import { rememberPhone } from './phone'
+import { panelOpen, route } from './route'
+import { readScan, scanEdits } from './scans'
+import { closeDialog, openDialog, ui } from './ui'
+
+export interface Helper { host: string, models: string[], seen: number, version: number, paired: number, online: boolean }
+export interface Job { id: number, host: string, label: string, status: string }
+export interface ModelGroup { label: string, models: { value: string, name: string }[] }
+
+const LS = 'quest-base-v1', VERSION: number = +__APP_VERSION__
+export const HELPER_VERSION = 3
+export const app = reactive({
+  mode: '' as '' | 'server' | 'claude' | 'browser', ready: false, problem: '',
+  signedOut: false, hasPasskeys: false, passkeys: -1,
+  items: {} as Items, helpers: [] as Helper[], phones: [] as { host: string, seen: number }[], jobs: [] as Job[],
+  models: [] as ModelGroup[], model: '', noModel: 'No AI computer connected', busy: false,
+})
+let db: any = null, sample: any = null, pend = 0, rev = 0, late: Items | null = null, chain: Promise<any> = Promise.resolve(), asking = false, joining = 0, undo: Edit[] | null = null
+
+/* reading */
+const rows = (t: string): Row[] => Object.entries(app.items).filter(([, v]) => v.t === t).map(([id, v]) => ({ id, ...v }) as Row)
+export const gear = computed(() => rows('asset'))
+export const services = computed(() => rows('service').sort((a, b) => SERVICE_KINDS.indexOf(a.kind) - SERVICE_KINDS.indexOf(b.kind) || a.name.localeCompare(b.name)))
+export const keys = computed(() => rows('key'))
+export const quests = computed(() => rows('quest').sort((a, b) => +isDone(a) - +isDone(b) || (a.due || '9').localeCompare(b.due || '9')))
+export const upkeep = computed(() => rows('upkeep').filter(u => !u.closed).sort((a, b) => (a.due || '9').localeCompare(b.due || '9')))
+export const scans = computed(() => rows('scan').filter(x => { try { return !!readScan(toRaw(x).data) } catch { return false } }))
+export const lampOf = (id: string): Lamp => {
+  const s = upkeep.value.filter(u => u.asset === id).map(stateOf)
+  return (['late', 'soon', 'ask'] as Lamp[]).find(x => s.includes(x)) || 'ok'
+}
+export const nameOf = (id?: string) => (id && app.items[id]?.t === 'asset' && app.items[id].name) || ''
+export const linkedTo = (id: string) => TYPES.flatMap(rows).filter(x => x.asset === id && !x.closed)
+
+/* telling */
+export const say = (message: string, list: string[] = [], canUndo = false) => toast(message, {
+  description: list.join('\n') || undefined, duration: list.length || message.length > 90 ? 20000 : 6000,
+  action: canUndo ? { label: 'Undo', onClick: undoLast } : undefined,
+})
+export const fail = (x: any) => toast.error(x?.message || String(x))
+
+/* writing: one document per item */
+const write = (id: string, v: Item | null) => {
+  if (v) app.items[id] = v
+  else delete app.items[id]
+  rev++
+  const failed = (e: any) => fail('That change did not save: ' + (e.message || e.code))
+  if (app.mode === 'server') { pend++; chain = chain.then(() => api({ id, data: v })).catch(failed).finally(() => pend--) }
+  else if (app.mode === 'browser') { try { localStorage.setItem(LS, JSON.stringify(app.items)) } catch { fail('This browser is blocking storage, so changes will be lost on reload.') } }
+  else if (db) { pend++; chain = chain.then(() => v ? db.doc('items/' + id).set(JSON.parse(JSON.stringify(v))) : db.doc('items/' + id).delete()).catch(failed).finally(() => { if (!--pend && late) { app.items = late; late = null } }) }
+}
+export const change = (edits: Edit[], message = '', list: string[] = []) => {
+  if (!app.ready) return say('Still loading your items. Try again in a moment.')
+  undo = edits.map(([id]): Edit => [id, app.items[id] ? structuredClone(JSON.parse(JSON.stringify(app.items[id]))) : null]).reverse()
+  edits.forEach(([id, v]) => write(id, v))
+  if (message) say(message, list, true)
+}
+const undoLast = () => { const u = undo; undo = null; u?.forEach(([i, v]) => write(i, v)); if (u) say('Undone.') }
+
+/** Finishes an item, or reopens a finished one. */
+export const toggleDone = (id: string) => {
+  const v = app.items[id]
+  if (!v) return
+  if ((v.t === 'quest' && isDone(v)) || v.closed) return change([[id, { ...v, done: '', closed: '' }]], `Reopened ${v.name}.`)
+  const n = finish(v)
+  change([[id, n]], v.t === 'quest' ? `${LINES[v.line]} complete: ${v.name}` : `${v.name} done.${n.closed ? '' : ' Next: ' + n.due + '.'}`)
+}
+export const tickStep = (id: string, i: number, done: boolean) => {
+  const v = app.items[id], steps = v.steps.map((s: any, n: number) => n === i ? { ...s, d: done } : s)
+  change([[id, { ...v, steps }]], done ? `Hit! ${steps[i].n}.` : 'Step reopened.')
+}
+export const removeItem = (id: string) => {
+  const v = app.items[id], ed: Edit[] = [[id, null]]
+  if (!v) return
+  if (v.t === 'asset') {
+    for (const { id: i, ...u } of linkedTo(id).concat(rows('upkeep').filter(x => x.asset === id && x.closed))) ed.push([i, { ...u, asset: '' } as any])
+    if (app.mode === 'server' && isAuto(v.host)) api({ op: 'phone_off', host: v.host }).catch(() => {})
+  }
+  change(ed, `Deleted ${v.name}.`)
+}
+export const saveItem = (id: string, type: string, fields: any, isNew: boolean) => {
+  const n = clean(type, fields, app.items[id] || {})
+  if (fields.thisPhone) rememberPhone(id)
+  change([[id, n]], `${isNew ? 'Added' : 'Saved'} ${n.name}.`)
+}
+
+/* backup */
+export const backup = () => JSON.stringify(app.items)
+export const restore = (text: string) => {
+  const j = JSON.parse(text), ed = Object.entries<any>(j).filter(([i, v]) => /^[\w-]{1,60}$/.test(i) && TYPES.includes(v?.t)).map(([i, v]): Edit => [i, clean(v.t, v)])
+  if (!ed.length) throw new Error('empty')
+  change(ed, `Loaded ${ed.length} items.`)
+}
+
+/* the AI */
+export const chooseModel = (v: string) => { app.model = v; try { localStorage.setItem(LS + '-model', v) } catch {} }
+const setModels = (g: ModelGroup[], empty: string) => {
+  const all = g.flatMap(x => x.models.map(m => m.value))
+  let want = app.model
+  if (!want) try { want = localStorage.getItem(LS + '-model') || '' } catch {}
+  app.models = g; app.noModel = empty; app.model = all.includes(want) ? want : all[0] || ''
+}
+const apply = (res: any) => {
+  const { edits, list, message } = readAnswer(res, app.items)
+  edits.length ? change(edits, message, list) : say(message)
+}
+/** Sends what somebody typed. Returns true when the text can be cleared. */
+export const tellAi = async (text: string): Promise<boolean> => {
+  if (/PRIVATE KEY/.test(text)) { fail('That was a private key. It was not saved or sent anywhere. Paste the .pub line instead.'); return true }
+  const pk = PUB.exec(text)
+  if (pk) { change([['k-' + hash(pk[1] + ' ' + pk[2]), clean('key', { name: pk[3] || pk[1], pub: text })]], 'Saved that public key under SSH keys.'); return true }
+  app.busy = true
+  try {
+    if (app.mode === 'server') {
+      const [host, ...m] = app.model.split('|')
+      if (!host) throw new Error('Connect a computer that runs Ollama first. You can still add things by hand.')
+      await api({ op: 'ask', host, model: m.join('|'), label: text, prompt: prompt(text, app.items), format: SCHEMA })
+      app.jobs.push({ id: 0, host, label: text, status: 'queued' })
+      sync().catch(() => {})
+    }
+    else if (app.mode === 'claude') {
+      if (!sample) throw new Error('Claude is not available in this view. You can still add things by hand.')
+      apply(await sample.json(prompt(text, app.items), { cache: false }))
+    }
+    else {
+      const r = await fetch('http://localhost:11434/api/chat', { method: 'POST', body: JSON.stringify({ model: app.model, stream: false, think: false, format: SCHEMA, options: { temperature: 0, num_ctx: 16384 }, messages: [{ role: 'user', content: prompt(text, app.items) }] }) }).catch(() => { throw new Error('Could not reach Ollama at localhost:11434. Is it running?') })
+      const j = await r.json()
+      if (!r.ok) throw new Error(j.error || 'Ollama returned an error.')
+      apply(JSON.parse(j.message.content))
+    }
+    return true
+  }
+  catch (x: any) {
+    fail(x.code === 'rate_limited' ? 'Too many requests just now. Wait a minute, then try again.' : x.message || 'The AI could not answer. Your text is still in the box.')
+    return false
+  }
+  finally { app.busy = false }
+}
+export const cancelJob = (id: number) => api({ op: 'cancel', id }).then(sync).catch(fail)
+
+/* connected computers */
+export const waitForComputer = (since: number) => { joining = since }
+export const sync = async () => {
+  if (asking) return
+  asking = true
+  try {
+    const j = await api({ op: 'status' })
+    if (JSON.stringify(app.helpers) !== JSON.stringify(j.helpers)) app.helpers = j.helpers
+    app.phones = j.phones || []; app.passkeys = canPasskey() ? j.passkeys : -1
+    setModels(app.helpers.filter(h => h.models.length).map(h => ({ label: h.host + (h.online ? '' : ' (offline)'), models: h.models.map(m => ({ value: h.host + '|' + m, name: m })) })), 'No AI computer connected')
+    if (VERSION && j.version > VERSION && !ui.dialog && !panelOpen()) {
+      let done = true
+      try { done = sessionStorage.getItem('v') === String(j.version); sessionStorage.setItem('v', j.version) } catch {}
+      if (!done) return location.reload()
+    }
+    if (joining) {
+      const h = app.helpers.find(x => x.online && x.paired >= joining)
+      if (h) { joining = 0; if (ui.dialog === 'computer') closeDialog(); say(`${h.host} is connected. Its first scan is on the way.`) }
+    }
+    for (const x of j.jobs.filter((y: Job) => y.status === 'done' || y.status === 'error')) {
+      const a = await api({ op: 'claim', id: x.id })
+      if (a.gone) continue
+      if (a.error) fail(`${x.host} could not do “${x.label}”: ${a.error}`)
+      else try { apply(JSON.parse(a.content)) } catch { fail(`The model gave an answer that could not be used for “${x.label}”. Try again, or pick a larger model.`) }
+    }
+    app.jobs = j.jobs.filter((x: Job) => x.status === 'queued' || x.status === 'running')
+  }
+  finally { asking = false }
+}
+/** Known machines update on their own. A new one waits until somebody says which gear it is. */
+const told = new Set<string>()
+const inbox = () => {
+  for (const x of rows('scan')) {
+    try {
+      const j = readScan(x.data), a = gear.value.find(v => v.host === String(j.host).toLowerCase())
+      if (a) { for (const [i, v] of [...scanEdits(app.items, j, a.id), [x.id, null] as Edit]) write(i, v); say(`Updated ${a.name} from its latest scan.`) }
+      else if (!told.has(x.id)) { told.add(x.id); toast(`New scan from ${j.host}.`, { duration: 20000, action: { label: 'Choose gear', onClick: () => openDialog('scan', x.id) } }) }
+    }
+    catch { write(x.id, null) }
+  }
+}
+
+/* starting */
+const pull = async () => {
+  const v = rev, j = await api()
+  if (pend || v !== rev) return
+  const same = app.ready && JSON.stringify(j) === JSON.stringify(app.items)
+  app.mode = 'server'; app.signedOut = false
+  if (!same) app.items = j
+  app.ready = true
+  if (!same) inbox()
+}
+api.onSignedOut = has => { Object.assign(app, { mode: '', ready: false, items: {}, signedOut: true, hasPasskeys: has }); closeDialog() }
+
+export const start = async () => {
+  const claude = (window as any).claude
+  if (claude?.use) {
+    app.mode = 'claude'
+    const slow = setTimeout(() => { if (!app.ready) app.problem = 'Your items are taking a while. Check your connection, then reload.' }, 10000)
+    claude.use('sample').then((s: any) => sample = s)
+    db = await claude.use('db')
+    if (!db) { clearTimeout(slow); app.problem = 'Saved items are not available in this view. Open the page while signed in to claude.ai.'; return }
+    db.collection('items').onSnapshot((s: any) => {
+      const n: Items = {}
+      s.docs.forEach((x: any) => n[x.id] = { ...x.data() })
+      if (s.metadata?.fromCache && !s.docs.length && !app.ready) return
+      clearTimeout(slow); app.ready = true; app.problem = ''
+      if (pend) late = n
+      else app.items = n
+    }, (e: any) => { clearTimeout(slow); app.problem = 'Could not load your items: ' + (e.message || e.code) })
+    return
+  }
+  try {
+    await pull()
+    sync().catch(() => {})
+    let tick = 0
+    setInterval(() => {
+      if (document.hidden || app.mode !== 'server') return
+      tick++
+      if (app.jobs.length || joining || tick % 10 === 0) sync().catch(() => {})
+      if (tick % 5 === 0 && !pend) pull().catch(() => {})
+    }, 2000)
+  }
+  catch (e: any) {
+    if (app.signedOut) return
+    if (e.reachable) { app.problem = `Could not open your base: ${e.message}. Reload to try again.`; return }
+    app.mode = 'browser'
+    try { app.items = JSON.parse(localStorage.getItem(LS) || '{}') } catch {}
+    app.ready = true
+    const find = () => fetch('http://localhost:11434/api/tags').then(x => x.json()).then(x => setModels([{ label: 'This computer', models: x.models.map((m: any) => ({ value: m.name, name: m.name })) }].filter(g => g.models.length), 'Ollama has no models yet')).catch(() => setModels([], 'Ollama is not running'))
+    find()
+    setInterval(() => { if (!document.hidden && !app.model) find() }, 15000)
+  }
+}
+export const signOut = async (everywhere = false) => { await api({ op: everywhere ? 'logout_all' : 'logout' }).catch(fail); location.reload() }
+export { route }

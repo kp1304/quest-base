@@ -1,0 +1,65 @@
+<script setup lang="ts">
+import { KeyRound, LogOut } from '@lucide/vue'
+import { onMounted, ref, watch } from 'vue'
+import PageHeader from '@/components/PageHeader.vue'
+import PasskeyDialog from '@/components/dialogs/PasskeyDialog.vue'
+import Section from '@/components/Section.vue'
+import { Button } from '@/components/ui/button'
+import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
+import { Textarea } from '@/components/ui/textarea'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import type { PasskeyList } from '@/lib/passkeys'
+import { canPasskey, listPasskeys, removePasskey } from '@/lib/passkeys'
+import { app, backup, fail, restore, say, signOut } from '@/lib/store'
+import { confirm, openDialog, setSkin, skin, ui } from '@/lib/ui'
+
+const version = __APP_VERSION__
+const keys = ref<PasskeyList['passkeys']>([])
+const load = () => app.mode === 'server' && listPasskeys().then(j => keys.value = j.passkeys, fail)
+onMounted(load)
+watch(() => app.mode, load)
+const day = (t: number) => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+const remove = async (k: { id: string, name: string }) => {
+  if (await confirm({ title: `Remove ${k.name}?`, text: 'It can no longer sign in, and every other device is signed out.', yes: 'Remove', danger: true }))
+    removePasskey(k.id).then(j => { keys.value = j.passkeys; app.passkeys = j.passkeys.length; say('Passkey removed, and every other device is signed out.') }, fail)
+}
+const everywhere = async () => { if (await confirm({ title: 'Sign out on every device?', text: 'This one too. You then sign in again with a passkey, or your password and code.', yes: 'Sign out everywhere', danger: true })) signOut(true) }
+const paste = ref(''), error = ref('')
+const copy = () => navigator.clipboard.writeText(backup()).then(() => say('Copied everything.'), () => { paste.value = backup(); say('Copy the text from the box.') })
+const loadBackup = () => { error.value = ''; try { restore(paste.value); paste.value = '' } catch { error.value = 'That does not look like a backup from this page.' } }
+</script>
+
+<template>
+  <div class="grid max-w-3xl gap-5">
+    <PageHeader title="Settings" />
+    <Section title="Theme">
+      <ToggleGroup type="single" variant="outline" :spacing="1" aria-label="Theme" class="px-2" :model-value="skin" @update:model-value="$event && setSkin(String($event))">
+        <ToggleGroupItem v-for="[v, l] in [['neon', 'Neon'], ['original', 'Original']]" :key="v" :value="v" class="h-10 px-4 data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground pointer-coarse:h-11">{{ l }}</ToggleGroupItem>
+      </ToggleGroup>
+    </Section>
+    <template v-if="app.mode === 'server'">
+      <Section title="Passkeys" description="Sign in with your fingerprint, face or PIN. Add one on each device you use.">
+        <template v-if="canPasskey()" #action><Button size="sm" @click="openDialog('passkey')"><KeyRound />Add a passkey</Button></template>
+        <p v-if="!canPasskey()" class="px-2 text-muted-foreground">This browser cannot make passkeys. Open this page over https in a recent browser.</p>
+        <div class="divided">
+          <Item v-for="k in keys" :key="k.id" size="sm" class="px-2">
+            <ItemContent><ItemTitle class="text-base">{{ k.name }}</ItemTitle><ItemDescription>Added {{ day(k.created_at) }}, {{ k.used_at ? 'last used ' + day(k.used_at) : 'not used yet' }}</ItemDescription></ItemContent>
+            <ItemActions><Button size="sm" variant="ghost" :aria-label="`Remove ${k.name}`" @click="remove(k)">Remove</Button></ItemActions>
+          </Item>
+          <p v-if="!keys.length" class="px-2 py-2 text-muted-foreground">No passkeys yet.</p>
+        </div>
+      </Section>
+      <Section title="Sign out"><div class="flex flex-wrap gap-2 px-2"><Button variant="secondary" @click="signOut()"><LogOut />Sign out</Button><Button variant="destructive" @click="everywhere">Sign out on every device</Button></div></Section>
+    </template>
+    <Section title="Backup" description="Copy puts everything on your clipboard. Loading a backup adds its items, and overwrites ones with the same id.">
+      <form class="grid gap-3 px-2" novalidate @submit.prevent="loadBackup">
+        <Button type="button" variant="secondary" class="w-fit" @click="copy">Copy everything</Button>
+        <Field :data-invalid="!!error || undefined"><FieldLabel for="paste">Paste a backup</FieldLabel><Textarea id="paste" v-model="paste" rows="3" class="max-h-48" spellcheck="false" :aria-invalid="!!error || undefined" /><FieldError v-if="error">{{ error }}</FieldError></Field>
+        <Button type="submit" variant="secondary" class="w-fit" :disabled="!paste">Load backup</Button>
+      </form>
+    </Section>
+    <p class="text-sm text-muted-foreground">Quest base version {{ version }}</p>
+    <PasskeyDialog v-if="ui.dialog === 'passkey'" @added="keys = $event.passkeys" />
+  </div>
+</template>

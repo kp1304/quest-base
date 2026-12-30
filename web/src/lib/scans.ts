@@ -1,0 +1,40 @@
+// A scan is what a computer's helper (or an iPhone shortcut) reports about itself.
+import type { Edit } from './ai'
+import type { Items, Row } from './model'
+import { clean, hash, today, uid } from './model'
+import { phoneSpec } from './phone'
+
+export const readScan = (x: any) => {
+  const j = typeof x === 'string' ? JSON.parse(x) : x
+  if (j?.scan !== 1 || !j.host) throw new Error('Not a scan')
+  return j
+}
+const all = (items: Items, t: string): Row[] => Object.entries(items).filter(([, v]) => v.t === t).map(([id, v]) => ({ id, ...v }) as Row)
+/** The gear a scan most likely belongs to, by hostname or name. */
+export const guessGear = (items: Items, host: string) => {
+  const h = String(host).toLowerCase(), a = all(items, 'asset')
+  return (a.find(x => x.host === h) || a.find(x => x.name.toLowerCase().split(/[^a-z0-9-]+/).includes(h)))?.id || ''
+}
+export const scanEdits = (items: Items, j: any, gear: string): Edit[] => {
+  if (j.kind === 'phone') j = { ...j, spec: phoneSpec(j.spec, items[gear]?.spec) }
+  const old: any = items[gear] || {}, id = items[gear] ? gear : uid(), seen = new Set<string>()
+  const ed: Edit[] = [[id, clean('asset', { name: old.name || j.host, kind: old.kind || j.kind, host: String(j.host).toLowerCase(), spec: { ...old.spec, ...j.spec }, hw: j.hw || old.hw, scanned: today() }, old)]]
+  for (const k of (Array.isArray(j.keys) ? j.keys : []).slice(0, 50)) {
+    const n = clean('key', { name: k.name, pub: k.pub, asset: id })
+    if (!n.pub) continue
+    const body = n.pub.split(' ').slice(0, 2).join(' ')
+    if (!all(items, 'key').some(x => x.pub.startsWith(body))) ed.push(['k-' + hash(body), n])
+  }
+  const mine = all(items, 'service').filter(x => x.asset === id)
+  for (const v of (Array.isArray(j.services) ? j.services : []).slice(0, 200)) {
+    const name = String(v.name || '').trim().toLowerCase()
+    if (!name) continue
+    const was = mine.find(x => x.name.toLowerCase() === name && !seen.has(x.id)), sid = was?.id || 's-' + hash([id, v.kind, name, v.schedule].join('|'))
+    if (seen.has(sid)) continue
+    seen.add(sid)
+    ed.push([sid, clean('service', { name: was?.name || v.name, kind: was?.kind || v.kind, schedule: v.schedule, state: v.state, asset: id, auto: true }, items[sid] || {})])
+  }
+  for (const { id: i, ...x } of mine) if (x.auto && !seen.has(i) && x.state !== 'gone') ed.push([i, { ...x, state: 'gone' } as any])
+  return ed
+}
+export const scanMessage = (j: any, ed: Edit[]) => `Imported ${j.host}: specs, ${ed.filter(x => x[1]?.t === 'service' && x[1].state !== 'gone').length} services, ${ed.filter(x => x[1]?.t === 'key').length} new keys.`

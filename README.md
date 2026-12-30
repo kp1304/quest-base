@@ -26,11 +26,11 @@ Do not forward a port on the router, and do not add this to a public Traefik ent
 ## 4. How the login works
 
 - You need your name, password and a 6-digit code from your authenticator app. The device is then remembered for 90 days from its last use.
-- A **passkey** replaces all of that with your fingerprint, face or PIN. Add one per device under **Passkeys** at the bottom of the page. The password and code keep working as a backup.
+- A **passkey** replaces all of that with your fingerprint, face or PIN. Add one per device in **Settings**. The password and code keep working as a backup.
 - Lost a device: remove its passkey there. That also signs out every other device.
 - Passkeys belong to one address. After moving to another address, sign in with the password and add them again.
 - Five wrong tries from one address, or 40 in total, block new sign-ins for 15 minutes. Devices that are signed in keep working.
-- **Sign out on every device** is at the bottom of the page.
+- **Sign out on every device** is in **Settings** too.
 - Lost your phone or password: `sudo bash quest-install.sh login` on the server.
 - The page itself and `agent.php` can be reached by anyone, but give nothing without a login or a computer's own key. Keep the server updated with `sudo apt upgrade`.
 
@@ -38,7 +38,7 @@ Want a second lock in front? You can still put Cloudflare Access on the address.
 
 ## 5. Connect your computers
 
-On the website, open Homelab and press **Connect a computer**. Copy the command and run it on that computer. Do this once on each one, as your normal user, not as root or administrator.
+On the website, press **Add**, then **Connect a computer**. Copy the command and run it on that computer. Do this once on each one, as your normal user, not as root or administrator.
 
 - The computer sends its specs, services and public SSH keys, then again once a day. **Scan now** asks for a fresh one.
 - If Ollama runs on it, its models appear in the AI model list. Ollama needs no changes and stays private.
@@ -58,7 +58,7 @@ AI answers are added while Quest base is open in a browser. If it is closed, the
 
 ### Phones
 
-Phones cannot run the helper. On the phone, sign in, open **Gear** and press **Add this phone**. The browser fills in what it knows. Press it again after a system update.
+Phones cannot run the helper. On the phone, sign in, press **+**, then **Phone**. The browser fills in what it knows. After a system update, press **Update this phone** on the Gear page.
 
 An iPhone can also report its model and iOS version every day. Open the phone in Gear and press **Daily iPhone updates** for the steps. Its key can only send those two things, and **Disconnect** makes it useless at once.
 
@@ -75,6 +75,20 @@ If you turned them on, the server looks at GitHub every 30 minutes for a higher 
     sudo bash quest-install.sh updates          # turn it on or off
 
 The website itself can never update or change your computers. Whoever controls the GitHub repository can, so keep 2-step login on for that account.
+
+## Changing the website
+
+The website is a Vue app in `web/`, built from shadcn-vue parts. The server only gets the finished files, so it never needs Node. On your own computer, with Node 22:
+
+    cd web && npm ci
+    npm run dev                 # the app, with items kept in your browser
+    npm run storybook           # every component, in both themes, at http://localhost:6006
+    bash ../src/build.sh        # builds quest-install.sh
+
+- `src/theme.css` holds every colour, once per theme. Components use the names, never a colour of their own.
+- `src/components/ui` are the shadcn-vue parts. House sizes and variants are set there.
+- `src/components` are the parts of this app, made from those. Look in Storybook before making a new one.
+- `src/lib/fields.ts` lists the fields of each kind of item. Adding, viewing and editing are all `RecordPanel.vue`, so a new field goes there once.
 
 ## Backups
 

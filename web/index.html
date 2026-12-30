@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Quest base</title>
+<meta name="description" content="A personal dashboard for gear, reminders and quests.">
+<link rel="manifest" href="./app.webmanifest">
+<link rel="icon" type="image/png" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Quest base">
+<meta name="theme-color" content="#1b1632">
+<script>{let s='neon';try{s=localStorage.getItem('quest-skin')||s}catch{}document.documentElement.dataset.skin=s;if(s!=='neon')document.querySelector('[name=theme-color]').content='#0c3035'}</script>
+</head>
+<body>
+<div id="app"></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

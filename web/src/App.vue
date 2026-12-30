@@ -1,0 +1,55 @@
+<script setup lang="ts">
+import { onMounted } from 'vue'
+import AppNav from '@/components/AppNav.vue'
+import ArtDefs from '@/components/ArtDefs.vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import AddDialog from '@/components/dialogs/AddDialog.vue'
+import ComputerDialog from '@/components/dialogs/ComputerDialog.vue'
+import DailyDialog from '@/components/dialogs/DailyDialog.vue'
+import PhoneDialog from '@/components/dialogs/PhoneDialog.vue'
+import ScanDialog from '@/components/dialogs/ScanDialog.vue'
+import EmptyState from '@/components/EmptyState.vue'
+import JobList from '@/components/JobList.vue'
+import RecordPanel from '@/components/RecordPanel.vue'
+import { Toaster } from '@/components/ui/sonner'
+import { route } from '@/lib/route'
+import { app, start } from '@/lib/store'
+import { ui } from '@/lib/ui'
+import BasePage from '@/pages/BasePage.vue'
+import HomelabPage from '@/pages/HomelabPage.vue'
+import ListPage from '@/pages/ListPage.vue'
+import SettingsPage from '@/pages/SettingsPage.vue'
+import SignInPage from '@/pages/SignInPage.vue'
+
+onMounted(start)
+</script>
+
+<template>
+  <ArtDefs />
+  <SignInPage v-if="app.signedOut" :passkeys="app.hasPasskeys" />
+  <div v-else class="flex min-h-dvh">
+    <AppNav />
+    <main class="min-w-0 flex-1 p-4 pb-28 md:p-6">
+      <div class="mx-auto max-w-6xl">
+        <JobList />
+        <template v-if="app.ready">
+          <BasePage v-if="route.page === 'base'" />
+          <HomelabPage v-else-if="route.page === 'homelab'" />
+          <SettingsPage v-else-if="route.page === 'settings'" />
+          <ListPage v-else />
+        </template>
+        <EmptyState v-else art="server" :title="app.problem || 'Opening your base…'" />
+      </div>
+    </main>
+    <template v-if="app.ready">
+      <RecordPanel />
+      <AddDialog v-if="ui.dialog === 'add'" />
+      <ScanDialog v-if="ui.dialog === 'scan'" />
+      <ComputerDialog v-if="ui.dialog === 'computer'" />
+      <PhoneDialog v-if="ui.dialog === 'phone'" />
+      <DailyDialog v-if="ui.dialog === 'daily'" />
+      <ConfirmDialog />
+    </template>
+  </div>
+  <Toaster position="top-center" close-button />
+</template>

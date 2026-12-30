@@ -1,0 +1,81 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource/comic-relief/latin-400.css";
+@import "@fontsource/comic-relief/latin-700.css";
+
+/* "dark:" in the shadcn components means the neon theme */
+@custom-variant dark (&:is([data-skin=neon] *));
+
+/* Every colour in the app is one of these names. A new theme is a new block like the two below. */
+:root {
+  --radius: .65rem;
+  --background: #ffe9d6; --foreground: #10282b;
+  --card: #fffaf5; --card-foreground: #10282b;
+  --popover: #fffaf5; --popover-foreground: #10282b;
+  --primary: #ff7a59; --primary-foreground: #2a0d05;
+  --secondary: #dcebea; --secondary-foreground: #10282b;
+  --muted: #f3e6da; --muted-foreground: #4b6265;
+  --accent: #dcebea; --accent-foreground: #10282b;
+  --destructive: #a8230c; --success: #0b6b60; --warning: #7d5400;
+  --border: #e3cfbd; --input: #8aa09f; --ring: #0c7a72;
+  --sidebar: #0c3035; --sidebar-foreground: #eef6f5; --sidebar-accent: #1c4c52; --sidebar-border: #1f5158;
+  --shelf: #8d4a2c; --spot-from: #ffe3cb; --spot-to: #ffd2ad; --hero-from: #ffe3cb; --hero-to: #ffd2ad;
+  --boss-from: #3d1f3b; --boss-to: #4a2647; --boss-foreground: #fff4ee;
+}
+[data-skin=neon] {
+  color-scheme: dark;
+  --background: #221c3d; --foreground: #e5e0f2;
+  --card: #2e2751; --card-foreground: #e5e0f2;
+  --popover: #272047; --popover-foreground: #e5e0f2;
+  --primary: #ea7fab; --primary-foreground: #1d0515;
+  --secondary: #453c70; --secondary-foreground: #e5e0f2;
+  --muted: #393061; --muted-foreground: #bcb4da;
+  --accent: #453c70; --accent-foreground: #e5e0f2;
+  --destructive: #ff94a8; --success: #80d1b0; --warning: #e8cd80;
+  --border: #443b6d; --input: #7269a6; --ring: #72c5da;
+  --sidebar: #1b1632; --sidebar-foreground: #e5e0f2; --sidebar-accent: #393061; --sidebar-border: #332b59;
+  --shelf: #72c5da; --spot-from: #3b3069; --spot-to: #4f3767; --hero-from: #231c42; --hero-to: #443270;
+  --boss-from: #4c2f5d; --boss-to: #352c60; --boss-foreground: #e5e0f2;
+}
+
+@theme inline {
+  --font-sans: "Comic Relief", "Comic Sans MS", "Comic Sans", cursive;
+  --radius-sm: calc(var(--radius) - 4px); --radius-md: calc(var(--radius) - 2px); --radius-lg: var(--radius); --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background); --color-foreground: var(--foreground);
+  --color-card: var(--card); --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover); --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary); --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary); --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted); --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent); --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive); --color-success: var(--success); --color-warning: var(--warning);
+  --color-border: var(--border); --color-input: var(--input); --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar); --color-sidebar-foreground: var(--sidebar-foreground); --color-sidebar-accent: var(--sidebar-accent); --color-sidebar-border: var(--sidebar-border);
+  --color-shelf: var(--shelf); --color-boss-foreground: var(--boss-foreground);
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  body { @apply bg-background text-foreground font-sans antialiased; overflow-x: clip; }
+  button:not(:disabled), select, summary { cursor: pointer; }
+  h1, h2, h3 { text-wrap: balance; }
+}
+
+/* the drawings: full-strength colours, on purpose, in both page brightnesses */
+.neon-art .b { fill: url(#neon-body); stroke: #35dcff; stroke-width: 2.6 }
+.neon-art .q { fill: url(#neon-body); stroke: #ff4d9d; stroke-width: 2.6 }
+.neon-art .g { fill: url(#neon-glass); stroke: #6f8cff; stroke-width: 1.6 }
+.neon-art .c { fill: #35dcff } .neon-art .p { fill: #ff4d9d } .neon-art .y { fill: #ffe14d } .neon-art .e { fill: #3df0b4 } .neon-art .s { fill: #a79df0 } .neon-art .d { fill: #0c0919 }
+.neon-art .l { fill: none; stroke: #35dcff; stroke-width: 2.4; stroke-linecap: round }
+.neon-art .m { fill: none; stroke: #ff4d9d; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round }
+.neon-art .w { fill: none; stroke: #a79df0; stroke-width: 2; stroke-linecap: round }
+
+/* a list of rows with a thin line between them */
+@utility divided { & > :not(:first-child) { border-top-color: var(--border); border-top-left-radius: 0; border-top-right-radius: 0; } }
+@utility bg-spot { background: linear-gradient(var(--spot-from), var(--spot-to)); }
+@utility bg-hero { background: linear-gradient(var(--hero-from), var(--hero-to)); }
+@utility bg-boss { background: linear-gradient(105deg, var(--boss-from), var(--boss-to) 62%); }
+
+[data-sonner-toaster] { font-family: var(--font-sans); }
+[data-sonner-toast] [data-description] { white-space: pre-line; }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
