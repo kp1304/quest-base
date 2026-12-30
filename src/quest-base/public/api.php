@@ -41,7 +41,7 @@ switch ($in['op'] ?? 'save') {
         out(200, ['ok' => true]);
 
     case 'passkeys':
-        out(200, ['passkeys' => passkeys()]);
+        show_passkeys();
 
     case 'passkey_new':
         passkey_new($in, $session);
@@ -52,7 +52,7 @@ switch ($in['op'] ?? 'save') {
     case 'passkey_remove': // probably a lost device, so every other device is signed out too
         q('DELETE FROM passkeys WHERE id = ?', [(string) ($in['id'] ?? '')]);
         q('DELETE FROM sessions WHERE token_hash <> ?', [$session]);
-        out(200, ['passkeys' => passkeys()]);
+        show_passkeys();
 
     case 'pair': // a one-time code for connecting a computer, good for 15 minutes
         $code = bin2hex(random_bytes(12));
