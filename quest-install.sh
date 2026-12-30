@@ -15,7 +15,7 @@
 # change your existing Apache sites, Nextcloud,
 # Docker, firewall or Cloudflare settings. An update keeps your password and data.
 # Every installed file is readable further down.
-VERSION=11
+VERSION=12
 set -euo pipefail
 export LC_ALL=C
 say() { printf '\n== %s\n' "$*"; }
@@ -1235,7 +1235,7 @@ svg.s{display:block;shape-rendering:crispEdges}[hidden]{display:none!important}
 [data-skin=neon] .thing span{border:0;box-shadow:none}[data-skin=neon] .thing b{color:var(--sand)}
 [data-skin=neon] .grp{background:#1b1632d9}[data-skin=neon] .grp .shelf::before{background:var(--wood)}
 [data-skin=neon] .sum button{background:#1b1632b3}[data-skin=neon] .sum button:hover{background:#1b1632}
-[data-skin=neon] .lamp{border:0}[data-skin=neon] .lamp:is(.late,.soon){background:var(--hot)}
+[data-skin=neon] .lamp{border:0}[data-skin=neon] .lamp:is(.late,.soon){background:#ff4d9d}[data-skin=neon] .lamp.ask{background:#ffe14d}
 [data-skin=neon] :is(.it,.key){border-color:var(--line)}[data-skin=neon] .it .nm{background:none}[data-skin=neon] .it .nm:hover{color:var(--wood)}
 [data-skin=neon] .when{background:none;color:var(--soft)}[data-skin=neon] .when:is(.late,.soon){background:#ea7fab2b;color:#f6b6cf}[data-skin=neon] .when.ask{background:none;color:var(--sand)}
 [data-skin=neon] .led{background:#453c70}[data-skin=neon] .led.running{background:#80d1b026;color:var(--mint)}[data-skin=neon] :is(.led.stopped,.led.gone){background:#ea7fab2b;color:#f6b6cf}[data-skin=neon] .led.old{background:#e8cd8026;color:var(--sand)}
@@ -1252,9 +1252,9 @@ svg.s{display:block;shape-rendering:crispEdges}[hidden]{display:none!important}
 [data-skin=neon] :is(#ferr,#lerr){color:#f6b6cf}[data-skin=neon] .note{color:var(--soft)}
 [data-skin=neon] .slots i{border-color:#9289c8}[data-skin=neon] .slots .on{background:var(--mint);border-color:var(--mint)}
 .todo{padding-left:1.3em;display:grid;gap:10px}.todo ul{padding-left:1.1em;display:grid;gap:10px;margin-top:8px}.todo button{margin-top:6px}
-svg.n{display:block}.n .b{fill:url(#nb);stroke:#72c5da;stroke-width:2.6}.n .q{fill:url(#nb);stroke:#ea7fab;stroke-width:2.6}.n .g{fill:url(#ng);stroke:#8193d8;stroke-width:1.6}.n .c{fill:#72c5da}.n .p{fill:#ea7fab}.n .y{fill:#e8cd80}.n .e{fill:#80d1b0}.n .s{fill:#8a82bd}.n .d{fill:#1b1632}.n .l{fill:none;stroke:#72c5da;stroke-width:2.4;stroke-linecap:round}.n .m{fill:none;stroke:#ea7fab;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}.n .w{fill:none;stroke:#8a82bd;stroke-width:2;stroke-linecap:round}
+svg.n{display:block}.n .b{fill:url(#nb);stroke:#35dcff;stroke-width:2.6}.n .q{fill:url(#nb);stroke:#ff4d9d;stroke-width:2.6}.n .g{fill:url(#ng);stroke:#6f8cff;stroke-width:1.6}.n .c{fill:#35dcff}.n .p{fill:#ff4d9d}.n .y{fill:#ffe14d}.n .e{fill:#3df0b4}.n .s{fill:#a79df0}.n .d{fill:#0c0919}.n .l{fill:none;stroke:#35dcff;stroke-width:2.4;stroke-linecap:round}.n .m{fill:none;stroke:#ff4d9d;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}.n .w{fill:none;stroke:#a79df0;stroke-width:2;stroke-linecap:round}
 </style><script>try{document.documentElement.dataset.skin=localStorage.getItem('quest-skin')||'neon'}catch{document.documentElement.dataset.skin='neon'}document.querySelector('[name=theme-color]').content=document.documentElement.dataset.skin==='neon'?'#1b1632':'#0c3035'</script></head><body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="nb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a427f"/><stop offset="1" stop-color="#2a2450"/></linearGradient><linearGradient id="ng" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#35587f"/><stop offset="1" stop-color="#221f47"/></linearGradient></defs></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="nb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c2466"/><stop offset="1" stop-color="#120d2b"/></linearGradient><linearGradient id="ng" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b4a78"/><stop offset="1" stop-color="#0b0d28"/></linearGradient></defs></svg>
 <style>
 header{background:var(--deep);padding-block:18px 20px}
 h1{font-size:clamp(32px,5vw,44px)}
@@ -1435,7 +1435,7 @@ const pic=(k,n=1)=>{if(neon()){const {w,h,g}=neonPic(k,n);return`<svg class="n" 
 const art=k=>{if(neon())return`<svg class="n" viewBox="0 0 120 90" aria-hidden="true">${NEON[k]||NEON.other}</svg>`;const a=ART[k]||ART.other;let r='';a.forEach((l,y)=>[...l].forEach((c,x)=>{if(c!=='.')r+=`<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${PAL[c]}"/>`}));return `<svg class="s" viewBox="0 0 12 ${a.length}" aria-hidden="true">${r}</svg>`};
 
 let items={},ready=false,db=null,sample=null,store='',undo=null,busy=false,chip='all',edit=null,pend=0,late=null,chain=Promise.resolve();
-const V=+'11'||0,LS='quest-base-v1',local=!window.claude?.use;let server=false,rev=0,helpers=[],phones=[],jobs=[],asking=false,joining=0,tick=0;
+const V=+'12'||0,LS='quest-base-v1',local=!window.claude?.use;let server=false,rev=0,helpers=[],phones=[],jobs=[],asking=false,joining=0,tick=0;
 const all=t=>Object.entries(items).filter(([,v])=>v.t===t).map(([id,v])=>({id,...v}));
 const say=(m,list=[],u=false)=>{$('log').innerHTML=`<div class="row"><span>${esc(m)}</span>${u?'<button data-act="undo">Undo</button>':''}</div>`+(list.length?`<ul>${list.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'')};
 
@@ -1812,7 +1812,7 @@ Header always set X-Content-Type-Options nosniff
 Header always set Referrer-Policy no-referrer
 Header always set Strict-Transport-Security "max-age=31536000"
 # Only the page's own script may run, and it may talk only to this server.
-Header always set Content-Security-Policy "default-src 'none'; script-src 'sha256-8q5Q46F8QRjFkLO6EPP9GNWXSvyh4mlVh2bXvMtyIVU=' 'sha256-4fA0HCMLaLxKEIYxv4cNCRwJmbaNFI4oZzWKnzLEtaU='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+Header always set Content-Security-Policy "default-src 'none'; script-src 'sha256-8q5Q46F8QRjFkLO6EPP9GNWXSvyh4mlVh2bXvMtyIVU=' 'sha256-W5T0fqt3ha3qUyxR+9mrth5+DTrZu3PIpJYwRPz1uUo='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 # Never let a password travel without encryption.
 RewriteEngine On
 RewriteCond %{HTTP:X-Forwarded-Proto} =http
