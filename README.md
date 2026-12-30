@@ -1,1 +1,71 @@
-# quest-base
+# Quest base on your homelab
+
+A small PHP page with one SQLite file. No Laravel or Node needed.
+
+## 1. Install it
+
+    sudo bash quest-install.sh
+
+It runs directly on the server as two services, `quest-php` and `quest-web`. It listens on 127.0.0.1 only, so nobody can reach it yet, not even on your LAN.
+
+    systemctl status quest-php quest-web
+    sudo journalctl -u quest-php -u quest-web -n 50
+
+## 2. Open it
+
+In your Cloudflare tunnel, add a public hostname such as `quest.yourdomain.com`, pointing to the `http://localhost:...` address the installer printed. Turn on **Always Use HTTPS** for the domain.
+
+If your existing cloudflared runs in Docker, it cannot reach this address. Make a second tunnel and install cloudflared on the server as a service for it.
+
+Do not forward a port on the router, and do not add this to a public Traefik entrypoint.
+
+## 3. Test it
+
+    bash quest-install.sh check https://quest.yourdomain.com
+
+## 4. How the login works
+
+- You need your name, password and a 6-digit code from your authenticator app. The device is then remembered for 90 days from its last use.
+- Five wrong tries from one address, or 40 in total, block new sign-ins for 15 minutes. Devices that are signed in keep working.
+- **Sign out on every device** is at the bottom of the page.
+- Lost your phone or password: `sudo bash quest-install.sh login` on the server.
+- The page itself and `agent.php` can be reached by anyone, but give nothing without a login or a computer's own key. Keep the server updated with `sudo apt upgrade`.
+
+Want a second lock in front? You can still put Cloudflare Access on the address. Give `agent.php` its own Access application with a **Service Auth** policy for a service token, add the token to `/etc/quest-base/quest.env` as `CF_SERVICE_ID=` and `CF_SERVICE_SECRET=`, and restart `quest-php`.
+
+## 5. Connect your computers
+
+On the website, open Homelab and press **Connect a computer**. Copy the command and run it on that computer. Do this once on each one, as your normal user, not as root or administrator.
+
+- The computer sends its specs, services and public SSH keys, then again once a day. **Scan now** asks for a fresh one.
+- If Ollama runs on it, its models appear in the AI model list. Ollama needs no changes and stays private.
+- The first scan waits until you say which gear it is. Later ones update by themselves when the page is open.
+- Two computers with the same name cannot both connect. Add a name at the end: a last word on Linux or Mac, or `-Name nova2` on Windows.
+- On Linux, if it says so, run the `sudo loginctl enable-linger` line it prints. Without it the helper stops when you log out.
+- **Disconnect** on the website makes that computer's key useless at once.
+
+What a helper can do: list Ollama models, pass an AI task to Ollama, and send a scan. The website cannot make it run commands. To see exactly what a scan sends:
+
+    bash ~/.local/share/quest-helper/quest-helper.sh show
+    powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\QuestHelper\quest-helper.ps1" show
+
+Use `uninstall` in place of `show` to remove it. Log on Linux: `journalctl --user -u quest-helper`.
+
+AI answers are added while Quest base is open in a browser. If it is closed, they wait and are added when you open it.
+
+## Updates
+
+If you turned them on, the server looks at GitHub every 30 minutes for a higher number in `VERSION`. It saves a copy of the program and the data first, installs, and goes back to the old version if the new one does not start. Helpers connected after that do the same for `helper/VERSION`.
+
+    sudo systemctl start quest-update           # look for an update now
+    sudo journalctl -u quest-update -n 30       # what happened
+    sudo bash quest-install.sh updates          # turn it on or off
+
+The website itself can never update or change your computers. Whoever controls the GitHub repository can, so keep 2-step login on for that account.
+
+## Backups
+
+This is safe while Quest base is running:
+
+    sudo -u quest php -r '(new PDO("sqlite:/var/lib/quest-base/quest.sqlite"))->exec("VACUUM INTO \"/var/lib/quest-base/backup-".date("Ymd-His").".sqlite\"");'
+    sudo ls -l /var/lib/quest-base
