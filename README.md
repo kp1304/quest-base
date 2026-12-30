@@ -56,6 +56,12 @@ Use `uninstall` in place of `show` to remove it. Log on Linux: `journalctl --use
 
 AI answers are added while Quest base is open in a browser. If it is closed, they wait and are added when you open it.
 
+### Phones
+
+Phones cannot run the helper. On the phone, sign in, open **Gear** and press **Add this phone**. The browser fills in what it knows. Press it again after a system update.
+
+An iPhone can also report its model and iOS version every day. Open the phone in Gear and press **Daily iPhone updates** for the steps. Its key can only send those two things, and **Disconnect** makes it useless at once.
+
 ## Updates
 
 If you turned them on, the server looks at GitHub every 30 minutes for a higher number in `VERSION`. It saves a copy of the program and the data first, installs, and goes back to the old version if the new one does not start. Helpers connected after that do the same for `helper/VERSION`.

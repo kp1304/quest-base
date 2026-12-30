@@ -16,6 +16,18 @@ if ($do === 'file') {
 }
 $_SERVER['REQUEST_METHOD'] === 'POST' || out(405, ['error' => 'Use POST']);
 
+if ($do === 'phone') { // an iPhone shortcut reporting on itself, and nothing else
+    $in = body(4096);
+    $text = fn (string $k) => is_scalar($in[$k] ?? null) ? mb_substr(trim((string) $in[$k]), 0, 100) : '';
+    $host = q('UPDATE phones SET seen_at = ? WHERE token_hash = ? RETURNING host', [time(), hash('sha256', $text('key'))])[0]['host'] ?? null;
+    $host !== null || out(401, ['error' => 'This phone was disconnected. Make a new key on the website']);
+    $system = $text('system');
+    $spec = array_filter(['model' => $text('model'), 'os' => preg_match('/\A[\d.]+\z/', $system) ? "iOS $system" : $system], fn ($x) => $x !== '');
+    $spec || out(422, ['error' => 'The model and system fields are empty. Check them in the shortcut']);
+    save('scan-' . $host, ['t' => 'scan', 'data' => ['scan' => 1, 'host' => $host, 'kind' => 'phone', 'spec' => $spec]]);
+    out(200, ['ok' => 'Quest base has it']);
+}
+
 $hash = hash('sha256', (string) ($_SERVER['HTTP_X_QUEST_TOKEN'] ?? ''));
 
 if ($do === 'pair') {

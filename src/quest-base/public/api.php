@@ -72,7 +72,18 @@ switch ($in['op'] ?? 'save') {
             'paired' => (int) $h['paired_at'],
             'online' => $h['seen_at'] > time() - 90 || in_array($h['host'], $busy, true),
         ], q('SELECT * FROM helpers ORDER BY host'));
-        out(200, ['version' => (int) @file_get_contents(__DIR__ . '/../VERSION'), 'passkeys' => count(passkeys()), 'helpers' => $helpers, 'jobs' => q('SELECT id, host, model, label, status FROM jobs ORDER BY id')]);
+        out(200, ['version' => (int) @file_get_contents(__DIR__ . '/../VERSION'), 'passkeys' => count(passkeys()), 'helpers' => $helpers, 'phones' => q('SELECT host, seen_at AS seen FROM phones'), 'jobs' => q('SELECT id, host, model, label, status FROM jobs ORDER BY id')]);
+
+    case 'phone_key': // a new key for one phone; its old one stops working
+        $host = (string) ($in['host'] ?? '');
+        preg_match('/\Aphone-[0-9a-f]{8}\z/', $host) || $host = 'phone-' . bin2hex(random_bytes(4));
+        $key = bin2hex(random_bytes(24));
+        q('INSERT INTO phones (host, token_hash, created_at) VALUES (?, ?, ?) ON CONFLICT(host) DO UPDATE SET token_hash = excluded.token_hash, created_at = excluded.created_at, seen_at = 0', [$host, hash('sha256', $key), time()]);
+        out(200, ['host' => $host, 'key' => $key]);
+
+    case 'phone_off':
+        q('DELETE FROM phones WHERE host = ?', [(string) ($in['host'] ?? '')]);
+        out(200, ['ok' => true]);
 
     case 'scan':
         q('UPDATE helpers SET scanned_at = 0 WHERE host = ?', [(string) ($in['host'] ?? '')]);
