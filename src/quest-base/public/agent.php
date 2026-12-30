@@ -4,6 +4,7 @@
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/day.php';
+require __DIR__ . '/nextcloud.php';
 
 $do = (string) ($_GET['do'] ?? '');
 
@@ -66,6 +67,7 @@ switch ($do) {
         out(200, ['ok' => true]);
 
     case 'next': // waits up to 25 seconds for something to do
+        nc_backup_when_due();
         q('UPDATE helpers SET seen_at = ? WHERE host = ?', [time(), $host]);
         // A task whose helper vanished goes back in the queue, three tries at most.
         q("UPDATE jobs SET status = CASE WHEN attempts >= 3 THEN 'error' ELSE 'queued' END, error = 'The computer stopped answering' WHERE status = 'running' AND started_at < ?", [time() - 660]);

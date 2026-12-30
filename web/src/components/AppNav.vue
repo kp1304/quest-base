@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // A side bar on a computer, a narrow one on a tablet, a bottom bar on a phone. Same pages, same Add button.
-import { BadgeCheck, Bell, CalendarDays, Castle, Cpu, Ellipsis, Flag, KeyRound, Plus, Server, Settings } from '@lucide/vue'
+import { BadgeCheck, Bell, CalendarDays, Castle, Cpu, Ellipsis, Flag, FolderOpen, KeyRound, Plus, Server, Settings } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -11,7 +11,7 @@ import { openDialog } from '@/lib/ui'
 
 const LINKS: { page: Page, name: string, icon: any }[] = [
   { page: 'base', name: 'Base', icon: Castle }, { page: 'quests', name: 'Quests', icon: Flag }, { page: 'gear', name: 'Gear', icon: Cpu },
-  { page: 'day', name: 'My day', icon: CalendarDays }, { page: 'homelab', name: 'Homelab', icon: Server }, { page: 'licences', name: 'Licences', icon: BadgeCheck }, { page: 'upkeep', name: 'Upkeep', icon: Bell }, { page: 'keys', name: 'SSH keys', icon: KeyRound }, { page: 'settings', name: 'Settings', icon: Settings },
+  { page: 'day', name: 'My day', icon: CalendarDays }, { page: 'files', name: 'Files', icon: FolderOpen }, { page: 'homelab', name: 'Homelab', icon: Server }, { page: 'licences', name: 'Licences', icon: BadgeCheck }, { page: 'upkeep', name: 'Upkeep', icon: Bell }, { page: 'keys', name: 'SSH keys', icon: KeyRound }, { page: 'settings', name: 'Settings', icon: Settings },
 ]
 const more = ref(false), rest = LINKS.slice(3)
 const inRest = computed(() => rest.some(l => l.page === route.page))

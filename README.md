@@ -89,6 +89,24 @@ Where you were and what your computers were used for, one day at a time. It is a
 - Names of private browser windows are not kept. Other window names can still be personal, such as the subject of a mail.
 - iPhones do not let any app read their screen time, so only computers are counted.
 
+### Files, from your Nextcloud
+
+Open **Files** and press **Connect Nextcloud**. You sign in at Nextcloud itself and press **Grant access** there. Quest base only gets its own app password, kept encrypted, which you can remove in Nextcloud under **Settings**, **Security**.
+
+- Look, search a folder, download, upload, rename and delete. Deleted files go to Nextcloud's own bin.
+- Large uploads go in pieces of 8 MB, so Cloudflare's limit per request does not matter.
+- Files pass through this server and are not kept on it.
+- Quest base saves a copy of its own database in **Quest base backups** every day, places and app time included. It keeps 14 days, and one from each month.
+
+To go back to such a copy, download it, then on the server:
+
+    sudo systemctl stop quest-web quest-php
+    sudo install -o quest -g quest -m 600 quest-2026-12-31.sqlite /var/lib/quest-base/quest.sqlite
+    sudo rm -f /var/lib/quest-base/quest.sqlite-wal /var/lib/quest-base/quest.sqlite-shm
+    sudo systemctl start quest-php quest-web
+
+After `quest-install.sh login` makes a new authenticator, connect Nextcloud again.
+
 ### Licences and domains
 
 Licences, domains and rented servers have their own page. Each has a term: you renew it, it renews by itself, it ends on a date, or it is perpetual. They show up on the dashboard 30 days before their date, and **Renewed** moves the date on. Dates are always yyyy-mm-dd.

@@ -21,6 +21,7 @@ import { app, start } from '@/lib/store'
 import { ui } from '@/lib/ui'
 import BasePage from '@/pages/BasePage.vue'
 import DayPage from '@/pages/DayPage.vue'
+import FilesPage from '@/pages/FilesPage.vue'
 import HomelabPage from '@/pages/HomelabPage.vue'
 import ListPage from '@/pages/ListPage.vue'
 import SettingsPage from '@/pages/SettingsPage.vue'
@@ -40,6 +41,7 @@ onMounted(start)
         <template v-if="app.ready">
           <BasePage v-if="route.page === 'base'" />
           <DayPage v-else-if="route.page === 'day'" />
+          <FilesPage v-else-if="route.page === 'files'" />
           <HomelabPage v-else-if="route.page === 'homelab'" />
           <SettingsPage v-else-if="route.page === 'settings'" />
           <ListPage v-else />

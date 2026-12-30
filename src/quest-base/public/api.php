@@ -4,6 +4,7 @@ declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/passkey.php';
 require __DIR__ . '/day.php';
+require __DIR__ . '/nextcloud.php';
 
 // Other websites cannot send this header, so they cannot act with your login.
 if (($_SERVER['HTTP_X_QUEST'] ?? '') !== '1') {
@@ -31,6 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 day_op($in);
+nc_op($in);
 switch ($in['op'] ?? 'save') {
     case 'logout':
         q('DELETE FROM sessions WHERE token_hash = ?', [$session]);
@@ -65,6 +67,7 @@ switch ($in['op'] ?? 'save') {
         out(200, ['now' => time(), 'updates' => preg_match('~\A[\w.-]+/[\w.-]+\z~', $repo) ? $repo : '', 'code' => $code, 'cfId' => $clean('CF_SERVICE_ID'), 'cfSecret' => $clean('CF_SERVICE_SECRET')]);
 
     case 'status':
+        nc_backup_when_due();
         $busy = array_column(q("SELECT DISTINCT host FROM jobs WHERE status = 'running'"), 'host');
         $helpers = array_map(fn ($h) => [
             'host' => $h['host'],
