@@ -2,13 +2,16 @@
 #   install -Url ... -Code ...   connect this computer (the website writes this for you)
 #   show        print exactly what a scan would send
 #   copy        copy a scan, to paste under "Import a scan"
+#   ssh-on, ssh-off   share this computer's public SSH key with your other computers, and accept theirs
+#   ssh-server  let them connect to this one (the only action that needs an administrator PowerShell)
 #   uninstall   stop and remove the helper
-# It calls out to your website and opens no ports. It does three things: list
-# Ollama models, pass AI tasks to Ollama on this computer, and send a scan. It
-# cannot run commands for the website. With -Updates it also keeps itself up to
-# date from that GitHub repository, never from the website. It never opens private SSH keys.
-param([Parameter(Position = 0)][string]$Action = 'help', [string]$Url, [string]$Code, [string]$CfId, [string]$CfSecret, [string]$Name, [string]$Updates)
-$ver = 3
+# It calls out to your website and opens no ports. It lists Ollama
+# models, passes AI tasks to Ollama on this computer, and sends a scan. It cannot run
+# commands for the website. After ssh-on it also keeps your other computers' public
+# keys in .ssh, usable from private networks only. With -Updates it keeps itself up to
+# date from that GitHub repository, never from the website. It never sends private SSH keys.
+param([Parameter(Position = 0)][string]$Action = 'help', [string]$Url, [string]$Code, [string]$CfId, [string]$CfSecret, [string]$Name, [string]$Updates, [switch]$Ssh)
+$ver = 4
 $raw = 'https://raw.githubusercontent.com'
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -144,6 +147,7 @@ function Install-Helper {
   @{ url = $base; name = $n; token = (Protect $token); cfId = $CfId; cfSecret = (Protect $CfSecret); repo = $(if ($Updates -match '^[\w.-]+/[\w.-]+$') { $Updates } else { '' }) } | ConvertTo-Json | Set-Content $cfgFile -Encoding UTF8
   if ($PSCommandPath -ne $app) { Copy-Item $PSCommandPath $app -Force }
   Stop-Helper
+  if ($Ssh) { Enable-Ssh (Get-Config) }
   $line = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$app`" run"
   Set-ItemProperty $runKey -Name QuestHelper -Value "powershell.exe $line"
   Start-Process powershell.exe -ArgumentList $line -WindowStyle Hidden
@@ -151,6 +155,108 @@ function Install-Helper {
 }
 function Send-Text($c, [string]$do, [string]$text) {
   Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=$do" -Headers $c.headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($text)) -TimeoutSec 60 | Out-Null
+}
+# Shares this computer's public SSH key, and accepts the ones of your other computers.
+# The website sends names, addresses and public keys as plain words. Each is checked
+# here, and this file writes the settings, so the website cannot slip in an option.
+$nets = '127.0.0.0/8,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fc00::/7,fe80::/10'
+$sshDir = Join-Path $env:USERPROFILE '.ssh'
+$sshOn = Join-Path $dir 'ssh-on'
+$server = Join-Path $env:ProgramData 'ssh'
+$keyLine = '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com) [A-Za-z0-9+/]{40,3000}={0,3}$'
+function Read-Lines([string]$f) { if (Test-Path $f) { @([IO.File]::ReadAllLines($f)) } else { @() } }
+function Write-Lines([string]$f, $lines) { if ((@(Read-Lines $f) -join "`n") -cne (@($lines) -join "`n") -or -not (Test-Path $f)) { [IO.File]::WriteAllLines($f, [string[]]@($lines)) } }
+# Everything except what Quest base put there. An unfinished block is left alone.
+function Get-OtherLines([string]$f) {
+  $all = @(Read-Lines $f); $a = [array]::IndexOf($all, '# quest-base start'); $b = [array]::IndexOf($all, '# quest-base end')
+  for ($i = 0; $i -lt $all.Count; $i++) { if ($a -lt 0 -or $b -lt $a -or $i -lt $a -or $i -gt $b) { $all[$i] } }
+}
+function Get-SshKey {
+  foreach ($t in 'ed25519', 'ecdsa', 'rsa') { # the key ssh uses by itself; makes one if there is none
+    $p = Join-Path $sshDir "id_$t"
+    if (Test-Path $p) { return $(if (Test-Path "$p.pub") { "$(Get-Content "$p.pub" -TotalCount 1)" } else { '' }) }
+  }
+  New-Item -ItemType Directory -Force $sshDir | Out-Null
+  $p = Join-Path $sshDir 'id_ed25519'
+  Start-Process ssh-keygen -ArgumentList "-q -t ed25519 -N `"`" -C quest-base -f `"$p`"" -NoNewWindow -Wait
+  "$(Get-Content "$p.pub" -TotalCount 1)"
+}
+function Get-Address { # ZeroTier first, because it works away from home too
+  $all = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notmatch '^(127|169\.254)\.' })
+  $zt = @($all | Where-Object { $_.InterfaceAlias -like 'ZeroTier*' })
+  if ($zt) { return $zt[0].IPAddress }
+  $r = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
+  "$(@($all | Where-Object { $_.InterfaceIndex -eq $r.InterfaceIndex })[0].IPAddress)"
+}
+function Set-SshList([string]$text) {
+  $in = @($text -split "`n" | Where-Object { $_ })
+  if ($in.Count -lt 2 -or $in[0] -cne 'quest-ssh 1' -or $in[-1] -cne 'end') { throw 'That was not a list from Quest base.' }
+  $keys = @(); $hosts = @('# Written by Quest base. Changes here are lost.'); $known = @()
+  $cfg = Join-Path $sshDir 'config'; $auth = Join-Path $sshDir 'authorized_keys'
+  $own = @(Read-Lines $cfg | Where-Object { $_ -match '^\s*Host\s' } | ForEach-Object { $_.Trim() -split '\s+' | Select-Object -Skip 1 })
+  foreach ($l in $in) {
+    $w = @($l -split ' ')
+    if ($w.Count -lt 4 -or $w[1] -cnotmatch '^[a-z0-9][a-z0-9_-]{0,62}$') { continue }
+    $n = $w[1]
+    if ($w[0] -ceq 'key' -and "$($w[2]) $($w[3])" -cmatch $keyLine) { $keys += "from=`"$nets`" $($w[2]) $($w[3]) quest-$n" }
+    elseif ($w[0] -ceq 'host' -and $w.Count -ge 5 -and $w[2] -match '^[A-Za-z0-9_][\w.-]*$' -and $w[3] -match '^[A-Za-z0-9][A-Za-z0-9.-]*$' -and $w[4] -match '^[0-9]{1,5}$') {
+      if ($own -contains $n) { continue } # a name you set up yourself stays yours
+      $hosts += "Host $n", "  HostName $($w[3])", "  User $($w[2])", "  Port $($w[4])"
+      if ($w.Count -ge 7 -and "$($w[5]) $($w[6])" -cmatch $keyLine) { $hosts += "  HostKeyAlias quest-$n", '  UserKnownHostsFile ~/.ssh/quest-base.known'; $known += "quest-$n $($w[5]) $($w[6])" }
+    }
+  }
+  New-Item -ItemType Directory -Force $sshDir | Out-Null
+  if ((Test-Path $auth) -and -not (Test-Path "$auth.before-quest")) { Copy-Item $auth "$auth.before-quest" }
+  Write-Lines $auth (@(Get-OtherLines $auth) + $(if ($keys) { @('# quest-base start') + $keys + '# quest-base end' } else { @() }))
+  Write-Lines (Join-Path $sshDir 'quest-base.conf') $hosts
+  Write-Lines (Join-Path $sshDir 'quest-base.known') $known
+  $t = @(Read-Lines $cfg)
+  if ($t -notcontains 'Include quest-base.conf') { Write-Lines $cfg (@('Include quest-base.conf', '') + $t) }
+}
+function Test-Server { "$((Get-Service sshd -ErrorAction SilentlyContinue).Status)" -eq 'Running' }
+function Sync-Ssh($c) {
+  $port = 22; foreach ($l in @(Read-Lines (Join-Path $server 'sshd_config'))) { if ($l -match '^\s*Port\s+(\d+)') { $port = [int]$Matches[1]; break } }
+  $two = { param($s) (@("$s" -split '\s+') | Select-Object -First 2) -join ' ' }
+  $id = ''; try { $id = "$(Get-Content (Join-Path $server 'ssh_host_ed25519_key.pub') -TotalCount 1 -ErrorAction Stop)" } catch { }
+  $r = [ordered]@{ on = 1; user = "$env:USERNAME"; addr = "$(Get-Address)"; port = $port; open = [bool](Test-Server); key = (& $two (Get-SshKey)); hostkey = (& $two $id) }
+  $got = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=ssh" -Headers $c.headers -ContentType 'application/json' -Body ($r | ConvertTo-Json -Compress) -TimeoutSec 60
+  Set-SshList "$($got.Content)"
+}
+function Enable-Ssh($c) {
+  Set-Content $sshOn '1'
+  try { Sync-Ssh $c } catch { "Could not share the SSH key yet: $($_.Exception.Message) The helper keeps trying."; return }
+  'SSH keys are shared. Your other computers accept this one within a minute, if they are on.'
+  if (-not (Test-Server)) { 'They cannot connect to this one yet. If you want that, see Connect devices on the website.' }
+}
+function Disable-Ssh($c) {
+  Remove-Item $sshOn -ErrorAction SilentlyContinue
+  $auth = Join-Path $sshDir 'authorized_keys'; $cfg = Join-Path $sshDir 'config'
+  if (Test-Path $auth) { Write-Lines $auth @(Get-OtherLines $auth) }
+  if (Test-Path $cfg) { Write-Lines $cfg @(Read-Lines $cfg | Where-Object { $_ -ne 'Include quest-base.conf' }) }
+  Remove-Item (Join-Path $sshDir 'quest-base.conf'), (Join-Path $sshDir 'quest-base.known') -ErrorAction SilentlyContinue
+  try { Send-Text $c 'ssh' '{"on":0}' } catch { }
+}
+# Keys only, and also for administrators the list in their own .ssh folder counts.
+function Get-ServerConfig($lines) {
+  $lines = @($lines | ForEach-Object { if ($_ -match '^\s*AuthorizedKeysFile\s+__PROGRAMDATA__/ssh/administrators_authorized_keys\s*$') { '       AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys .ssh/authorized_keys' } else { $_ } })
+  if ($lines -notcontains 'PasswordAuthentication no') { $lines = @('PasswordAuthentication no') + $lines }
+  $lines
+}
+function Install-Server {
+  if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Right-click Start, open PowerShell (Admin), and run this there.' }
+  if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) { 'Installing the SSH server from Windows. This can take a few minutes.'; Add-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0' | Out-Null }
+  $from = 'LocalSubnet', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10'
+  if (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue) { Set-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -Enabled True -Profile Any -RemoteAddress $from }
+  else { New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -Profile Any -RemoteAddress $from | Out-Null }
+  Start-Service sshd # the first start writes its settings file
+  $f = Join-Path $server 'sshd_config'; $was = @(Read-Lines $f)
+  if (-not $was) { Stop-Service sshd; throw "Could not find $f, so the SSH server is stopped again." }
+  if (-not (Test-Path "$f.before-quest")) { Copy-Item $f "$f.before-quest" }
+  [IO.File]::WriteAllLines($f, [string[]]@(Get-ServerConfig $was))
+  try { Restart-Service sshd } catch { [IO.File]::WriteAllLines($f, [string[]]$was); Stop-Service sshd -ErrorAction SilentlyContinue; throw 'The SSH server did not accept the new settings. They are put back, and it is stopped.' }
+  Set-Service sshd -StartupType Automatic
+  $c = Get-Config; if ($c -and (Test-Path $sshOn)) { Sync-Ssh $c }
+  'Your other computers can now connect to this one, with their keys only.'
 }
 # Fetches a newer helper from GitHub. Returns $true when there is one to switch to.
 function Update-Self($c) {
@@ -190,6 +296,7 @@ function Start-Loop {
         $tags = ''
         try { $tags = (Invoke-WebRequest -UseBasicParsing "$ollama/api/tags" -TimeoutSec 5).Content } catch { }
         Send-Text $c 'models' $tags
+        if (Test-Path $sshOn) { try { Sync-Ssh $c } catch { } }
         $last = Get-Date
       }
       # Tasks and answers go through files as raw bytes, so no text gets garbled.
@@ -197,6 +304,7 @@ function Start-Loop {
       switch ("$($r.Headers['X-Quest-Do'])") {
         'wait' { }
         'scan' { Send-Text $c 'scan' (Get-Scan $c.name) }
+        'ssh' { if (Test-Path $sshOn) { Sync-Ssh $c } else { Start-Sleep 5 } }
         'ask' {
           $job = "$($r.Headers['X-Quest-Job'])"
           try { Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$ollama/api/chat" -InFile $body -ContentType 'application/json' -OutFile $answer -TimeoutSec 600 }
@@ -229,6 +337,9 @@ switch ($Action) {
   'run' { Start-Loop }
   'show' { Get-Scan $me }
   'copy' { Set-Clipboard -Value (Get-Scan $me); 'Copied. Paste it under Import a scan.' }
-  'uninstall' { Stop-Helper; Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; 'Removed. Also press Disconnect on the website.' }
-  default { Get-Content $PSCommandPath -TotalCount 10 }
+  { $_ -in 'ssh-on', 'ssh-off' } { $c = Get-Config; if (-not $c) { throw 'Connect this computer to the website first.' }
+    if ($Action -eq 'ssh-on') { Enable-Ssh $c } else { Disable-Ssh $c; "Stopped. Quest base's keys and names are gone from .ssh." } }
+  'ssh-server' { Install-Server }
+  'uninstall' { Stop-Helper; $c = Get-Config; if ($c -and (Test-Path $sshOn)) { Disable-Ssh $c } Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; 'Removed. Also press Disconnect on the website.' }
+  default { Get-Content $PSCommandPath -TotalCount 13 }
 }

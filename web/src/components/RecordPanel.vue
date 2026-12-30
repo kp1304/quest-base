@@ -49,6 +49,7 @@ const vols = computed(() => (type.value === 'asset' && v.value.hw?.vols || []).f
 const virtual = computed(() => (v.value.hw?.gpus || []).filter((g: any) => g.virtual).map((g: any) => g.name).join(', '))
 const linked = computed(() => type.value === 'asset' && route.id ? linkedTo(route.id) : [])
 const helper = computed(() => type.value === 'asset' ? app.helpers.find(h => h.host === v.value.host) : undefined)
+const address = computed(() => { const s = helper.value?.ssh; return v.value.ssh || (s?.open && s.user && s.addr ? `${s.user}@${s.addr}:${s.port}` : '') })
 const finishable = computed(() => type.value === 'quest' || type.value === 'upkeep')
 const finished = computed(() => isDone(v.value) || !!v.value.closed)
 const about = computed(() => type.value !== 'asset' || route.mode === 'new' ? '' : [modelName(v.value), v.value.scanned && 'scanned ' + v.value.scanned, v.value.auto && 'found by a scan'].filter(Boolean).join(', '))
@@ -151,8 +152,8 @@ const reload = (key: string, x: any) => { setField(draft.value, key, x); if (err
               <Button type="button" variant="secondary" @click="copy(`mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '${v.pub}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys`, 'Copied. Paste it into a terminal on the server.')"><Copy />Copy command for a server</Button>
             </template>
             <template v-if="type === 'asset' && canSsh(v)">
-              <Button v-if="v.ssh" type="button" variant="secondary" @click="copy(sshCommand(v.ssh), 'Copied. Paste it into a terminal.')"><Copy />Copy SSH command</Button>
-              <Button type="button" variant="secondary" @click="openDialog('ssh', route.id)"><Link />SSH setup</Button>
+              <Button v-if="address" type="button" variant="secondary" @click="copy(sshCommand(address), 'Copied. Paste it into a terminal.')"><Copy />Copy SSH command</Button>
+              <Button type="button" variant="secondary" v-if="app.mode === 'server'" @click="openDialog('ssh', helper?.host || '')"><Link />SSH setup</Button>
             </template>
             <Button v-if="helper && helper.version >= HELPER_VERSION" type="button" variant="secondary" @click="rescan"><RefreshCw />Scan now</Button>
             <Button v-else-if="helper" type="button" variant="secondary" @click="openDialog('computer')">Update helper</Button>

@@ -7,7 +7,7 @@ import RecordPanel from '@/components/RecordPanel.vue'
 import type { FieldDef } from '@/lib/fields'
 import { FIELDS, getField } from '@/lib/fields'
 import { newItem, openItem } from '@/lib/route'
-import { app } from '@/lib/store'
+import { app, HELPER_VERSION } from '@/lib/store'
 
 export default { title: 'Panel' } satisfies Meta
 const panel = (open: () => void): StoryObj => ({ render: () => ({ components: { RecordPanel }, setup: () => { open(); return {} }, template: '<RecordPanel />' }) })
@@ -23,4 +23,8 @@ export const Add = panel(() => newItem('quest'))
 export const View = panel(() => openItem('main'))
 export const Edit = panel(() => openItem('main', 'edit'))
 export const ViewGear = panel(() => openItem('pc'))
-export const SshSetup: StoryObj = { render: () => ({ components: { SshDialog }, template: '<SshDialog />' }) }
+export const SshSetup: StoryObj = { render: () => {
+  const h = (host: string, ssh: any) => ({ host, models: [], seen: 0, version: HELPER_VERSION, paired: 0, online: true, ssh })
+  app.helpers = [h('example', null), h('laptop', { user: 'me', addr: '192.168.1.5', port: 22, open: false, key: '' }), h('server', { user: 'me', addr: '192.168.1.2', port: 22, open: true, key: '' })]
+  return { components: { SshDialog }, template: '<SshDialog />' }
+} }

@@ -125,9 +125,11 @@ function db(): PDO
     // Helpers sign in with a token; only its hash is kept here. Times are Unix seconds.
     $pdo->exec("CREATE TABLE IF NOT EXISTS helpers (host TEXT PRIMARY KEY, token_hash TEXT NOT NULL, models TEXT NOT NULL DEFAULT '[]', seen_at INTEGER NOT NULL DEFAULT 0, scanned_at INTEGER NOT NULL DEFAULT 0)");
     $cols = array_column($pdo->query('PRAGMA table_info(helpers)')->fetchAll(), 'name');
-    foreach (['version', 'paired_at'] as $c) { // added later, so older installs get them here
+    foreach (['version', 'paired_at', 'ssh_seen'] as $c) { // added later, so older installs get them here
         in_array($c, $cols, true) || $pdo->exec("ALTER TABLE helpers ADD COLUMN $c INTEGER NOT NULL DEFAULT 0");
     }
+    // What a computer that shares its SSH key says about itself. Empty means it does not share.
+    in_array('ssh', $cols, true) || $pdo->exec("ALTER TABLE helpers ADD COLUMN ssh TEXT NOT NULL DEFAULT ''");
     $pdo->exec('CREATE TABLE IF NOT EXISTS pair_codes (code_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)');
     $pdo->exec("CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, host TEXT NOT NULL, model TEXT NOT NULL, label TEXT NOT NULL, request TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0, started_at INTEGER, content TEXT, error TEXT)");
     $pdo->exec('CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, stay INTEGER NOT NULL)');
@@ -146,6 +148,63 @@ function q(string $sql, array $args = []): array
     $st = db()->prepare($sql);
     $st->execute($args);
     return $st->fetchAll();
+}
+
+/** Counts changes to the shared SSH list. A helper that has not seen the last one is asked to fetch it. */
+function ssh_changed(): void
+{
+    q("INSERT INTO settings VALUES ('ssh_rev', '1') ON CONFLICT(name) DO UPDATE SET value = CAST(value AS INTEGER) + 1");
+}
+
+function ssh_rev(): int
+{
+    return (int) (q("SELECT value FROM settings WHERE name = 'ssh_rev'")[0]['value'] ?? 0);
+}
+
+/** Keeps only the well-formed parts of a computer's SSH report. Public keys only. */
+function ssh_report(array $in): array
+{
+    $is = fn (string $k, string $re) => is_string($in[$k] ?? null) && strlen($in[$k]) < 4000 && preg_match($re, $in[$k]) ? $in[$k] : '';
+    $key = '~\A(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com) [A-Za-z0-9+/]{40,}={0,3}\z~';
+    $port = (int) ($in['port'] ?? 22);
+    return [
+        'user' => $is('user', '~\A[A-Za-z0-9_][\w.-]{0,31}\z~'),
+        'addr' => $is('addr', '~\A[A-Za-z0-9][A-Za-z0-9.-]{0,200}\z~'),
+        'port' => $port > 0 && $port < 65536 ? $port : 22,
+        'open' => ($in['open'] ?? false) === true,
+        'key' => $is('key', $key),
+        'hostkey' => $is('hostkey', $key),
+    ];
+}
+
+/** The list for one computer: whose keys to accept, and where the others are. The helper checks each word again. */
+function ssh_list(string $me): string
+{
+    $address = [];
+    foreach (q('SELECT data FROM items ORDER BY id') as $row) { // an address typed in Gear wins
+        $v = json_decode($row['data'], true);
+        if (($v['t'] ?? '') === 'asset' && ($v['kind'] ?? '') !== 'phone' && preg_match('~\A([A-Za-z_][\w.-]{0,31})@([A-Za-z0-9][A-Za-z0-9.-]{0,200})(?::(\d{1,5}))?\z~', (string) ($v['ssh'] ?? ''), $m)) {
+            $host = (string) ($v['host'] ?? '');
+            $name = $host !== '' ? $host : substr(trim((string) preg_replace('~[^a-z0-9]+~', '-', strtolower((string) ($v['name'] ?? ''))), '-'), 0, 40);
+            $name === '' || $address[$name] ??= [$m[1], $m[2], (int) ($m[3] ?? 22)];
+        }
+    }
+    $lines = [];
+    foreach (q("SELECT host, ssh FROM helpers WHERE ssh <> '' ORDER BY host") as $h) {
+        $s = json_decode($h['ssh'], true);
+        $to = $address[$h['host']] ?? ($s['open'] && $s['user'] !== '' && $s['addr'] !== '' ? [$s['user'], $s['addr'], $s['port']] : null);
+        unset($address[$h['host']]);
+        if ($h['host'] === $me) {
+            continue;
+        }
+        $s['key'] === '' || $lines[] = "key {$h['host']} {$s['key']}";
+        $to && $lines[] = "host {$h['host']} {$to[0]} {$to[1]} {$to[2]}" . ($s['hostkey'] === '' ? '' : " {$s['hostkey']}");
+    }
+    unset($address[$me]);
+    foreach ($address as $name => $to) { // a server or NAS without a helper, reachable by name only
+        $lines[] = "host $name {$to[0]} {$to[1]} {$to[2]}";
+    }
+    return implode("\n", ['quest-ssh 1', ...$lines, 'end']) . "\n";
 }
 
 function save(string $id, array $data): void
