@@ -1,0 +1,8 @@
+[Unit]
+Description=Update Quest base from GitHub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/quest-base/system/update.sh

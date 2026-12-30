@@ -1,0 +1,28 @@
+[Unit]
+Description=Quest base PHP
+After=network.target
+
+[Service]
+User=quest
+Group=quest
+ExecStart=__FPM__ --nodaemonize --fpm-config /opt/quest-base/system/php-fpm.conf
+EnvironmentFile=/etc/quest-base/quest.env
+Environment=QUEST_DB=/var/lib/quest-base/quest.sqlite
+StateDirectory=quest-base
+StateDirectoryMode=0700
+RuntimeDirectory=quest-php
+RuntimeDirectoryMode=0750
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

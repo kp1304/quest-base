@@ -1,0 +1,26 @@
+[Unit]
+Description=Quest base web server
+After=network.target quest-php.service
+Requires=quest-php.service
+
+[Service]
+User=quest
+Group=quest
+ExecStart=/usr/sbin/apache2 -f /opt/quest-base/system/apache.conf -DFOREGROUND
+
+RuntimeDirectory=quest-web
+RuntimeDirectoryMode=0750
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

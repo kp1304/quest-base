@@ -1,0 +1,106 @@
+<?php
+// The page's own data. Everything here except signing in needs a signed-in device.
+declare(strict_types=1);
+require __DIR__ . '/lib.php';
+
+// Other websites cannot send this header, so they cannot act with your login.
+if (($_SERVER['HTTP_X_QUEST'] ?? '') !== '1') {
+    out(403, ['error' => 'Missing header']);
+}
+
+$in = $_SERVER['REQUEST_METHOD'] === 'POST' ? body(262144) : [];
+if (($in['op'] ?? '') === 'login') {
+    login($in);
+}
+$session = need_login();
+
+if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    $items = [];
+    foreach (q('SELECT id, data FROM items') as $row) {
+        $items[$row['id']] = json_decode($row['data']);
+    }
+    out(200, (object) $items);
+}
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    out(405, ['error' => 'Use GET or POST']);
+}
+
+switch ($in['op'] ?? 'save') {
+    case 'logout':
+        q('DELETE FROM sessions WHERE token_hash = ?', [$session]);
+        set_session_cookie('', 1);
+        out(200, ['ok' => true]);
+
+    case 'logout_all': // every device, this one included
+        q('DELETE FROM sessions');
+        set_session_cookie('', 1);
+        out(200, ['ok' => true]);
+
+    case 'pair': // a one-time code for connecting a computer, good for 15 minutes
+        $code = bin2hex(random_bytes(12));
+        q('DELETE FROM pair_codes WHERE expires_at < ?', [time()]);
+        q('INSERT INTO pair_codes VALUES (?, ?)', [hash('sha256', $code), time() + 900]);
+        $clean = fn (string $k) => preg_replace('/[^\w.\-]/', '', (string) getenv($k));
+        $repo = (string) getenv('QUEST_REPO');
+        out(200, ['now' => time(), 'updates' => preg_match('~\A[\w.-]+/[\w.-]+\z~', $repo) ? $repo : '', 'code' => $code, 'cfId' => $clean('CF_SERVICE_ID'), 'cfSecret' => $clean('CF_SERVICE_SECRET')]);
+
+    case 'status':
+        $busy = array_column(q("SELECT DISTINCT host FROM jobs WHERE status = 'running'"), 'host');
+        $helpers = array_map(fn ($h) => [
+            'host' => $h['host'],
+            'models' => json_decode($h['models']),
+            'seen' => (int) $h['seen_at'],
+            'version' => (int) $h['version'],
+            'paired' => (int) $h['paired_at'],
+            'online' => $h['seen_at'] > time() - 90 || in_array($h['host'], $busy, true),
+        ], q('SELECT * FROM helpers ORDER BY host'));
+        out(200, ['version' => (int) @file_get_contents(__DIR__ . '/../VERSION'), 'helpers' => $helpers, 'jobs' => q('SELECT id, host, model, label, status FROM jobs ORDER BY id')]);
+
+    case 'scan':
+        q('UPDATE helpers SET scanned_at = 0 WHERE host = ?', [(string) ($in['host'] ?? '')]);
+        out(200, ['ok' => true]);
+
+    case 'disconnect': // the token stops working at once
+        q('DELETE FROM helpers WHERE host = ?', [(string) ($in['host'] ?? '')]);
+        q('DELETE FROM jobs WHERE host = ?', [(string) ($in['host'] ?? '')]);
+        out(200, ['ok' => true]);
+
+    case 'ask':
+        foreach (['host', 'model', 'label', 'prompt'] as $k) {
+            if (!is_string($in[$k] ?? null) || $in[$k] === '') {
+                out(422, ['error' => "Needs $k"]);
+            }
+        }
+        if (!q('SELECT 1 FROM helpers WHERE host = ?', [$in['host']])) {
+            out(422, ['error' => 'That computer is not connected']);
+        }
+        $request = [
+            'model' => $in['model'], 'stream' => false, 'think' => false, 'format' => $in['format'] ?? 'json',
+            'options' => ['temperature' => 0, 'num_ctx' => 16384],
+            'messages' => [['role' => 'user', 'content' => $in['prompt']]],
+        ];
+        q('INSERT INTO jobs (host, model, label, request) VALUES (?, ?, ?, ?)',
+            [$in['host'], $in['model'], mb_substr($in['label'], 0, 500), json_encode($request, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
+        out(200, ['ok' => true]);
+
+    case 'claim': // hands a finished answer to exactly one open page
+        $row = q("DELETE FROM jobs WHERE id = ? AND status IN ('done', 'error') RETURNING label, content, error", [(int) ($in['id'] ?? 0)]);
+        out(200, $row[0] ?? ['gone' => true]);
+
+    case 'cancel':
+        q('DELETE FROM jobs WHERE id = ?', [(int) ($in['id'] ?? 0)]);
+        out(200, ['ok' => true]);
+}
+
+$id = $in['id'] ?? null;
+if (!is_string($id) || !preg_match('/\A[\w-]{1,80}\z/', $id) || !array_key_exists('data', $in)) {
+    out(422, ['error' => 'Needs an id and data']);
+}
+if ($in['data'] === null) {
+    q('DELETE FROM items WHERE id = ?', [$id]);
+} elseif (is_array($in['data']) && in_array($in['data']['t'] ?? '', ['asset', 'upkeep', 'quest', 'service', 'key'], true)) {
+    save($id, $in['data']);
+} else {
+    out(422, ['error' => 'Unknown item type']);
+}
+out(200, ['ok' => true]);
