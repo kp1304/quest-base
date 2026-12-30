@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs Quest base directly on Ubuntu 22.04+ or Debian 12+, without Docker.
 #   sudo bash quest-install.sh                         install, or update an earlier install
-#   sudo bash quest-install.sh login                   new password and authenticator, signs out every device
+#   sudo bash quest-install.sh login                   new password and authenticator, removes passkeys and signs out every device
 #   sudo bash quest-install.sh updates                 turn automatic updates on or off
 #   sudo bash quest-install.sh remove                  remove it, keeping your data
 #   bash quest-install.sh check https://quest.you.com  test the public address afterwards

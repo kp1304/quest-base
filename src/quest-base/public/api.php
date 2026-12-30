@@ -2,6 +2,7 @@
 // The page's own data. Everything here except signing in needs a signed-in device.
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
+require __DIR__ . '/passkey.php';
 
 // Other websites cannot send this header, so they cannot act with your login.
 if (($_SERVER['HTTP_X_QUEST'] ?? '') !== '1') {
@@ -9,9 +10,12 @@ if (($_SERVER['HTTP_X_QUEST'] ?? '') !== '1') {
 }
 
 $in = $_SERVER['REQUEST_METHOD'] === 'POST' ? body(262144) : [];
-if (($in['op'] ?? '') === 'login') {
-    login($in);
-}
+match ($in['op'] ?? '') { // the only things a stranger may do
+    'login' => login($in),
+    'passkey_ask' => out(200, ['challenge' => new_challenge('login'), 'site' => site_name()]),
+    'passkey_login' => passkey_login($in),
+    default => null,
+};
 $session = need_login();
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -36,6 +40,20 @@ switch ($in['op'] ?? 'save') {
         set_session_cookie('', 1);
         out(200, ['ok' => true]);
 
+    case 'passkeys':
+        out(200, ['passkeys' => passkeys()]);
+
+    case 'passkey_new':
+        passkey_new($in, $session);
+
+    case 'passkey_add':
+        passkey_add($in, $session);
+
+    case 'passkey_remove': // probably a lost device, so every other device is signed out too
+        q('DELETE FROM passkeys WHERE id = ?', [(string) ($in['id'] ?? '')]);
+        q('DELETE FROM sessions WHERE token_hash <> ?', [$session]);
+        out(200, ['passkeys' => passkeys()]);
+
     case 'pair': // a one-time code for connecting a computer, good for 15 minutes
         $code = bin2hex(random_bytes(12));
         q('DELETE FROM pair_codes WHERE expires_at < ?', [time()]);
@@ -54,7 +72,7 @@ switch ($in['op'] ?? 'save') {
             'paired' => (int) $h['paired_at'],
             'online' => $h['seen_at'] > time() - 90 || in_array($h['host'], $busy, true),
         ], q('SELECT * FROM helpers ORDER BY host'));
-        out(200, ['version' => (int) @file_get_contents(__DIR__ . '/../VERSION'), 'helpers' => $helpers, 'jobs' => q('SELECT id, host, model, label, status FROM jobs ORDER BY id')]);
+        out(200, ['version' => (int) @file_get_contents(__DIR__ . '/../VERSION'), 'passkeys' => count(passkeys()), 'helpers' => $helpers, 'jobs' => q('SELECT id, host, model, label, status FROM jobs ORDER BY id')]);
 
     case 'scan':
         q('UPDATE helpers SET scanned_at = 0 WHERE host = ?', [(string) ($in['host'] ?? '')]);

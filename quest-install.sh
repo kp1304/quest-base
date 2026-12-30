@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs Quest base directly on Ubuntu 22.04+ or Debian 12+, without Docker.
 #   sudo bash quest-install.sh                         install, or update an earlier install
-#   sudo bash quest-install.sh login                   new password and authenticator, signs out every device
+#   sudo bash quest-install.sh login                   new password and authenticator, removes passkeys and signs out every device
 #   sudo bash quest-install.sh updates                 turn automatic updates on or off
 #   sudo bash quest-install.sh remove                  remove it, keeping your data
 #   bash quest-install.sh check https://quest.you.com  test the public address afterwards
@@ -15,7 +15,7 @@
 # change your existing Apache sites, Nextcloud,
 # Docker, firewall or Cloudflare settings. An update keeps your password and data.
 # Every installed file is readable further down.
-VERSION=7
+VERSION=8
 set -euo pipefail
 export LC_ALL=C
 say() { printf '\n== %s\n' "$*"; }
@@ -111,6 +111,9 @@ Do not forward a port on the router, and do not add this to a public Traefik ent
 ## 4. How the login works
 
 - You need your name, password and a 6-digit code from your authenticator app. The device is then remembered for 90 days from its last use.
+- A **passkey** replaces all of that with your fingerprint, face or PIN. Add one per device under **Passkeys** at the bottom of the page. The password and code keep working as a backup.
+- Lost a device: remove its passkey there. That also signs out every other device.
+- Passkeys belong to one address. After moving to another address, sign in with the password and add them again.
 - Five wrong tries from one address, or 40 in total, block new sign-ins for 15 minutes. Devices that are signed in keep working.
 - **Sign out on every device** is at the bottom of the page.
 - Lost your phone or password: `sudo bash quest-install.sh login` on the server.
@@ -196,40 +199,62 @@ function set_session_cookie(string $value, int $expires): void
     setcookie(COOKIE, $value, ['expires' => $expires, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Strict']);
 }
 
-/** Checks the password and code, then remembers this device. Slows down guessing. */
-function login(array $in): never
+function visitor(): string
 {
-    $hash = (string) getenv('QUEST_PASSWORD_HASH');
-    $secret = (string) getenv('QUEST_TOTP');
-    if ($hash === '' || strlen($secret) < 32) {
-        out(503, ['error' => 'The login is not set up. Run the installer again on the server']);
-    }
     // Only the tunnel can reach this server, so Cloudflare's address header can be trusted.
     $ip = substr((string) ($_SERVER['HTTP_CF_CONNECTING_IP'] ?? $_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
-    if (str_contains($ip, ':')) { // one IPv6 customer owns a whole /64
-        $ip = bin2hex(substr((string) @inet_pton($ip), 0, 8));
-    }
-    $since = time() - 900;
-    q('DELETE FROM login_tries WHERE at < ?', [$since]);
-    q('INSERT INTO login_tries (ip, at) VALUES (?, ?)', [$ip, time()]); // counted before checking, so parallel guesses count too
-    $n = q('SELECT COUNT(*) AS everyone, COALESCE(SUM(ip = ?), 0) AS mine FROM login_tries', [$ip])[0];
+    // One IPv6 customer owns a whole /64, so count that as one visitor.
+    return str_contains($ip, ':') ? bin2hex(substr((string) @inet_pton($ip), 0, 8)) : $ip;
+}
+
+/** Counts a guess before checking it, so parallel guesses count too. Slows down guessing. */
+function count_try(): void
+{
+    q('DELETE FROM login_tries WHERE at < ?', [time() - 900]);
+    q('INSERT INTO login_tries (ip, at) VALUES (?, ?)', [visitor(), time()]);
+    $n = q('SELECT COUNT(*) AS everyone, COALESCE(SUM(ip = ?), 0) AS mine FROM login_tries', [visitor()])[0];
     if ($n['mine'] > 5 || $n['everyone'] > 40) {
         out(429, ['error' => 'Too many tries. Wait 15 minutes, then try again']);
     }
-    $str = fn (string $k) => is_string($in[$k] ?? null) ? $in[$k] : '';
-    $step = totp_step($secret, preg_replace('/\s/', '', $str('code')));
-    $ok = password_verify(substr($str('password'), 0, 200), $hash) && hash_equals((string) getenv('QUEST_USER'), trim($str('user'))) && $step > 0;
-    // Each code works once, even inside its 30 seconds.
-    if (!$ok || !q("INSERT INTO settings VALUES ('totp_step', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value WHERE CAST(value AS INTEGER) < CAST(excluded.value AS INTEGER) RETURNING 1", [(string) $step])) {
-        out(401, ['error' => 'The name, password or code is wrong. If the code was just used, wait for the next one']);
-    }
-    q('DELETE FROM login_tries WHERE ip = ?', [$ip]);
+}
+
+function clear_tries(): void
+{
+    q('DELETE FROM login_tries WHERE ip = ?', [visitor()]);
+}
+
+/** Checks an authenticator code. Each one works once, even inside its 30 seconds. */
+function code_ok(string $code): bool
+{
+    $step = totp_step((string) getenv('QUEST_TOTP'), (string) preg_replace('/\s/', '', $code));
+    return $step > 0 && q("INSERT INTO settings VALUES ('totp_step', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value WHERE CAST(value AS INTEGER) < CAST(excluded.value AS INTEGER) RETURNING 1", [(string) $step]);
+}
+
+/** Remembers this device: 90 days from its last use, or 12 hours when it should not stay signed in. */
+function start_session(bool $stay): never
+{
     q('DELETE FROM sessions WHERE expires_at < ?', [time()]);
     $token = bin2hex(random_bytes(32));
-    $stay = ($in['stay'] ?? false) === true;
     q('INSERT INTO sessions VALUES (?, ?, ?, ?)', [hash('sha256', $token), time(), time() + ($stay ? 90 * 86400 : 43200), (int) $stay]);
     set_session_cookie($token, $stay ? time() + 90 * 86400 : 0);
     out(200, ['ok' => true]);
+}
+
+/** Signs in with the name, password and code. */
+function login(array $in): never
+{
+    $hash = (string) getenv('QUEST_PASSWORD_HASH');
+    if ($hash === '' || strlen((string) getenv('QUEST_TOTP')) < 32) {
+        out(503, ['error' => 'The login is not set up. Run the installer again on the server']);
+    }
+    count_try();
+    $str = fn (string $k) => is_string($in[$k] ?? null) ? $in[$k] : '';
+    $ok = password_verify(substr($str('password'), 0, 200), $hash) && hash_equals((string) getenv('QUEST_USER'), trim($str('user')));
+    if (!$ok || !code_ok($str('code'))) {
+        out(401, ['error' => 'The name, password or code is wrong. If the code was just used, wait for the next one']);
+    }
+    clear_tries();
+    start_session(($in['stay'] ?? false) === true);
 }
 
 /** Lets only a signed-in device through, and returns its session. */
@@ -239,7 +264,7 @@ function need_login(): string
     $id = hash('sha256', $token);
     $s = q('SELECT * FROM sessions WHERE token_hash = ? AND expires_at > ?', [$id, time()])[0] ?? null;
     if ($token === '' || !$s) {
-        out(401, ['error' => 'Sign in', 'login' => true]);
+        out(401, ['error' => 'Sign in', 'login' => true, 'passkeys' => (bool) q('SELECT 1 FROM passkeys LIMIT 1')]);
     }
     if ($s['stay'] && $s['expires_at'] < time() + 89 * 86400) { // used today: 90 more days
         q('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', [time() + 90 * 86400, $id]);
@@ -269,6 +294,8 @@ function db(): PDO
     $pdo->exec("CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, host TEXT NOT NULL, model TEXT NOT NULL, label TEXT NOT NULL, request TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0, started_at INTEGER, content TEXT, error TEXT)");
     $pdo->exec('CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, stay INTEGER NOT NULL)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS login_tries (ip TEXT NOT NULL, at INTEGER NOT NULL)');
+    $pdo->exec('CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, site TEXT NOT NULL, name TEXT NOT NULL, public_key TEXT NOT NULL, counter INTEGER NOT NULL, created_at INTEGER NOT NULL, used_at INTEGER NOT NULL)');
+    $pdo->exec('CREATE TABLE IF NOT EXISTS used_challenges (hash TEXT PRIMARY KEY, until INTEGER NOT NULL)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)');
     return $pdo;
 }
@@ -303,6 +330,7 @@ cat > "$dir/public/api.php" <<'QUEST_FILE_END'
 // The page's own data. Everything here except signing in needs a signed-in device.
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
+require __DIR__ . '/passkey.php';
 
 // Other websites cannot send this header, so they cannot act with your login.
 if (($_SERVER['HTTP_X_QUEST'] ?? '') !== '1') {
@@ -310,9 +338,12 @@ if (($_SERVER['HTTP_X_QUEST'] ?? '') !== '1') {
 }
 
 $in = $_SERVER['REQUEST_METHOD'] === 'POST' ? body(262144) : [];
-if (($in['op'] ?? '') === 'login') {
-    login($in);
-}
+match ($in['op'] ?? '') { // the only things a stranger may do
+    'login' => login($in),
+    'passkey_ask' => out(200, ['challenge' => new_challenge('login'), 'site' => site_name()]),
+    'passkey_login' => passkey_login($in),
+    default => null,
+};
 $session = need_login();
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -337,6 +368,20 @@ switch ($in['op'] ?? 'save') {
         set_session_cookie('', 1);
         out(200, ['ok' => true]);
 
+    case 'passkeys':
+        out(200, ['passkeys' => passkeys()]);
+
+    case 'passkey_new':
+        passkey_new($in, $session);
+
+    case 'passkey_add':
+        passkey_add($in, $session);
+
+    case 'passkey_remove': // probably a lost device, so every other device is signed out too
+        q('DELETE FROM passkeys WHERE id = ?', [(string) ($in['id'] ?? '')]);
+        q('DELETE FROM sessions WHERE token_hash <> ?', [$session]);
+        out(200, ['passkeys' => passkeys()]);
+
     case 'pair': // a one-time code for connecting a computer, good for 15 minutes
         $code = bin2hex(random_bytes(12));
         q('DELETE FROM pair_codes WHERE expires_at < ?', [time()]);
@@ -355,7 +400,7 @@ switch ($in['op'] ?? 'save') {
             'paired' => (int) $h['paired_at'],
             'online' => $h['seen_at'] > time() - 90 || in_array($h['host'], $busy, true),
         ], q('SELECT * FROM helpers ORDER BY host'));
-        out(200, ['version' => (int) @file_get_contents(__DIR__ . '/../VERSION'), 'helpers' => $helpers, 'jobs' => q('SELECT id, host, model, label, status FROM jobs ORDER BY id')]);
+        out(200, ['version' => (int) @file_get_contents(__DIR__ . '/../VERSION'), 'passkeys' => count(passkeys()), 'helpers' => $helpers, 'jobs' => q('SELECT id, host, model, label, status FROM jobs ORDER BY id')]);
 
     case 'scan':
         q('UPDATE helpers SET scanned_at = 0 WHERE host = ?', [(string) ($in['host'] ?? '')]);
@@ -405,6 +450,146 @@ if ($in['data'] === null) {
     out(422, ['error' => 'Unknown item type']);
 }
 out(200, ['ok' => true]);
+QUEST_FILE_END
+
+cat > "$dir/public/passkey.php" <<'QUEST_FILE_END'
+<?php
+// Passkeys (WebAuthn): sign in with a fingerprint, face or PIN. The device keeps the
+// private key; the database holds only public keys, which are useless to a thief.
+declare(strict_types=1);
+
+function b64u(string $b): string
+{
+    return rtrim(strtr(base64_encode($b), '+/', '-_'), '=');
+}
+
+function unb64u(mixed $s): string
+{
+    $b = is_string($s) ? base64_decode(strtr($s, '-_', '+/'), true) : false;
+    return $b === false || $b === '' ? out(422, ['error' => 'That passkey answer is not readable']) : $b;
+}
+
+function signing_key(): string
+{
+    q("INSERT OR IGNORE INTO settings VALUES ('passkey_challenge_key', ?)", [bin2hex(random_bytes(32))]);
+    return (string) q("SELECT value FROM settings WHERE name = 'passkey_challenge_key'")[0]['value'];
+}
+
+/** A question for the device to sign: signed by us, good for 5 minutes, for one purpose. */
+function new_challenge(string $for): string
+{
+    $body = random_bytes(16) . pack('J', time() + 300);
+    return b64u($body . hash_hmac('sha256', $for . $body, signing_key(), true));
+}
+
+/** Checks our signature, the time and the purpose, and lets each challenge through only once. */
+function use_challenge(string $challenge, string $for): bool
+{
+    $raw = (string) base64_decode(strtr($challenge, '-_', '+/'), true);
+    if (strlen($raw) !== 56 || !hash_equals(hash_hmac('sha256', $for . substr($raw, 0, 24), signing_key(), true), substr($raw, 24))) {
+        return false;
+    }
+    $until = unpack('J', substr($raw, 16, 8))[1];
+    if ($until < time()) {
+        return false;
+    }
+    q('DELETE FROM used_challenges WHERE until < ?', [time()]);
+    return (bool) q('INSERT INTO used_challenges VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING 1', [hash('sha256', $raw), $until]);
+}
+
+/**
+ * Checks everything both ceremonies share: what was signed, for which site, and
+ * that the person was there and verified (fingerprint, face or PIN).
+ */
+function check_answer(string $client, string $auth, string $type, string $for, string $site): void
+{
+    $no = fn () => out(401, ['error' => 'That passkey was not accepted. Try again']);
+    $c = json_decode($client, true);
+    if (!is_array($c) || ($c['type'] ?? '') !== $type || !is_string($c['challenge'] ?? null) || ($c['crossOrigin'] ?? false) !== false) {
+        $no();
+    }
+    $origin = (string) ($c['origin'] ?? '');
+    $right = $origin === 'https://' . $site || ($site === 'localhost' && preg_match('~\Ahttp://localhost(:\d+)?\z~', $origin));
+    $flags = ord($auth[32] ?? "\0");
+    if (!$right || strlen($auth) < 37 || !hash_equals(hash('sha256', $site, true), substr($auth, 0, 32)) || ($flags & 5) !== 5) {
+        $no();
+    }
+    use_challenge($c['challenge'], $for) || $no();
+}
+
+function passkeys(): array
+{
+    return q('SELECT id, name, created_at, used_at FROM passkeys ORDER BY created_at');
+}
+
+function site_name(): string
+{
+    $h = strtolower((string) preg_replace('/:\d+\z/', '', (string) ($_SERVER['HTTP_HOST'] ?? '')));
+    return preg_match('/\A[a-z0-9.-]{1,253}\z/', $h) ? $h : out(400, ['error' => 'Bad address']);
+}
+
+/** Step 1 of adding: needs a fresh sign-in or a code, so an unlocked laptop is not enough. */
+function passkey_new(array $in, string $session): never
+{
+    $s = q('SELECT created_at FROM sessions WHERE token_hash = ?', [$session])[0];
+    if ($s['created_at'] < time() - 600) {
+        if (!is_string($in['code'] ?? null) || $in['code'] === '') {
+            out(200, ['needCode' => true]);
+        }
+        count_try();
+        code_ok($in['code']) || out(422, ['error' => 'That code is wrong. If it was just used, wait for the next one']);
+        clear_tries();
+    }
+    $site = site_name();
+    out(200, [
+        'challenge' => new_challenge('add' . $session), 'rp' => ['id' => $site, 'name' => 'Quest base'],
+        'user' => ['id' => b64u(hash('sha256', 'quest-base-user', true)), 'name' => (string) getenv('QUEST_USER'), 'displayName' => (string) getenv('QUEST_USER')],
+        'have' => array_column(q('SELECT id FROM passkeys WHERE site = ?', [$site]), 'id'),
+    ]);
+}
+
+/** Step 2 of adding: keeps the public key the device made. */
+function passkey_add(array $in, string $session): never
+{
+    $site = site_name();
+    $auth = unb64u($in['auth'] ?? null);
+    check_answer(unb64u($in['client'] ?? null), $auth, 'webauthn.create', 'add' . $session, $site);
+    $id = unb64u($in['id'] ?? null);
+    // The new key's id is inside what the device sent; it must be the one we were told.
+    $len = unpack('n', substr($auth, 53, 2) . "\0\0")[1];
+    if (!(ord($auth[32]) & 64) || $len < 1 || $len > 1023 || !hash_equals(substr($auth, 55, $len), $id)) {
+        out(422, ['error' => 'That passkey is not complete. Try again']);
+    }
+    $pem = "-----BEGIN PUBLIC KEY-----\n" . chunk_split(base64_encode(unb64u($in['key'] ?? null)), 64, "\n") . "-----END PUBLIC KEY-----\n";
+    $k = openssl_pkey_get_public($pem);
+    $d = $k ? openssl_pkey_get_details($k) : null;
+    $good = $d && (($d['type'] === OPENSSL_KEYTYPE_EC && ($d['ec']['curve_name'] ?? '') === 'prime256v1') || ($d['type'] === OPENSSL_KEYTYPE_RSA && $d['bits'] >= 2048));
+    $good || out(422, ['error' => 'This device uses a kind of key that is not supported']);
+    $name = trim(mb_substr(is_string($in['name'] ?? null) ? $in['name'] : '', 0, 60)) ?: 'Passkey';
+    q('INSERT INTO passkeys (id, site, name, public_key, counter, created_at, used_at) VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT DO NOTHING',
+        [b64u($id), $site, $name, $pem, unpack('N', substr($auth, 33, 4))[1], time()]);
+    out(200, ['passkeys' => passkeys()]);
+}
+
+function passkey_login(array $in): never
+{
+    $no = fn () => out(401, ['error' => 'That passkey is not known here. Use your password and code']);
+    $p = q('SELECT * FROM passkeys WHERE id = ?', [is_string($in['id'] ?? null) ? $in['id'] : ''])[0] ?? $no();
+    $client = unb64u($in['client'] ?? null);
+    $auth = unb64u($in['auth'] ?? null);
+    // Signature first: a stranger cannot use up challenges or learn anything.
+    if (openssl_verify($auth . hash('sha256', $client, true), unb64u($in['signature'] ?? null), $p['public_key'], OPENSSL_ALGO_SHA256) !== 1) {
+        $no();
+    }
+    check_answer($client, $auth, 'webauthn.get', 'login', $p['site']);
+    // Some keys count their uses. A count that goes back means somebody copied the key.
+    $count = unpack('N', substr($auth, 33, 4))[1];
+    if (($count || $p['counter']) && $count <= $p['counter']) {
+        $no();
+    }
+    q('UPDATE passkeys SET counter = ?, used_at = ? WHERE id = ?', [$count, time(), $p['id']]);
+    start_session(($in['stay'] ?? false) === true);
+}
 QUEST_FILE_END
 
 cat > "$dir/public/agent.php" <<'QUEST_FILE_END'
@@ -1038,6 +1223,7 @@ nav button[aria-pressed=true]{background:var(--wall);color:var(--ink)}
 <form id="cmdf"><div class="cmdbox"><textarea id="cmd" rows="1" aria-label="Tell the base what to add, change or finish" placeholder="Just say it: “Bought a mouse today, warranty 2 years. Remind me to renew the domain on 14 March.”"></textarea><div class="cmdbar"><div id="local" hidden><div class="row"><label for="model">AI model</label><select id="model" style="width:auto;max-width:100%"></select><button type="button" id="join" data-act="join" hidden>Connect a computer</button></div></div><button class="go" id="send">File it for me</button></div></div></form>
 <div id="log" aria-live="polite"></div>
 <div id="jobs" aria-live="polite"></div>
+<div id="nudge" class="row" style="margin-top:10px" hidden><span>Skip the password next time: sign in with your fingerprint, face or PIN.</span><button data-act="passkeys">Add a passkey</button><button data-act="nonudge">Not now</button></div>
 </div></header>
 <style>
 .scene{background:linear-gradient(#ffe5cc,var(--wall));color:var(--ink);padding-block:22px 0;border-bottom:18px solid #6d3620}
@@ -1065,7 +1251,7 @@ dialog{border:0;border-radius:6px;padding:20px;width:min(520px,calc(100% - 24px)
 .led{font-size:14px;font-weight:700;padding:2px 8px;border-radius:3px;background:#fff}.led.running{background:var(--mint)}.led.stopped,.led.gone{background:var(--hot)}
 .key{padding-block:14px;border-top:1px solid #d5e0e0}.key:first-child{border:0}.key code{display:block;font-size:13px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-block:4px 10px}
 .spec{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 10px;font-size:14px;margin-top:6px}.spec i{font-style:normal;color:var(--soft)}
-#login{max-width:400px;margin:auto;display:grid;gap:12px}#login svg{width:72px;height:60px;margin:auto}#login h2{text-align:center}#login label{display:grid;gap:3px;font-size:15px}#login .stay{display:flex;gap:10px;align-items:center;min-height:44px}#login .stay input{width:22px;min-height:22px;height:22px;flex:none}.out #cmdf,.out #nav,.out #local,.out #tools,.out #list,.out .note,.out #jobs,.out #log{display:none}
+#login{max-width:400px;margin:auto;display:grid;gap:12px}#login svg{width:72px;height:60px;margin:auto}#login h2{text-align:center}#login label{display:grid;gap:3px;font-size:15px}#login .stay{display:flex;gap:10px;align-items:center;min-height:44px}#login .stay input{width:22px;min-height:22px;height:22px;flex:none}.out #cmdf,.out #nav,.out #local,.out #tools,.out #list,.out .note,.out #jobs,.out #nudge,.out #log{display:none}
 dialog.wide{width:min(980px,calc(100% - 20px))}.top{display:grid;grid-template-columns:72px minmax(0,1fr);gap:16px;align-items:center}.top svg{width:72px;height:60px}
 .parts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:14px}.part{border:2px solid #d5e0e0;border-radius:6px;padding-bottom:12px;overflow:hidden;align-content:start;display:grid}.part>:not(.spot){padding-inline:12px}.part small{font-size:14px;color:var(--soft);margin-top:10px}.part b{font-size:18px;line-height:1.2;overflow-wrap:anywhere}.part span{font-size:14px;overflow-wrap:anywhere}
 .spot{background:linear-gradient(#ffe5cc,var(--wall));border-bottom:10px solid var(--wood);height:146px;display:grid;place-items:end center;padding:12px 16px 0}
@@ -1105,12 +1291,12 @@ header{padding-block:12px 18px}h1{font-size:30px}h2{font-size:22px}
 [data-skin=neon] .scene::before{content:'';position:absolute;inset:0 0 auto;height:217px;z-index:1;background:linear-gradient(90deg,#171033d9,#17103300 52%)}.scene>.in{z-index:2}
 [data-skin=neon] .gear button.card{background:var(--card)}[data-skin=neon] .gear button.card:hover{background:#262050}
 .gear .soft,.gear .soft span{display:block;line-height:1.35}.gear .soft{margin-top:3px}
-.top1>.row{margin-left:auto}#login{position:relative;z-index:2}#login h2{font-size:26px}#login input[type=checkbox]{accent-color:var(--hot)}.out .scene{min-height:calc(100vh - 66px)}
+.top1>.row{margin-left:auto}#login{position:relative;z-index:2}#login h2{font-size:26px}#login .fields{display:grid;gap:12px}#l-pw summary{cursor:pointer;min-height:44px;display:list-item;padding-block:10px}#l-pw[open] .fields{padding-bottom:6px}#lerr:empty{display:none}#l-key{min-height:54px;font-size:18px}#login input[type=checkbox]{accent-color:var(--hot)}.out .scene{min-height:calc(100vh - 66px)}
 </style>
 <main id="view"><p class="in" style="padding-block:40px">Opening your base…</p></main>
 <div class="in tools" id="tools" hidden><div class="row"><input id="q" type="search" placeholder="Search" aria-label="Search"><span id="chips" class="row"></span></div></div>
 <div id="list" class="in"></div>
-<div class="in note"><div id="acct" class="row" style="margin-bottom:14px" hidden><button data-act="logout">Sign out</button><button data-act="logoutall">Sign out on every device</button></div><details><summary>Back up or move to the local version</summary><p style="max-width:65ch;margin-block:8px">Copy puts everything on your clipboard. In the other copy of this page, paste it below and press Load. Loading adds items and overwrites ones with the same id.</p><div class="row" style="margin-bottom:10px"><button id="copy">Copy everything</button><button id="load">Load pasted backup</button></div><textarea id="paste" rows="3" aria-label="Paste a backup here"></textarea></details></div>
+<div class="in note"><div id="acct" class="row" style="margin-bottom:14px" hidden><button data-act="passkeys">Passkeys</button><button data-act="logout">Sign out</button><button data-act="logoutall">Sign out on every device</button></div><details><summary>Back up or move to the local version</summary><p style="max-width:65ch;margin-block:8px">Copy puts everything on your clipboard. In the other copy of this page, paste it below and press Load. Loading adds items and overwrites ones with the same id.</p><div class="row" style="margin-bottom:10px"><button id="copy">Copy everything</button><button id="load">Load pasted backup</button></div><textarea id="paste" rows="3" aria-label="Paste a backup here"></textarea></details></div>
 <dialog id="dlg"><form id="form"></form></dialog>
 <script>
 {
@@ -1200,18 +1386,40 @@ const pic=(k,n=1)=>{if(neon()){const {w,h,g}=neonPic(k,n);return`<svg class="n" 
 const art=k=>{if(neon())return`<svg class="n" viewBox="0 0 120 90" aria-hidden="true">${NEON[k]||NEON.other}</svg>`;const a=ART[k]||ART.other;let r='';a.forEach((l,y)=>[...l].forEach((c,x)=>{if(c!=='.')r+=`<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${PAL[c]}"/>`}));return `<svg class="s" viewBox="0 0 12 ${a.length}" aria-hidden="true">${r}</svg>`};
 
 let items={},ready=false,db=null,sample=null,store='',undo=null,busy=false,chip='all',edit=null,pend=0,late=null,chain=Promise.resolve();
-const V=+'7'||0,LS='quest-base-v1',local=!window.claude?.use;let server=false,rev=0,helpers=[],jobs=[],asking=false,joining=0,tick=0;
+const V=+'8'||0,LS='quest-base-v1',local=!window.claude?.use;let server=false,rev=0,helpers=[],jobs=[],asking=false,joining=0,tick=0;
 const all=t=>Object.entries(items).filter(([,v])=>v.t===t).map(([id,v])=>({id,...v}));
 const say=(m,list=[],u=false)=>{$('log').innerHTML=`<div class="row"><span>${esc(m)}</span>${u?'<button data-act="undo">Undo</button>':''}</div>`+(list.length?`<ul>${list.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'')};
 
 /* sign-in for the homelab version; the server decides, this only draws the form */
-const signIn=()=>{if($('login'))return;server=false;items={};ready=false;$('dlg').open&&$('dlg').close();document.body.classList.add('out');
-  $('view').innerHTML=`<div class="scene">${city()}<form id="login" class="card">${art('server')}<h2>Sign in</h2><label>Name<input id="l-user" autocomplete="username" autocapitalize="none" required></label><label>Password<input id="l-pass" type="password" autocomplete="current-password" required></label><label>Code from your authenticator app<input id="l-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label><label class="stay"><input id="l-stay" type="checkbox" checked> Stay signed in on this device for 90 days</label><p id="lerr" aria-live="polite"></p><button class="go">Sign in</button></form></div>`;
-  $('login').onsubmit=async e=>{e.preventDefault();const b=e.submitter||$('login').querySelector('button');b.disabled=true;$('lerr').textContent='';
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,''),unb=t=>Uint8Array.from(atob(t.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const canPass=()=>!!window.PublicKeyCredential&&isSecureContext;
+const passErr=x=>x.name==='NotAllowedError'?'Cancelled, or it took too long. Try again.':x.name==='InvalidStateError'?'This device already has a passkey here.':x.message+(/[.?!]$/.test(x.message)?'':'.');
+const signIn=has=>{if($('login'))return;server=false;items={};ready=false;$('dlg').open&&$('dlg').close();document.body.classList.add('out');const pass=has&&canPass();
+  $('view').innerHTML=`<div class="scene">${city()}<form id="login" class="card">${art('server')}<h2>Sign in</h2>${pass?'<button type="button" class="go" id="l-key">Sign in with a passkey</button>':''}<p id="lerr" aria-live="polite"></p><${pass?'details':'div'} id="l-pw">${pass?'<summary>Use your password and code</summary>':''}<div class="fields"><label>Name<input id="l-user" autocomplete="username" autocapitalize="none" required></label><label>Password<input id="l-pass" type="password" autocomplete="current-password" required></label><label>Code from your authenticator app<input id="l-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label><button class="${pass?'':'go'}" id="l-go">Sign in</button></div></${pass?'details':'div'}><label class="stay"><input id="l-stay" type="checkbox" checked> Stay signed in on this device for 90 days</label></form></div>`;
+  $('login').onsubmit=async e=>{e.preventDefault();const b=$('l-go');b.disabled=true;$('lerr').textContent='';
     try{await api({op:'login',user:$('l-user').value,password:$('l-pass').value,code:$('l-code').value,stay:$('l-stay').checked});location.reload()}
     catch(x){$('lerr').textContent=x.message+'.';$('l-code').value='';$('l-code').focus();b.disabled=false}};
-  $('l-user').focus()};
-const api=async body=>{const x=await fetch('api.php',body?{method:'POST',headers:{'Content-Type':'application/json','X-Quest':'1'},body:JSON.stringify(body)}:{headers:{'X-Quest':'1'},cache:'no-store'});const js=(x.headers.get('content-type')||'').includes('json'),j=js?await x.json().catch(()=>({})):{};if(x.status===401&&j.login){signIn();throw Error('Please sign in')}if(!x.ok||!js)throw Object.assign(Error(j.error||'the server answered '+x.status),{status:x.status,js});return j};
+  if(!pass)return $('l-user').focus();
+  /* the question is fetched early, because some browsers only show the prompt right after a press */
+  let ask=null,at=0;const fresh=()=>{at=Date.now();ask=api({op:'passkey_ask'});ask.catch(()=>{});return ask};fresh();
+  $('l-key').onclick=async()=>{const b=$('l-key');b.disabled=true;$('lerr').textContent='';
+    try{const q=await(Date.now()-at>240000?fresh():ask),c=await navigator.credentials.get({publicKey:{challenge:unb(q.challenge),rpId:q.site,userVerification:'required',timeout:120000}}),r=c.response;
+      await api({op:'passkey_login',id:c.id,client:b64(r.clientDataJSON),auth:b64(r.authenticatorData),signature:b64(r.signature),stay:$('l-stay').checked});location.reload()}
+    catch(x){$('lerr').textContent=passErr(x);fresh();b.disabled=false}};
+  $('l-key').focus()};
+const guessName=()=>{const u=navigator.userAgent;return/iPhone/.test(u)?'iPhone':/iPad/.test(u)||(/Mac/.test(u)&&navigator.maxTouchPoints>1)?'iPad':/Android/.test(u)?'Android phone':/Windows/.test(u)?'Windows PC':/Mac/.test(u)?'Mac':/Linux/.test(u)?'Linux PC':'This device'};
+const day=t=>new Date(t*1000).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+const passList=(list,name)=>{edit={t:'sheet'};$('dlg').classList.remove('wide');
+  $('form').innerHTML=`<h2>Passkeys</h2><p>Sign in with your fingerprint, face or PIN instead of the password and code. Add one on each device you use. The password and code keep working as a backup.</p><div class="list">${list.map(p=>`<div class="it" style="grid-template-columns:minmax(0,1fr) auto"><div><b>${esc(p.name)}</b><br><span class="soft">Added ${day(p.created_at)}, ${p.used_at?'last used '+day(p.used_at):'not used yet'}</span></div><button type="button" data-act="pkdel" data-id="${esc(p.id)}">Remove</button></div>`).join('')||'<p class="soft">No passkeys yet.</p>'}</div>${canPass()?`<label>Name for this device<input id="p-name" value="${esc(name||guessName())}" maxlength="60"></label><label id="p-codeb" hidden>Code from your authenticator app, to be sure it is you<input id="p-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>`:'<p>This browser cannot make passkeys. Open this page over https in a recent browser.</p>'}<p id="ferr" aria-live="polite"></p><div class="row">${canPass()?'<button type="button" class="go" data-act="pkadd">Add this device</button>':''}<button type="button" data-act="close">Close</button></div>`;
+  if(!$('dlg').open)$('dlg').showModal()};
+const passAdd=async b=>{b.disabled=true;$('ferr').textContent='';const name=$('p-name').value;
+  try{const q=await api({op:'passkey_new',code:$('p-code').value});
+    if(q.needCode){$('p-codeb').hidden=false;$('p-code').focus();b.disabled=false;return}
+    const c=await navigator.credentials.create({publicKey:{challenge:unb(q.challenge),rp:q.rp,user:{...q.user,id:unb(q.user.id)},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{residentKey:'required',requireResidentKey:true,userVerification:'required'},excludeCredentials:q.have.map(id=>({type:'public-key',id:unb(id)})),attestation:'none',timeout:120000}}),r=c.response,key=r.getPublicKey?.();
+    if(!key)throw Error('This browser is too old for passkeys');
+    const j=await api({op:'passkey_add',id:c.id,name,client:b64(r.clientDataJSON),auth:b64(r.getAuthenticatorData()),key:b64(key)});passList(j.passkeys);$('ferr').textContent='';$('nudge').hidden=true;say('Passkey added. Next time you can sign in with it.')}
+  catch(x){if($('ferr'))$('ferr').textContent=passErr(x);if($('p-code'))$('p-code').value='';b.disabled=false}};
+const api=async body=>{const x=await fetch('api.php',body?{method:'POST',headers:{'Content-Type':'application/json','X-Quest':'1'},body:JSON.stringify(body)}:{headers:{'X-Quest':'1'},cache:'no-store'});const js=(x.headers.get('content-type')||'').includes('json'),j=js?await x.json().catch(()=>({})):{};if(x.status===401&&j.login){signIn(j.passkeys);throw Error('Please sign in')}if(!x.ok||!js)throw Object.assign(Error(j.error||'the server answered '+x.status),{status:x.status,js});return j};
 /* saving: every change is one document per item */
 const write=(id,v)=>{
   if(v)items[id]=v;else delete items[id];
@@ -1338,7 +1546,7 @@ const pickModel=(groups,empty)=>{let want='';try{want=localStorage.getItem(LS+'-
   const h=groups.map(g=>`<optgroup label="${esc(g.l)}">${g.o.map(([v,n])=>`<option value="${esc(v)}" ${v===want?'selected':''}>${esc(n)}</option>`).join('')}</optgroup>`).join('')||`<option value="">${esc(empty)}</option>`;
   if($('model').dataset.h!==h){$('model').innerHTML=h;$('model').dataset.h=h}};
 const sync=async()=>{if(asking)return;asking=true;try{
-  const j=await api({op:'status'}),was=JSON.stringify(helpers);helpers=j.helpers;jobs=j.jobs;
+  const j=await api({op:'status'}),was=JSON.stringify(helpers);helpers=j.helpers;jobs=j.jobs;{let no;try{no=localStorage.getItem('quest-nonudge')}catch{}$('nudge').hidden=!!no||j.passkeys>0||!canPass()}
   if(V&&j.version>V&&!$('dlg').open&&!$('cmd').value){let done;try{done=sessionStorage.getItem('v')==j.version;sessionStorage.setItem('v',j.version)}catch{done=true}if(!done)return location.reload()}$('join').hidden=helpers.some(h=>h.models.length);
   pickModel(helpers.filter(h=>h.models.length).map(h=>({l:h.host+(h.online?'':' (offline)'),o:h.models.map(m=>[h.host+'|'+m,m])})),'No AI computer connected');
   if(joining){const h=helpers.find(x=>x.online&&x.paired>=joining);if(h){joining=0;if($('dlg').open)$('dlg').close();say(`${h.host} is connected. Its first scan is on the way.`)}}
@@ -1379,6 +1587,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   if(act==='gear'&&items[id])sheet(id);if(act==='edit'&&items[id])show(items[id].t,id);if(act==='new')show(t,null,b.dataset.line);if(act==='join')join();if(act==='copyt'){const x=$(id);x.select();navigator.clipboard?.writeText(x.value).then(()=>b.textContent='Copied').catch(()=>{})}
   if(act==='rescan')api({op:'scan',host:id}).then(()=>say(`Asked ${id} for a new scan. It arrives here when ready.`),x=>say(x.message));
   if(act==='unjoin'){if(b.dataset.sure)api({op:'disconnect',host:id}).then(()=>{say(`${id} can no longer connect.`);return sync()}).catch(x=>say(x.message));else{b.dataset.sure=1;b.textContent='Press again to disconnect'}}
+  if(act==='passkeys')api({op:'passkeys'}).then(j=>passList(j.passkeys)).catch(x=>say(x.message));if(act==='pkadd')passAdd(b);if(act==='nonudge'){$('nudge').hidden=true;try{localStorage.setItem('quest-nonudge',1)}catch{}}
+  if(act==='pkdel'){if(b.dataset.sure)api({op:'passkey_remove',id}).then(j=>{passList(j.passkeys);say('Passkey removed, and every other device is signed out.')}).catch(x=>$('ferr').textContent=x.message);else{b.dataset.sure=1;b.textContent='Press again to remove'}}
   if(act==='logout'||act==='logoutall'){if(act==='logoutall'&&!b.dataset.sure){b.dataset.sure=1;b.textContent='Press again to sign out everywhere';return}api({op:act==='logout'?'logout':'logout_all'}).then(()=>location.reload()).catch(x=>say(x.message))}
   if(act==='unjob')api({op:'cancel',id:+id}).then(sync).catch(x=>say(x.message));
   if(act==='close')$('dlg').close();if(act==='scan')scanForm();if(act==='inbox'&&items[id])scanForm(JSON.stringify(items[id].data),id);
@@ -1498,7 +1708,7 @@ Header always set X-Content-Type-Options nosniff
 Header always set Referrer-Policy no-referrer
 Header always set Strict-Transport-Security "max-age=31536000"
 # Only the page's own script may run, and it may talk only to this server.
-Header always set Content-Security-Policy "default-src 'none'; script-src 'sha256-zsVacNDT73v9hcc8wENIx9u4Td3MGIN75Iq28LxNN6U=' 'sha256-RcdZOp1z7mmLSSvi9jqDUcUUXnrac2wZdsMELBLKRLk='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+Header always set Content-Security-Policy "default-src 'none'; script-src 'sha256-zsVacNDT73v9hcc8wENIx9u4Td3MGIN75Iq28LxNN6U=' 'sha256-ibRCULbEAg2mb6RbrxV/fiDG6AV2HZR/DNAGBFxIvQ4='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 # Never let a password travel without encryption.
 RewriteEngine On
 RewriteCond %{HTTP:X-Forwarded-Proto} =http
@@ -1734,7 +1944,7 @@ systemctl enable quest-php quest-web >/dev/null 2>&1
 systemctl restart quest-php && systemctl restart quest-web || { journalctl -u quest-php -u quest-web -n 30 --no-pager; die "a service did not start. The log is above."; }
 code=000; for i in $(seq 20); do code=$(curl -s -H 'X-Quest: 1' -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/api.php" || true); [ "$code" = 401 ] && break; sleep 0.5; done
 [ "$code" = 401 ] || { journalctl -u quest-php -u quest-web -n 30 --no-pager; die "Quest base did not start properly (answer: $code). The log is above."; }
-if [ $reset = 1 ]; then runuser -u quest -- php -r '(new PDO("sqlite:/var/lib/quest-base/quest.sqlite"))->exec("DELETE FROM sessions; DELETE FROM settings WHERE name = \"totp_step\"; DELETE FROM login_tries");'; echo "Every device is signed out."; fi
+if [ $reset = 1 ]; then runuser -u quest -- php -r '(new PDO("sqlite:/var/lib/quest-base/quest.sqlite"))->exec("DELETE FROM sessions; DELETE FROM passkeys; DELETE FROM settings WHERE name = \"totp_step\"; DELETE FROM login_tries");'; echo "Every device is signed out and all passkeys are removed."; fi
 if [ "$(val QUEST_REPO)" != off ]; then systemctl enable --now quest-update.timer >/dev/null 2>&1; echo "Automatic updates are on."; else systemctl disable --now quest-update.timer >/dev/null 2>&1 || true; echo "Automatic updates are off."; fi
 [ "$mode" != auto ] || { echo "Now running version $VERSION."; exit 0; }
 echo "Quest base is running, asks for a login, and starts by itself after a reboot."

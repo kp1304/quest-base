@@ -69,6 +69,7 @@ nav button[aria-pressed=true]{background:var(--wall);color:var(--ink)}
 <form id="cmdf"><div class="cmdbox"><textarea id="cmd" rows="1" aria-label="Tell the base what to add, change or finish" placeholder="Just say it: “Bought a mouse today, warranty 2 years. Remind me to renew the domain on 14 March.”"></textarea><div class="cmdbar"><div id="local" hidden><div class="row"><label for="model">AI model</label><select id="model" style="width:auto;max-width:100%"></select><button type="button" id="join" data-act="join" hidden>Connect a computer</button></div></div><button class="go" id="send">File it for me</button></div></div></form>
 <div id="log" aria-live="polite"></div>
 <div id="jobs" aria-live="polite"></div>
+<div id="nudge" class="row" style="margin-top:10px" hidden><span>Skip the password next time: sign in with your fingerprint, face or PIN.</span><button data-act="passkeys">Add a passkey</button><button data-act="nonudge">Not now</button></div>
 </div></header>
 <style>
 .scene{background:linear-gradient(#ffe5cc,var(--wall));color:var(--ink);padding-block:22px 0;border-bottom:18px solid #6d3620}
@@ -96,7 +97,7 @@ dialog{border:0;border-radius:6px;padding:20px;width:min(520px,calc(100% - 24px)
 .led{font-size:14px;font-weight:700;padding:2px 8px;border-radius:3px;background:#fff}.led.running{background:var(--mint)}.led.stopped,.led.gone{background:var(--hot)}
 .key{padding-block:14px;border-top:1px solid #d5e0e0}.key:first-child{border:0}.key code{display:block;font-size:13px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-block:4px 10px}
 .spec{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 10px;font-size:14px;margin-top:6px}.spec i{font-style:normal;color:var(--soft)}
-#login{max-width:400px;margin:auto;display:grid;gap:12px}#login svg{width:72px;height:60px;margin:auto}#login h2{text-align:center}#login label{display:grid;gap:3px;font-size:15px}#login .stay{display:flex;gap:10px;align-items:center;min-height:44px}#login .stay input{width:22px;min-height:22px;height:22px;flex:none}.out #cmdf,.out #nav,.out #local,.out #tools,.out #list,.out .note,.out #jobs,.out #log{display:none}
+#login{max-width:400px;margin:auto;display:grid;gap:12px}#login svg{width:72px;height:60px;margin:auto}#login h2{text-align:center}#login label{display:grid;gap:3px;font-size:15px}#login .stay{display:flex;gap:10px;align-items:center;min-height:44px}#login .stay input{width:22px;min-height:22px;height:22px;flex:none}.out #cmdf,.out #nav,.out #local,.out #tools,.out #list,.out .note,.out #jobs,.out #nudge,.out #log{display:none}
 dialog.wide{width:min(980px,calc(100% - 20px))}.top{display:grid;grid-template-columns:72px minmax(0,1fr);gap:16px;align-items:center}.top svg{width:72px;height:60px}
 .parts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:14px}.part{border:2px solid #d5e0e0;border-radius:6px;padding-bottom:12px;overflow:hidden;align-content:start;display:grid}.part>:not(.spot){padding-inline:12px}.part small{font-size:14px;color:var(--soft);margin-top:10px}.part b{font-size:18px;line-height:1.2;overflow-wrap:anywhere}.part span{font-size:14px;overflow-wrap:anywhere}
 .spot{background:linear-gradient(#ffe5cc,var(--wall));border-bottom:10px solid var(--wood);height:146px;display:grid;place-items:end center;padding:12px 16px 0}
@@ -136,12 +137,12 @@ header{padding-block:12px 18px}h1{font-size:30px}h2{font-size:22px}
 [data-skin=neon] .scene::before{content:'';position:absolute;inset:0 0 auto;height:217px;z-index:1;background:linear-gradient(90deg,#171033d9,#17103300 52%)}.scene>.in{z-index:2}
 [data-skin=neon] .gear button.card{background:var(--card)}[data-skin=neon] .gear button.card:hover{background:#262050}
 .gear .soft,.gear .soft span{display:block;line-height:1.35}.gear .soft{margin-top:3px}
-.top1>.row{margin-left:auto}#login{position:relative;z-index:2}#login h2{font-size:26px}#login input[type=checkbox]{accent-color:var(--hot)}.out .scene{min-height:calc(100vh - 66px)}
+.top1>.row{margin-left:auto}#login{position:relative;z-index:2}#login h2{font-size:26px}#login .fields{display:grid;gap:12px}#l-pw summary{cursor:pointer;min-height:44px;display:list-item;padding-block:10px}#l-pw[open] .fields{padding-bottom:6px}#lerr:empty{display:none}#l-key{min-height:54px;font-size:18px}#login input[type=checkbox]{accent-color:var(--hot)}.out .scene{min-height:calc(100vh - 66px)}
 </style>
 <main id="view"><p class="in" style="padding-block:40px">Opening your base…</p></main>
 <div class="in tools" id="tools" hidden><div class="row"><input id="q" type="search" placeholder="Search" aria-label="Search"><span id="chips" class="row"></span></div></div>
 <div id="list" class="in"></div>
-<div class="in note"><div id="acct" class="row" style="margin-bottom:14px" hidden><button data-act="logout">Sign out</button><button data-act="logoutall">Sign out on every device</button></div><details><summary>Back up or move to the local version</summary><p style="max-width:65ch;margin-block:8px">Copy puts everything on your clipboard. In the other copy of this page, paste it below and press Load. Loading adds items and overwrites ones with the same id.</p><div class="row" style="margin-bottom:10px"><button id="copy">Copy everything</button><button id="load">Load pasted backup</button></div><textarea id="paste" rows="3" aria-label="Paste a backup here"></textarea></details></div>
+<div class="in note"><div id="acct" class="row" style="margin-bottom:14px" hidden><button data-act="passkeys">Passkeys</button><button data-act="logout">Sign out</button><button data-act="logoutall">Sign out on every device</button></div><details><summary>Back up or move to the local version</summary><p style="max-width:65ch;margin-block:8px">Copy puts everything on your clipboard. In the other copy of this page, paste it below and press Load. Loading adds items and overwrites ones with the same id.</p><div class="row" style="margin-bottom:10px"><button id="copy">Copy everything</button><button id="load">Load pasted backup</button></div><textarea id="paste" rows="3" aria-label="Paste a backup here"></textarea></details></div>
 <dialog id="dlg"><form id="form"></form></dialog>
 <script>
 {
@@ -236,13 +237,35 @@ const all=t=>Object.entries(items).filter(([,v])=>v.t===t).map(([id,v])=>({id,..
 const say=(m,list=[],u=false)=>{$('log').innerHTML=`<div class="row"><span>${esc(m)}</span>${u?'<button data-act="undo">Undo</button>':''}</div>`+(list.length?`<ul>${list.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'')};
 
 /* sign-in for the homelab version; the server decides, this only draws the form */
-const signIn=()=>{if($('login'))return;server=false;items={};ready=false;$('dlg').open&&$('dlg').close();document.body.classList.add('out');
-  $('view').innerHTML=`<div class="scene">${city()}<form id="login" class="card">${art('server')}<h2>Sign in</h2><label>Name<input id="l-user" autocomplete="username" autocapitalize="none" required></label><label>Password<input id="l-pass" type="password" autocomplete="current-password" required></label><label>Code from your authenticator app<input id="l-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label><label class="stay"><input id="l-stay" type="checkbox" checked> Stay signed in on this device for 90 days</label><p id="lerr" aria-live="polite"></p><button class="go">Sign in</button></form></div>`;
-  $('login').onsubmit=async e=>{e.preventDefault();const b=e.submitter||$('login').querySelector('button');b.disabled=true;$('lerr').textContent='';
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,''),unb=t=>Uint8Array.from(atob(t.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const canPass=()=>!!window.PublicKeyCredential&&isSecureContext;
+const passErr=x=>x.name==='NotAllowedError'?'Cancelled, or it took too long. Try again.':x.name==='InvalidStateError'?'This device already has a passkey here.':x.message+(/[.?!]$/.test(x.message)?'':'.');
+const signIn=has=>{if($('login'))return;server=false;items={};ready=false;$('dlg').open&&$('dlg').close();document.body.classList.add('out');const pass=has&&canPass();
+  $('view').innerHTML=`<div class="scene">${city()}<form id="login" class="card">${art('server')}<h2>Sign in</h2>${pass?'<button type="button" class="go" id="l-key">Sign in with a passkey</button>':''}<p id="lerr" aria-live="polite"></p><${pass?'details':'div'} id="l-pw">${pass?'<summary>Use your password and code</summary>':''}<div class="fields"><label>Name<input id="l-user" autocomplete="username" autocapitalize="none" required></label><label>Password<input id="l-pass" type="password" autocomplete="current-password" required></label><label>Code from your authenticator app<input id="l-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label><button class="${pass?'':'go'}" id="l-go">Sign in</button></div></${pass?'details':'div'}><label class="stay"><input id="l-stay" type="checkbox" checked> Stay signed in on this device for 90 days</label></form></div>`;
+  $('login').onsubmit=async e=>{e.preventDefault();const b=$('l-go');b.disabled=true;$('lerr').textContent='';
     try{await api({op:'login',user:$('l-user').value,password:$('l-pass').value,code:$('l-code').value,stay:$('l-stay').checked});location.reload()}
     catch(x){$('lerr').textContent=x.message+'.';$('l-code').value='';$('l-code').focus();b.disabled=false}};
-  $('l-user').focus()};
-const api=async body=>{const x=await fetch('api.php',body?{method:'POST',headers:{'Content-Type':'application/json','X-Quest':'1'},body:JSON.stringify(body)}:{headers:{'X-Quest':'1'},cache:'no-store'});const js=(x.headers.get('content-type')||'').includes('json'),j=js?await x.json().catch(()=>({})):{};if(x.status===401&&j.login){signIn();throw Error('Please sign in')}if(!x.ok||!js)throw Object.assign(Error(j.error||'the server answered '+x.status),{status:x.status,js});return j};
+  if(!pass)return $('l-user').focus();
+  /* the question is fetched early, because some browsers only show the prompt right after a press */
+  let ask=null,at=0;const fresh=()=>{at=Date.now();ask=api({op:'passkey_ask'});ask.catch(()=>{});return ask};fresh();
+  $('l-key').onclick=async()=>{const b=$('l-key');b.disabled=true;$('lerr').textContent='';
+    try{const q=await(Date.now()-at>240000?fresh():ask),c=await navigator.credentials.get({publicKey:{challenge:unb(q.challenge),rpId:q.site,userVerification:'required',timeout:120000}}),r=c.response;
+      await api({op:'passkey_login',id:c.id,client:b64(r.clientDataJSON),auth:b64(r.authenticatorData),signature:b64(r.signature),stay:$('l-stay').checked});location.reload()}
+    catch(x){$('lerr').textContent=passErr(x);fresh();b.disabled=false}};
+  $('l-key').focus()};
+const guessName=()=>{const u=navigator.userAgent;return/iPhone/.test(u)?'iPhone':/iPad/.test(u)||(/Mac/.test(u)&&navigator.maxTouchPoints>1)?'iPad':/Android/.test(u)?'Android phone':/Windows/.test(u)?'Windows PC':/Mac/.test(u)?'Mac':/Linux/.test(u)?'Linux PC':'This device'};
+const day=t=>new Date(t*1000).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+const passList=(list,name)=>{edit={t:'sheet'};$('dlg').classList.remove('wide');
+  $('form').innerHTML=`<h2>Passkeys</h2><p>Sign in with your fingerprint, face or PIN instead of the password and code. Add one on each device you use. The password and code keep working as a backup.</p><div class="list">${list.map(p=>`<div class="it" style="grid-template-columns:minmax(0,1fr) auto"><div><b>${esc(p.name)}</b><br><span class="soft">Added ${day(p.created_at)}, ${p.used_at?'last used '+day(p.used_at):'not used yet'}</span></div><button type="button" data-act="pkdel" data-id="${esc(p.id)}">Remove</button></div>`).join('')||'<p class="soft">No passkeys yet.</p>'}</div>${canPass()?`<label>Name for this device<input id="p-name" value="${esc(name||guessName())}" maxlength="60"></label><label id="p-codeb" hidden>Code from your authenticator app, to be sure it is you<input id="p-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>`:'<p>This browser cannot make passkeys. Open this page over https in a recent browser.</p>'}<p id="ferr" aria-live="polite"></p><div class="row">${canPass()?'<button type="button" class="go" data-act="pkadd">Add this device</button>':''}<button type="button" data-act="close">Close</button></div>`;
+  if(!$('dlg').open)$('dlg').showModal()};
+const passAdd=async b=>{b.disabled=true;$('ferr').textContent='';const name=$('p-name').value;
+  try{const q=await api({op:'passkey_new',code:$('p-code').value});
+    if(q.needCode){$('p-codeb').hidden=false;$('p-code').focus();b.disabled=false;return}
+    const c=await navigator.credentials.create({publicKey:{challenge:unb(q.challenge),rp:q.rp,user:{...q.user,id:unb(q.user.id)},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{residentKey:'required',requireResidentKey:true,userVerification:'required'},excludeCredentials:q.have.map(id=>({type:'public-key',id:unb(id)})),attestation:'none',timeout:120000}}),r=c.response,key=r.getPublicKey?.();
+    if(!key)throw Error('This browser is too old for passkeys');
+    const j=await api({op:'passkey_add',id:c.id,name,client:b64(r.clientDataJSON),auth:b64(r.getAuthenticatorData()),key:b64(key)});passList(j.passkeys);$('ferr').textContent='';$('nudge').hidden=true;say('Passkey added. Next time you can sign in with it.')}
+  catch(x){if($('ferr'))$('ferr').textContent=passErr(x);if($('p-code'))$('p-code').value='';b.disabled=false}};
+const api=async body=>{const x=await fetch('api.php',body?{method:'POST',headers:{'Content-Type':'application/json','X-Quest':'1'},body:JSON.stringify(body)}:{headers:{'X-Quest':'1'},cache:'no-store'});const js=(x.headers.get('content-type')||'').includes('json'),j=js?await x.json().catch(()=>({})):{};if(x.status===401&&j.login){signIn(j.passkeys);throw Error('Please sign in')}if(!x.ok||!js)throw Object.assign(Error(j.error||'the server answered '+x.status),{status:x.status,js});return j};
 /* saving: every change is one document per item */
 const write=(id,v)=>{
   if(v)items[id]=v;else delete items[id];
@@ -369,7 +392,7 @@ const pickModel=(groups,empty)=>{let want='';try{want=localStorage.getItem(LS+'-
   const h=groups.map(g=>`<optgroup label="${esc(g.l)}">${g.o.map(([v,n])=>`<option value="${esc(v)}" ${v===want?'selected':''}>${esc(n)}</option>`).join('')}</optgroup>`).join('')||`<option value="">${esc(empty)}</option>`;
   if($('model').dataset.h!==h){$('model').innerHTML=h;$('model').dataset.h=h}};
 const sync=async()=>{if(asking)return;asking=true;try{
-  const j=await api({op:'status'}),was=JSON.stringify(helpers);helpers=j.helpers;jobs=j.jobs;
+  const j=await api({op:'status'}),was=JSON.stringify(helpers);helpers=j.helpers;jobs=j.jobs;{let no;try{no=localStorage.getItem('quest-nonudge')}catch{}$('nudge').hidden=!!no||j.passkeys>0||!canPass()}
   if(V&&j.version>V&&!$('dlg').open&&!$('cmd').value){let done;try{done=sessionStorage.getItem('v')==j.version;sessionStorage.setItem('v',j.version)}catch{done=true}if(!done)return location.reload()}$('join').hidden=helpers.some(h=>h.models.length);
   pickModel(helpers.filter(h=>h.models.length).map(h=>({l:h.host+(h.online?'':' (offline)'),o:h.models.map(m=>[h.host+'|'+m,m])})),'No AI computer connected');
   if(joining){const h=helpers.find(x=>x.online&&x.paired>=joining);if(h){joining=0;if($('dlg').open)$('dlg').close();say(`${h.host} is connected. Its first scan is on the way.`)}}
@@ -410,6 +433,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   if(act==='gear'&&items[id])sheet(id);if(act==='edit'&&items[id])show(items[id].t,id);if(act==='new')show(t,null,b.dataset.line);if(act==='join')join();if(act==='copyt'){const x=$(id);x.select();navigator.clipboard?.writeText(x.value).then(()=>b.textContent='Copied').catch(()=>{})}
   if(act==='rescan')api({op:'scan',host:id}).then(()=>say(`Asked ${id} for a new scan. It arrives here when ready.`),x=>say(x.message));
   if(act==='unjoin'){if(b.dataset.sure)api({op:'disconnect',host:id}).then(()=>{say(`${id} can no longer connect.`);return sync()}).catch(x=>say(x.message));else{b.dataset.sure=1;b.textContent='Press again to disconnect'}}
+  if(act==='passkeys')api({op:'passkeys'}).then(j=>passList(j.passkeys)).catch(x=>say(x.message));if(act==='pkadd')passAdd(b);if(act==='nonudge'){$('nudge').hidden=true;try{localStorage.setItem('quest-nonudge',1)}catch{}}
+  if(act==='pkdel'){if(b.dataset.sure)api({op:'passkey_remove',id}).then(j=>{passList(j.passkeys);say('Passkey removed, and every other device is signed out.')}).catch(x=>$('ferr').textContent=x.message);else{b.dataset.sure=1;b.textContent='Press again to remove'}}
   if(act==='logout'||act==='logoutall'){if(act==='logoutall'&&!b.dataset.sure){b.dataset.sure=1;b.textContent='Press again to sign out everywhere';return}api({op:act==='logout'?'logout':'logout_all'}).then(()=>location.reload()).catch(x=>say(x.message))}
   if(act==='unjob')api({op:'cancel',id:+id}).then(sync).catch(x=>say(x.message));
   if(act==='close')$('dlg').close();if(act==='scan')scanForm();if(act==='inbox'&&items[id])scanForm(JSON.stringify(items[id].data),id);

@@ -26,6 +26,9 @@ Do not forward a port on the router, and do not add this to a public Traefik ent
 ## 4. How the login works
 
 - You need your name, password and a 6-digit code from your authenticator app. The device is then remembered for 90 days from its last use.
+- A **passkey** replaces all of that with your fingerprint, face or PIN. Add one per device under **Passkeys** at the bottom of the page. The password and code keep working as a backup.
+- Lost a device: remove its passkey there. That also signs out every other device.
+- Passkeys belong to one address. After moving to another address, sign in with the password and add them again.
 - Five wrong tries from one address, or 40 in total, block new sign-ins for 15 minutes. Devices that are signed in keep working.
 - **Sign out on every device** is at the bottom of the page.
 - Lost your phone or password: `sudo bash quest-install.sh login` on the server.

@@ -37,40 +37,62 @@ function set_session_cookie(string $value, int $expires): void
     setcookie(COOKIE, $value, ['expires' => $expires, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Strict']);
 }
 
-/** Checks the password and code, then remembers this device. Slows down guessing. */
-function login(array $in): never
+function visitor(): string
 {
-    $hash = (string) getenv('QUEST_PASSWORD_HASH');
-    $secret = (string) getenv('QUEST_TOTP');
-    if ($hash === '' || strlen($secret) < 32) {
-        out(503, ['error' => 'The login is not set up. Run the installer again on the server']);
-    }
     // Only the tunnel can reach this server, so Cloudflare's address header can be trusted.
     $ip = substr((string) ($_SERVER['HTTP_CF_CONNECTING_IP'] ?? $_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
-    if (str_contains($ip, ':')) { // one IPv6 customer owns a whole /64
-        $ip = bin2hex(substr((string) @inet_pton($ip), 0, 8));
-    }
-    $since = time() - 900;
-    q('DELETE FROM login_tries WHERE at < ?', [$since]);
-    q('INSERT INTO login_tries (ip, at) VALUES (?, ?)', [$ip, time()]); // counted before checking, so parallel guesses count too
-    $n = q('SELECT COUNT(*) AS everyone, COALESCE(SUM(ip = ?), 0) AS mine FROM login_tries', [$ip])[0];
+    // One IPv6 customer owns a whole /64, so count that as one visitor.
+    return str_contains($ip, ':') ? bin2hex(substr((string) @inet_pton($ip), 0, 8)) : $ip;
+}
+
+/** Counts a guess before checking it, so parallel guesses count too. Slows down guessing. */
+function count_try(): void
+{
+    q('DELETE FROM login_tries WHERE at < ?', [time() - 900]);
+    q('INSERT INTO login_tries (ip, at) VALUES (?, ?)', [visitor(), time()]);
+    $n = q('SELECT COUNT(*) AS everyone, COALESCE(SUM(ip = ?), 0) AS mine FROM login_tries', [visitor()])[0];
     if ($n['mine'] > 5 || $n['everyone'] > 40) {
         out(429, ['error' => 'Too many tries. Wait 15 minutes, then try again']);
     }
-    $str = fn (string $k) => is_string($in[$k] ?? null) ? $in[$k] : '';
-    $step = totp_step($secret, preg_replace('/\s/', '', $str('code')));
-    $ok = password_verify(substr($str('password'), 0, 200), $hash) && hash_equals((string) getenv('QUEST_USER'), trim($str('user'))) && $step > 0;
-    // Each code works once, even inside its 30 seconds.
-    if (!$ok || !q("INSERT INTO settings VALUES ('totp_step', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value WHERE CAST(value AS INTEGER) < CAST(excluded.value AS INTEGER) RETURNING 1", [(string) $step])) {
-        out(401, ['error' => 'The name, password or code is wrong. If the code was just used, wait for the next one']);
-    }
-    q('DELETE FROM login_tries WHERE ip = ?', [$ip]);
+}
+
+function clear_tries(): void
+{
+    q('DELETE FROM login_tries WHERE ip = ?', [visitor()]);
+}
+
+/** Checks an authenticator code. Each one works once, even inside its 30 seconds. */
+function code_ok(string $code): bool
+{
+    $step = totp_step((string) getenv('QUEST_TOTP'), (string) preg_replace('/\s/', '', $code));
+    return $step > 0 && q("INSERT INTO settings VALUES ('totp_step', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value WHERE CAST(value AS INTEGER) < CAST(excluded.value AS INTEGER) RETURNING 1", [(string) $step]);
+}
+
+/** Remembers this device: 90 days from its last use, or 12 hours when it should not stay signed in. */
+function start_session(bool $stay): never
+{
     q('DELETE FROM sessions WHERE expires_at < ?', [time()]);
     $token = bin2hex(random_bytes(32));
-    $stay = ($in['stay'] ?? false) === true;
     q('INSERT INTO sessions VALUES (?, ?, ?, ?)', [hash('sha256', $token), time(), time() + ($stay ? 90 * 86400 : 43200), (int) $stay]);
     set_session_cookie($token, $stay ? time() + 90 * 86400 : 0);
     out(200, ['ok' => true]);
+}
+
+/** Signs in with the name, password and code. */
+function login(array $in): never
+{
+    $hash = (string) getenv('QUEST_PASSWORD_HASH');
+    if ($hash === '' || strlen((string) getenv('QUEST_TOTP')) < 32) {
+        out(503, ['error' => 'The login is not set up. Run the installer again on the server']);
+    }
+    count_try();
+    $str = fn (string $k) => is_string($in[$k] ?? null) ? $in[$k] : '';
+    $ok = password_verify(substr($str('password'), 0, 200), $hash) && hash_equals((string) getenv('QUEST_USER'), trim($str('user')));
+    if (!$ok || !code_ok($str('code'))) {
+        out(401, ['error' => 'The name, password or code is wrong. If the code was just used, wait for the next one']);
+    }
+    clear_tries();
+    start_session(($in['stay'] ?? false) === true);
 }
 
 /** Lets only a signed-in device through, and returns its session. */
@@ -80,7 +102,7 @@ function need_login(): string
     $id = hash('sha256', $token);
     $s = q('SELECT * FROM sessions WHERE token_hash = ? AND expires_at > ?', [$id, time()])[0] ?? null;
     if ($token === '' || !$s) {
-        out(401, ['error' => 'Sign in', 'login' => true]);
+        out(401, ['error' => 'Sign in', 'login' => true, 'passkeys' => (bool) q('SELECT 1 FROM passkeys LIMIT 1')]);
     }
     if ($s['stay'] && $s['expires_at'] < time() + 89 * 86400) { // used today: 90 more days
         q('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', [time() + 90 * 86400, $id]);
@@ -110,6 +132,8 @@ function db(): PDO
     $pdo->exec("CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, host TEXT NOT NULL, model TEXT NOT NULL, label TEXT NOT NULL, request TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0, started_at INTEGER, content TEXT, error TEXT)");
     $pdo->exec('CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, stay INTEGER NOT NULL)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS login_tries (ip TEXT NOT NULL, at INTEGER NOT NULL)');
+    $pdo->exec('CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, site TEXT NOT NULL, name TEXT NOT NULL, public_key TEXT NOT NULL, counter INTEGER NOT NULL, created_at INTEGER NOT NULL, used_at INTEGER NOT NULL)');
+    $pdo->exec('CREATE TABLE IF NOT EXISTS used_challenges (hash TEXT PRIMARY KEY, until INTEGER NOT NULL)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)');
     return $pdo;
 }
