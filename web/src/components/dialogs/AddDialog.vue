@@ -13,8 +13,8 @@ import { app, chooseModel, tellAi } from '@/lib/store'
 import { closeDialog, openDialog } from '@/lib/ui'
 
 const text = ref(sessionStorage.getItem('draft') || '')
-const FORMS: [string, string, string][] = [['quest', 'Quest', 'boss'], ['upkeep', 'Reminder', 'cron'], ['asset', 'Gear', 'desktop'], ['phone', 'Phone', 'phone'], ['service', 'Service', 'container'], ['key', 'SSH key', 'license']]
-const pick = (t: string) => { closeDialog(); t === 'phone' ? openDialog('phone') : newItem(t) }
+const FORMS: [string, string, string][] = [['quest', 'Quest', 'quest'], ['upkeep', 'Reminder', 'cron'], ['asset', 'Gear', 'desktop'], ['phone', 'Phone', 'phone'], ['license', 'Licence', 'license'], ['domain', 'Domain', 'domain'], ['service', 'Service', 'container'], ['key', 'SSH key', 'system']]
+const pick = (t: string) => { closeDialog(); t === 'phone' ? openDialog('phone') : ['license', 'domain'].includes(t) ? newItem('asset', { kind: t }) : newItem(t) }
 const keep = () => { try { sessionStorage.setItem('draft', text.value) } catch {} }
 const send = async () => {
   const t = text.value.trim()
@@ -39,8 +39,8 @@ const enter = (e: KeyboardEvent) => { if (!e.shiftKey && !e.isComposing) { e.pre
     </form>
     <section class="grid gap-2 border-t pt-4">
       <h3 class="text-sm font-medium">Or fill it in yourself</h3>
-      <div class="grid grid-cols-3 gap-2">
-        <Button v-for="[t, l, a] in FORMS" :key="t" type="button" variant="secondary" class="h-auto flex-col gap-1 py-3 pointer-coarse:h-auto" @click="pick(t)"><Art :name="a" class="size-12" />{{ l }}</Button>
+      <div class="grid grid-cols-4 gap-2">
+        <Button v-for="[t, l, a] in FORMS" :key="t" type="button" variant="secondary" class="h-auto flex-col gap-1 px-1 py-3 pointer-coarse:h-auto" @click="pick(t)"><Art :name="a" class="size-12" />{{ l }}</Button>
       </div>
     </section>
     <section class="flex flex-wrap gap-2 border-t pt-4">

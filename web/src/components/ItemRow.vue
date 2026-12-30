@@ -6,7 +6,7 @@ import Art from '@/components/Art.vue'
 import DoneButton from '@/components/DoneButton.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item'
-import { cap, isDone, LINES, repeats, TYPE_NAME } from '@/lib/model'
+import { cap, endText, isDone, isTermed, LINES, repeats, TYPE_NAME, when } from '@/lib/model'
 import { openItem } from '@/lib/route'
 import { nameOf, toggleDone } from '@/lib/store'
 
@@ -14,16 +14,16 @@ const props = withDefaults(defineProps<{ item: Row, tick?: boolean, picture?: bo
 const detail = computed(() => {
   const v = props.item, on = nameOf(v.asset), steps = v.steps?.length ? `${v.steps.filter((s: any) => s.d).length} of ${v.steps.length} steps` : ''
   const parts = v.t === 'quest' ? [!props.hideLine && LINES[v.line], steps]
-    : v.t === 'upkeep' ? [!v.name.includes(on) && on, repeats(v.every)]
+    : v.t === 'upkeep' ? [!v.name.includes(on) && on, repeats(v.every), v.kind === 'renewal' && v.due && when(v.due) !== v.due && when(v.due).toLowerCase()]
       : v.t === 'service' ? [cap(v.kind), v.schedule]
-        : v.t === 'key' ? [v.pub.split(' ')[0], on] : [cap(v.kind), v.where]
+        : v.t === 'key' ? [v.pub.split(' ')[0], on] : [v.kind === 'license' ? 'Licence' : cap(v.kind), v.where, isTermed(v) && (endText(v) || ({ auto: 'renews by itself', manual: 'renewed by hand' } as Record<string, string>)[v.term])]
   return [props.showType && cap(TYPE_NAME[v.t]), ...parts].filter(Boolean).join(', ')
 })
 </script>
 
 <template>
   <Item size="sm" class="relative flex-nowrap px-2 py-1.5 hover:bg-accent/40">
-    <DoneButton v-if="tick" class="relative z-1" :done="isDone(item) || !!item.closed" :label="`${isDone(item) || item.closed ? 'Reopen' : 'Complete'} ${item.name}`" @click="toggleDone(item.id)" />
+    <DoneButton v-if="tick && item.t !== 'asset'" class="relative z-1" :done="isDone(item) || !!item.closed" :label="`${isDone(item) || item.closed ? 'Reopen' : 'Complete'} ${item.name}`" @click="toggleDone(item.id)" />
     <ItemMedia v-if="picture"><Art :name="item.kind || 'license'" class="h-9 w-12" /></ItemMedia>
     <ItemContent class="min-w-0 gap-0 py-1">
       <ItemTitle class="text-base font-normal">

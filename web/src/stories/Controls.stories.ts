@@ -23,6 +23,6 @@ export const Done: StoryObj = {
   render: () => ({ components: { DoneButton }, setup: () => ({ done: ref(false) }), template: `<div class="flex rounded-lg bg-card p-4"><DoneButton :done="done" label="Complete" @click="done = !done" /><DoneButton done label="Reopen" /></div>` }),
 }
 export const Meters: StoryObj = {
-  render: () => ({ components: { Meter }, template: `<div class="grid max-w-md gap-4 rounded-lg bg-card p-4"><Meter :value="60" :segments="5" label="Monster health" /><Meter :value="45" tone="shelf" label="Disk used" /><Meter :value="94" tone="destructive" label="Disk nearly full" /></div>` }),
+  render: () => ({ components: { Meter }, template: `<div class="grid max-w-md gap-4 rounded-lg bg-card p-4"><Meter :value="60" :segments="5" label="Steps done" /><Meter :value="45" tone="shelf" label="Disk used" /><Meter :value="94" tone="destructive" label="Disk nearly full" /></div>` }),
 }
 export const Copy: StoryObj = { render: () => ({ components: { CopyField }, template: `<CopyField label="Address" text="https://quest.example.com" class="max-w-md" />` }) }

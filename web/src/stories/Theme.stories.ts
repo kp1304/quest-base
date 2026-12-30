@@ -13,7 +13,7 @@ export const Colours: StoryObj = {
 export const Text: StoryObj = {
   render: () => ({ template: `<div class="grid gap-3"><h1 class="text-3xl font-bold">Page title, 30</h1><h2 class="text-lg font-bold">Section title, 18</h2><p>Normal text, 16. The quick brown fox jumps over the lazy dog.</p><p class="text-sm text-muted-foreground">Small text, 14, for details.</p></div>` }),
 }
-const NAMES = ['laptop', 'desktop', 'server', 'storage', 'network', 'domain', 'license', 'phone', 'screen', 'other', 'website', 'container', 'cron', 'game', 'system', 'boss', 'mobo', 'cpu', 'ram', 'gpu', 'igpu', 'lgpu', 'hdd', 'ssd', 'nvme', 'usb', 'battery']
+const NAMES = ['laptop', 'desktop', 'server', 'storage', 'network', 'domain', 'license', 'phone', 'screen', 'other', 'website', 'container', 'cron', 'game', 'system', 'quest', 'mobo', 'cpu', 'ram', 'gpu', 'igpu', 'lgpu', 'hdd', 'ssd', 'nvme', 'usb', 'battery']
 export const Drawings: StoryObj = {
   render: () => ({ components: { Art }, setup: () => ({ NAMES }), template: `<div class="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-3"><figure v-for="n in NAMES" class="grid justify-items-center gap-2 rounded-lg bg-spot p-3"><Art :name="n" :count="n === 'ram' ? 2 : 1" class="h-20 w-28" /><figcaption class="text-sm">{{ n }}</figcaption></figure></div>` }),
 }

@@ -17,7 +17,7 @@ container:['............','....kkkk....','....kbbk....','.kkkkkkkkkk.','.kbbkbbk
 cron:['...kkkkkk...','..kwwwwwwk..','.kwwwkwwwwk.','.kwwwkwwwwk.','.kwwwkwwwwk.','.kwwwkcccwk.','.kwwwwwwwwk.','.kwwwwwwwwk.','..kwwwwwwk..','...kkkkkk...'],
 game:['............','..kkk..kkk..','.kdddkkdddk.','kddwddddddck','kdwwwddddcdk','kddwddddddyk','kddddkkddddk','kdddk..kdddk','.kkk....kkk.','............'],
 system:['.....kk.....','.kk.kggk.kk.','.kgkggggkgk.','..kggkkggk..','kkggkyykggkk','kkggkyykggkk','..kggkkggk..','.kgkggggkgk.','.kk.kggk.kk.','.....kk.....'],
-boss:['.k........k.','.kk......kk.','.kpkkkkkkpk.','..kppppppk..','.kppppppppk.','.kpywppywpk.','.kpykppykpk.','.kppppppppk.','kpkwkwkwkwpk','kppkkkkkkppk','.kppkppkppk.','.kkk.kk.kkk.']};
+quest:['.....kcc....','.....kcccc..','.....kcc....','.....kw.....','....kwwk....','...kwwwwk...','..knnwwnnk..','.knnnnynnnk.','knnnnynnnnnk','kkkkkkkkkkkk']};
 const box=a=>{const e='k'.repeat(a[0].length+2);return[e,...a.map(l=>'k'+l+'k'),e]};
 Object.assign(ART,{
 mobo:box(['nnnnnnnnnnnnnnnn','nggnnnnnnnnxnxnn','nggnssssnnnxnxnn','nggnskksnnnxnxnn','nggnskksnnnxnxnn','nggnssssnnnxnxnn','nnnnnnnnnnnxnxnn','nnnnnnnnnnnnnnnn','nxxxxxxxxxxnnccn','nnnnnnnnnnnnnccn','nyynnddddnnnnnnn','nnnnnnnnnnnnnnnn','nxxxxxxxxxxnnmmn','nnnnnnnnnnnnnnnn']),
@@ -51,7 +51,7 @@ container:nn(3,i=>{const x=[34,8,60][i],y=[10,48,48][i];return nr(i?'b':'q',x,y,
 cron:no('b',60,46,40)+no('d',60,46,31)+nn(12,i=>`<rect class="${i%3?'s':'c'}" x="58.8" y="18" width="2.6" height="${i%3?5:8}" transform="rotate(${i*30} 60 46)"/>`)+np('m','M60 46V25M60 46L76 55')+no('y',60,46,4),
 game:np('b','M32 24H88Q104 24 109 46L114 72Q115 86 103 86Q95 86 87 70H33Q25 86 17 86Q5 86 6 72L11 46Q16 24 32 24Z')+np('c','M30 36H37V43H44V50H37V57H30V50H23V43H30Z')+no('p',86,38,4.5)+no('y',95,47,4.5)+no('e',77,47,4.5)+no('c',86,56,4.5)+nr('s',53,40,6,3,1.5)+nr('s',62,40,6,3,1.5),
 system:nn(8,i=>`<rect class="b" x="52" y="3" width="16" height="20" rx="2" transform="rotate(${i*45} 60 46)"/>`)+no('b',60,46,29)+no('d',60,46,13)+no('m',60,46,13)+nn(8,i=>`<rect class="c" x="58.7" y="22" width="2.6" height="6" transform="rotate(${i*45+22.5} 60 46)"/>`),
-boss:np('m','M30 24L16 4M90 24L104 4')+no('y',16,5,4)+no('y',104,5,4)+np('q','M28 20H92L106 42L98 72L78 88H42L22 72L14 42Z')+np('d','M24 38L54 46L50 58L28 54ZM96 38L66 46L70 58L92 54Z')+np('p','M29 43L50 49L48 54L31 51ZM91 43L70 49L72 54L89 51Z')+np('l','M60 26V40M46 28L60 40L74 28')+np('d','M38 66H82L74 80H46Z')+nn(6,i=>np('c',`M${41+i*6.6} 66h5l-2.5 7z`))+np('w','M22 72L38 66M98 72L82 66'),
+quest:np('b','M6 86L44 34L58 52L70 24L114 86Z')+np('s','M70 24L83 42L75 47L69 41L62 46L61 42Z')+np('m','M70 24V3')+np('p','M71 3L96 10L71 18Z')+np('w','M24 82Q44 78 50 70T70 58T74 47')+no('e',24,82,3.6)+no('e',50,70,3.6)+no('y',70,58,3.6),
 mobo:nr('b',18,3,84,84,4)+np('w','M46 34V48H30M58 34V52H78M66 22H76')+nr('d',36,12,30,24,2)+nr('l',36,12,30,24,2)+nr('s',43,17,16,14,1)+nr('c',76,10,5,34,1)+nr('p',85,10,5,34,1)+nr('y',24,54,46,4,1)+nr('s',24,64,46,4,1)+nr('c',24,74,46,4,1)+nr('q',78,56,16,16,2)+no('e',28,14,2.4)+no('e',28,22,2.4)+nr('p',78,78,16,3,1),
 cpu:pins(30,16,60,62)+nr('b',30,16,60,62,4)+nr('g',39,25,42,44,3)+nr('c',47,36,26,4,2)+nr('p',47,44,18,4,2)+nr('s',47,52,22,3,1.5)+np('y','M39 69V62L46 69Z'),
 gpu:nr('s',2,10,6,76,1)+nr('b',8,18,108,54,8)+np('m','M14 26H50L58 34M110 64H74L66 56')+fan(36,46,20)+fan(86,46,20)+nr('y',24,73,44,7,1)+nn(8,i=>nr('d',28+i*5,73,1.6,7))+nr('p',54,64,12,3,1.5),

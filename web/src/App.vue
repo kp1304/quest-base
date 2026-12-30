@@ -8,6 +8,7 @@ import ComputerDialog from '@/components/dialogs/ComputerDialog.vue'
 import DailyDialog from '@/components/dialogs/DailyDialog.vue'
 import PhoneDialog from '@/components/dialogs/PhoneDialog.vue'
 import ScanDialog from '@/components/dialogs/ScanDialog.vue'
+import SshDialog from '@/components/dialogs/SshDialog.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import JobList from '@/components/JobList.vue'
 import RecordPanel from '@/components/RecordPanel.vue'
@@ -29,8 +30,8 @@ onMounted(start)
   <SignInPage v-if="app.signedOut" :passkeys="app.hasPasskeys" />
   <div v-else class="flex min-h-dvh">
     <AppNav />
-    <main class="min-w-0 flex-1 p-4 pb-28 md:p-6">
-      <div class="mx-auto max-w-6xl">
+    <main class="min-w-0 flex-1 p-4 pb-28 md:p-6 2xl:p-8">
+      <div>
         <JobList />
         <template v-if="app.ready">
           <BasePage v-if="route.page === 'base'" />
@@ -48,6 +49,7 @@ onMounted(start)
       <ComputerDialog v-if="ui.dialog === 'computer'" />
       <PhoneDialog v-if="ui.dialog === 'phone'" />
       <DailyDialog v-if="ui.dialog === 'daily'" />
+      <SshDialog v-if="ui.dialog === 'ssh'" />
       <ConfirmDialog />
     </template>
   </div>

@@ -6,7 +6,7 @@ import { computed, reactive, toRaw } from 'vue'
 import { toast } from 'vue-sonner'
 import { prompt, readAnswer, SCHEMA } from './ai'
 import { api } from './api'
-import { clean, finish, hash, isAuto, isDone, LINES, PUB, SERVICE_KINDS, stateOf, TYPES } from './model'
+import { addMonths, clean, endOf, endText, finish, hash, isAuto, isDone, isTermed, LINES, PUB, SERVICE_KINDS, stateOf, today, TYPES, when } from './model'
 import { canPasskey } from './passkeys'
 import { rememberPhone } from './phone'
 import { panelOpen, route } from './route'
@@ -35,8 +35,13 @@ export const keys = computed(() => rows('key'))
 export const quests = computed(() => rows('quest').sort((a, b) => +isDone(a) - +isDone(b) || (a.due || '9').localeCompare(b.due || '9')))
 export const upkeep = computed(() => rows('upkeep').filter(u => !u.closed).sort((a, b) => (a.due || '9').localeCompare(b.due || '9')))
 export const scans = computed(() => rows('scan').filter(x => { try { return !!readScan(toRaw(x).data) } catch { return false } }))
+/** Licences, domains and rented servers, the ones that run out first on top. */
+export const licences = computed(() => gear.value.filter(isTermed).sort((a, b) => (endOf(a) || (a.term === 'perpetual' ? '9999' : '999')).localeCompare(endOf(b) || (b.term === 'perpetual' ? '9999' : '999'))))
+/** Everything with a date in the next 30 days or already past it, soonest first. */
+export const coming = computed(() => [...upkeep.value, ...licences.value].filter(x => ['late', 'soon'].includes(stateOf(x))).sort((a, b) => (a.due || endOf(a)).localeCompare(b.due || endOf(b))))
+export const comingText = (id: string) => { const x = coming.value.find(y => y.id === id || y.asset === id); return !x ? '' : x.t === 'asset' ? endText(x) : when(x.due) }
 export const lampOf = (id: string): Lamp => {
-  const s = upkeep.value.filter(u => u.asset === id).map(stateOf)
+  const s = [...upkeep.value.filter(u => u.asset === id), ...(app.items[id] ? [app.items[id]] : [])].map(stateOf)
   return (['late', 'soon', 'ask'] as Lamp[]).find(x => s.includes(x)) || 'ok'
 }
 export const nameOf = (id?: string) => (id && app.items[id]?.t === 'asset' && app.items[id].name) || ''
@@ -75,9 +80,23 @@ export const toggleDone = (id: string) => {
   const n = finish(v)
   change([[id, n]], v.t === 'quest' ? `${LINES[v.line]} complete: ${v.name}` : `${v.name} done.${n.closed ? '' : ' Next: ' + n.due + '.'}`)
 }
+/** Renewed: it now runs for one more period. */
+export const renew = (id: string) => {
+  const v = app.items[id], expires = addMonths(endOf(v) || today(), v.every)
+  change([[id, { ...v, expires }]], `${v.name} now runs until ${expires}.`)
+}
+/** Renewal reminders from before, whose date belongs on the domain, licence or server itself. */
+export const movable = computed(() => {
+  const seen = new Set<string>()
+  return upkeep.value.filter(u => { const a = app.items[u.asset]; return u.kind === 'renewal' && a?.t === 'asset' && ['domain', 'license', 'server'].includes(a.kind) && !a.term && !a.expires && !seen.has(u.asset) && !!seen.add(u.asset) })
+})
+export const moveRenewals = () => change(movable.value.flatMap((u): Edit[] => {
+  const a = app.items[u.asset]
+  return [[u.asset, clean('asset', { term: 'manual', expires: u.due, every: u.every, note: [a.note, u.note].filter(Boolean).join('\n') }, a)], [u.id, null]]
+}), 'Moved the dates onto the items themselves.')
 export const tickStep = (id: string, i: number, done: boolean) => {
   const v = app.items[id], steps = v.steps.map((s: any, n: number) => n === i ? { ...s, d: done } : s)
-  change([[id, { ...v, steps }]], done ? `Hit! ${steps[i].n}.` : 'Step reopened.')
+  change([[id, { ...v, steps }]], done ? `Step done: ${steps[i].n}.` : 'Step reopened.')
 }
 export const removeItem = (id: string) => {
   const v = app.items[id], ed: Edit[] = [[id, null]]

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A bar with an optional number of segments: monster health, disk space.
+// A bar with an optional number of segments: quest steps, disk space.
 withDefaults(defineProps<{ value: number, segments?: number, label: string, tone?: 'primary' | 'shelf' | 'destructive' }>(), { segments: 1, tone: 'primary' })
 </script>
 

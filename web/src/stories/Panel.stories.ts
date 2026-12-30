@@ -2,6 +2,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { ref } from 'vue'
 import DataField from '@/components/DataField.vue'
+import SshDialog from '@/components/dialogs/SshDialog.vue'
 import RecordPanel from '@/components/RecordPanel.vue'
 import type { FieldDef } from '@/lib/fields'
 import { FIELDS, getField } from '@/lib/fields'
@@ -22,3 +23,4 @@ export const Add = panel(() => newItem('quest'))
 export const View = panel(() => openItem('main'))
 export const Edit = panel(() => openItem('main', 'edit'))
 export const ViewGear = panel(() => openItem('pc'))
+export const SshSetup: StoryObj = { render: () => ({ components: { SshDialog }, template: '<SshDialog />' }) }

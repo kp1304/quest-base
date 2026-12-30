@@ -9,6 +9,7 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { dayOf } from '@/lib/model'
 import type { PasskeyList } from '@/lib/passkeys'
 import { canPasskey, listPasskeys, removePasskey } from '@/lib/passkeys'
 import { app, backup, fail, restore, say, signOut } from '@/lib/store'
@@ -19,7 +20,6 @@ const keys = ref<PasskeyList['passkeys']>([])
 const load = () => app.mode === 'server' && listPasskeys().then(j => keys.value = j.passkeys, fail)
 onMounted(load)
 watch(() => app.mode, load)
-const day = (t: number) => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 const remove = async (k: { id: string, name: string }) => {
   if (await confirm({ title: `Remove ${k.name}?`, text: 'It can no longer sign in, and every other device is signed out.', yes: 'Remove', danger: true }))
     removePasskey(k.id).then(j => { keys.value = j.passkeys; app.passkeys = j.passkeys.length; say('Passkey removed, and every other device is signed out.') }, fail)
@@ -31,8 +31,9 @@ const loadBackup = () => { error.value = ''; try { restore(paste.value); paste.v
 </script>
 
 <template>
-  <div class="grid max-w-3xl gap-5">
+  <div class="grid gap-5">
     <PageHeader title="Settings" />
+    <div class="fluid-grid gap-5 [--min:26rem]">
     <Section title="Theme">
       <ToggleGroup type="single" variant="outline" :spacing="1" aria-label="Theme" class="px-2" :model-value="skin" @update:model-value="$event && setSkin(String($event))">
         <ToggleGroupItem v-for="[v, l] in [['neon', 'Neon'], ['original', 'Original']]" :key="v" :value="v" class="h-10 px-4 data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground pointer-coarse:h-11">{{ l }}</ToggleGroupItem>
@@ -44,7 +45,7 @@ const loadBackup = () => { error.value = ''; try { restore(paste.value); paste.v
         <p v-if="!canPasskey()" class="px-2 text-muted-foreground">This browser cannot make passkeys. Open this page over https in a recent browser.</p>
         <div class="divided">
           <Item v-for="k in keys" :key="k.id" size="sm" class="px-2">
-            <ItemContent><ItemTitle class="text-base">{{ k.name }}</ItemTitle><ItemDescription>Added {{ day(k.created_at) }}, {{ k.used_at ? 'last used ' + day(k.used_at) : 'not used yet' }}</ItemDescription></ItemContent>
+            <ItemContent><ItemTitle class="text-base">{{ k.name }}</ItemTitle><ItemDescription>Added {{ dayOf(k.created_at) }}, {{ k.used_at ? 'last used ' + dayOf(k.used_at) : 'not used yet' }}</ItemDescription></ItemContent>
             <ItemActions><Button size="sm" variant="ghost" :aria-label="`Remove ${k.name}`" @click="remove(k)">Remove</Button></ItemActions>
           </Item>
           <p v-if="!keys.length" class="px-2 py-2 text-muted-foreground">No passkeys yet.</p>
@@ -59,6 +60,7 @@ const loadBackup = () => { error.value = ''; try { restore(paste.value); paste.v
         <Button type="submit" variant="secondary" class="w-fit" :disabled="!paste">Load backup</Button>
       </form>
     </Section>
+    </div>
     <p class="text-sm text-muted-foreground">Quest base version {{ version }}</p>
     <PasskeyDialog v-if="ui.dialog === 'passkey'" @added="keys = $event.passkeys" />
   </div>

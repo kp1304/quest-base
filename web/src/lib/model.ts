@@ -13,6 +13,8 @@ export const SPEC: Record<string, string> = { model: 'Model', cpu: 'Processor', 
 export const STATES: Record<string, string> = { running: 'Running', stopped: 'Stopped', gone: 'Gone' }
 export const PUB = /^(ssh-(?:ed25519|rsa|dss)|ecdsa-sha2-nistp\d+|sk-[\w@.-]+)\s+([A-Za-z0-9+/=]{40,})(?:\s+(.*))?$/
 
+const SSH = /^[a-z_][\w.-]{0,31}@[a-z0-9](?:[a-z0-9.-]{0,200}[a-z0-9])?(?::\d{1,5})?$/i
+
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 export const uid = () => 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7)
 export const hash = (t: string) => {
@@ -32,17 +34,40 @@ export const addMonths = (d: string, m: number) => {
   const [y, mo, da] = d.split('-').map(Number), last = new Date(Date.UTC(y, mo - 1 + m + 1, 0)).getUTCDate()
   return new Date(Date.UTC(y, mo - 1 + m, Math.min(da, last))).toISOString().slice(0, 10)
 }
-export const longDate = (d: string) => new Date(d + 'T00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-export const clock = (unix: number) => new Date(unix * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
+/** Reads 2027-03-14, 2027/3/14 or 20270314. Anything else gives an empty text. */
+export const readDate = (s: any) => {
+  const m = /^\s*(\d{4})[-/. ]?(\d{1,2})[-/. ]?(\d{1,2})\s*$/.exec(s || ''), d = m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : ''
+  return isDate(d) && new Date(d).toISOString().startsWith(d) ? d : ''
+}
+const stamp = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-')
+export const dayOf = (unix: number) => stamp(new Date(unix * 1000))
+export const clock = (unix: number) => dayOf(unix) + ' ' + new Date(unix * 1000).toTimeString().slice(0, 5)
 export const when = (d: string) => {
   if (!d) return 'Set a date'
   const n = days(d)
-  return n < 0 ? `${-n} day${n === -1 ? '' : 's'} late` : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n < 60 ? `In ${n} days` : longDate(d)
+  return n < 0 ? `${-n} day${n === -1 ? '' : 's'} late` : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n < 60 ? `In ${n} days` : d
 }
 export const repeats = (every: number) => !every ? '' : ({ 1: 'monthly', 12: 'yearly' } as any)[every] || `every ${every} months`
 
 export type Lamp = 'late' | 'soon' | 'ask' | 'ok'
-export const stateOf = (x: Item): Lamp => !x.due ? 'ask' : days(x.due) < 0 ? 'late' : days(x.due) <= 30 ? 'soon' : 'ok'
+
+/* Licences, domains and rented servers are things you own for a while, not tasks. */
+export const TERMS: Record<string, string> = { manual: 'I renew it myself', auto: 'Renews by itself', ends: 'Ends on a date', perpetual: 'Perpetual, never ends' }
+export const isTermed = (v: Item) => v.t === 'asset' && (['domain', 'license'].includes(v.kind) || !!v.term)
+/** The date it runs until. One that renews by itself moves on without anybody touching it. */
+export const endOf = (v: Item): string => {
+  if (v.term === 'perpetual' || !v.expires) return ''
+  let d = v.expires
+  if (v.term === 'auto' && v.every) for (let n = 1; days(d) < 0 && n < 1200; n++) d = addMonths(v.expires, v.every * n)
+  return d
+}
+export const endText = (v: Item) => { const d = endOf(v), n = d ? days(d) : 0; return !d || n > 60 ? '' : n < 0 ? `ended ${-n} day${n === -1 ? '' : 's'} ago` : `${v.term === 'auto' ? 'renews' : 'ends'} ${when(d).toLowerCase()}` }
+export const stateOf = (x: Item): Lamp => {
+  if (x.t === 'asset' && (!isTermed(x) || x.term === 'perpetual')) return 'ok'
+  const d = x.t === 'asset' ? endOf(x) : x.due
+  if (x.term === 'ends' && d && days(d) < -30) return 'ok' // over and done with
+  return !d ? 'ask' : days(d) < 0 ? 'late' : days(d) <= 30 ? 'soon' : 'ok'
+}
 export const isDone = (q: Item) => !!q.done && (q.line !== 'daily' || q.done === today())
 export const isAuto = (host?: string) => /^phone-[0-9a-f]{8}$/.test(host || '')
 
@@ -64,11 +89,11 @@ const cleanHw = (h: any) => {
 
 /** Makes a safe, complete item out of anything: a form, the AI, a scan or a backup. */
 export const clean = (t: string, v: any, old: any = {}): Item => {
-  const s = (x: any, n = 160) => String(x ?? '').trim().slice(0, n), date = (x: any) => isDate(x) ? x : ''
+  const s = (x: any, n = 160) => String(x ?? '').trim().slice(0, n), date = (x: any) => readDate(x)
   const pick = (x: any, l: string[], d: string) => l.includes(x) ? x : d
   const o = { ...old, ...v }, b = { t, name: s(o.name) || 'Untitled', note: s(o.note, 600) }
   if (t === 'asset')
-    return { ...b, kind: pick(o.kind, KINDS, 'other'), where: s(o.where), bought: date(o.bought), host: s(o.host, 80).toLowerCase(), spec: Object.fromEntries(Object.keys(SPEC).map(k => [k, s(o.spec?.[k], 300)]).filter(x => x[1])), scanned: date(o.scanned), hw: cleanHw(o.hw) }
+    return { ...b, kind: pick(o.kind, KINDS, 'other'), where: s(o.where), bought: date(o.bought), term: pick(o.term, Object.keys(TERMS), ''), expires: date(o.expires), every: Math.max(0, Math.min(120, Math.round(+o.every) || 0)), asset: o.kind === 'license' ? s(o.asset) : '', host: s(o.host, 80).toLowerCase(), ssh: SSH.test(s(o.ssh, 250)) ? s(o.ssh, 250) : '', sshFrom: (Array.isArray(o.sshFrom) ? o.sshFrom : []).filter((x: any) => /^[\w-]{1,60}$/.test(x)).slice(0, 50), spec: Object.fromEntries(Object.keys(SPEC).map(k => [k, s(o.spec?.[k], 300)]).filter(x => x[1])), scanned: date(o.scanned), hw: cleanHw(o.hw) }
   if (t === 'service')
     return { ...b, kind: pick(o.kind, SERVICE_KINDS, 'system'), asset: s(o.asset), url: /^https?:\/\//.test(o.url || '') ? s(o.url, 300) : '', schedule: s(o.schedule, 80), state: pick(o.state, Object.keys(STATES), ''), auto: !!o.auto }
   if (t === 'key') {

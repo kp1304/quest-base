@@ -1,6 +1,7 @@
 // One list of fields per kind of item. Adding, viewing and editing all draw from it, so a field
 // has the same name and the same place everywhere.
-import { cap, isAuto, KINDS, LINES, SERVICE_KINDS, SPEC, STATES } from './model'
+import { canSsh } from './ssh'
+import { cap, isAuto, KINDS, isTermed, LINES, SERVICE_KINDS, SPEC, STATES, TERMS } from './model'
 
 export interface FieldDef {
   key: string
@@ -8,7 +9,7 @@ export interface FieldDef {
   kind: 'text' | 'select' | 'date' | 'repeat' | 'gear' | 'url' | 'note' | 'key' | 'steps'
   options?: [string, string][]
   wide?: boolean
-  hint?: string
+  placeholder?: string
   show?: (v: any) => boolean
 }
 const kinds = (l: string[]): [string, string][] => l.map(k => [k, k === 'license' ? 'Licence' : cap(k)])
@@ -21,9 +22,15 @@ const note: FieldDef = { key: 'note', label: 'Notes', kind: 'note', wide: true }
 export const FIELDS: Record<string, FieldDef[]> = {
   asset: [
     { key: 'kind', label: 'Kind', kind: 'select', options: kinds(KINDS) },
-    { key: 'where', label: 'Where it is', kind: 'text' },
+    { key: 'where', label: 'Where it is', kind: 'text', show: v => !['domain', 'license'].includes(v.kind) },
+    { key: 'where', label: 'Provider', kind: 'text', placeholder: 'Who sells it', show: v => ['domain', 'license'].includes(v.kind) },
+    { key: 'term', label: 'How long it lasts', kind: 'select', options: [['', 'Not filled in'], ...Object.entries(TERMS)], show: v => isTermed(v) || v.kind === 'server' },
+    { key: 'expires', label: 'Runs until', kind: 'date', show: v => isTermed(v) && v.term !== 'perpetual' },
+    { key: 'every', label: 'Renewed for', kind: 'repeat', show: v => isTermed(v) && ['auto', 'manual'].includes(v.term) },
+    { key: 'asset', label: 'Installed on', kind: 'gear', show: v => v.kind === 'license' },
     { key: 'bought', label: 'Bought on', kind: 'date' },
     { key: 'host', label: 'Computer name', kind: 'text', show: v => ['laptop', 'desktop', 'server', 'storage'].includes(v.kind) || (!!v.host && !isAuto(v.host)) },
+    { key: 'ssh', label: 'SSH address', kind: 'text', placeholder: 'kp@192.168.1.10', show: v => canSsh(v) },
     ...Object.entries(SPEC).map(([k, label]): FieldDef => ({ key: 'spec.' + k, label, kind: 'text', show: v => !v.hw && (!!PARTS[v.kind]?.includes(k) || !!v.spec?.[k]) })),
     note,
   ],
@@ -45,12 +52,12 @@ export const FIELDS: Record<string, FieldDef[]> = {
     { key: 'asset', label: 'Runs on', kind: 'gear' },
     { key: 'state', label: 'State', kind: 'select', options: [['', 'Unknown'], ...Object.entries(STATES)] },
     { key: 'schedule', label: 'Schedule', kind: 'text' },
-    { key: 'url', label: 'Address', kind: 'url', wide: true, hint: 'Starts with https://' },
+    { key: 'url', label: 'Address', kind: 'url', wide: true, placeholder: 'https://' },
     note,
   ],
   key: [
-    { key: 'asset', label: 'Belongs to', kind: 'gear' },
-    { key: 'pub', label: 'Public key', kind: 'key', wide: true, hint: 'The one line from the file that ends in .pub' },
+    { key: 'asset', label: 'Belongs to', kind: 'gear', wide: true },
+    { key: 'pub', label: 'Public key', kind: 'key', wide: true, placeholder: 'ssh-ed25519 AAAA… the one line from the .pub file' },
     note,
   ],
 }
