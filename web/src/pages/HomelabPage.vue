@@ -10,21 +10,30 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { api } from '@/lib/api'
-import { cap, clock, SERVICE_KINDS } from '@/lib/model'
+import type { Row } from '@/lib/model'
+import { clock } from '@/lib/model'
+import { GROUPS, groupOf, purposeOf } from '@/lib/purpose'
 import { newItem, openItem, route, setFilter } from '@/lib/route'
 import type { Helper } from '@/lib/store'
 import { app, fail, gear, HELPER_VERSION, nameOf, say, scans, services, sync } from '@/lib/store'
 import { confirm, openDialog } from '@/lib/ui'
 
-const search = ref(''), filters = computed((): [string, string][] => [['all', 'All'], ...SERVICE_KINDS.filter(k => services.value.some(s => s.kind === k)).map((k): [string, string] => [k, cap(k)])])
-const filter = computed({ get: () => filters.value.some(f => f[0] === route.filter) ? route.filter : 'all', set: setFilter })
-const shown = computed(() => { const s = search.value.trim().toLowerCase(); return services.value.filter(x => (filter.value === 'all' || x.kind === filter.value) && (!s || [x.name, x.note, x.url, nameOf(x.asset)].join(' ').toLowerCase().includes(s))) })
-const machines = computed(() => {
-  const plain = filter.value === 'all' && !search.value.trim()
-  const list = gear.value.filter(g => shown.value.some(s => s.asset === g.id) || (plain && g.kind === 'server')).map(g => ({ id: g.id, name: g.name, about: g.scanned ? 'Scanned ' + g.scanned : 'Not scanned yet', services: shown.value.filter(s => s.asset === g.id) }))
-  const loose = shown.value.filter(s => !nameOf(s.asset))
-  return loose.length ? [...list, { id: '', name: 'Not linked to a machine', about: '', services: loose }] : list
+const search = ref(''), views: [string, string][] = [['purpose', 'By purpose'], ['machine', 'By computer']]
+const view = computed({ get: () => route.filter === 'machine' ? 'machine' : 'purpose', set: setFilter })
+const searching = computed(() => !!search.value.trim())
+const shown = computed(() => { const s = search.value.trim().toLowerCase(); return services.value.filter(x => !s || [x.name, x.note, x.url, x.ports, x.image, purposeOf(x), GROUPS[groupOf(x)].name, nameOf(x.asset)].join(' ').toLowerCase().includes(s)) })
+const order = Object.keys(GROUPS)
+const sections = computed(() => {
+  if (view.value === 'purpose') return order.map(g => ({ id: '', key: g, name: GROUPS[g].name, about: GROUPS[g].about, services: shown.value.filter(s => groupOf(s) === g && (searching.value || s.state !== 'gone')) })).filter(x => x.services.length)
+  const sorted = [...shown.value].sort((a, b) => order.indexOf(groupOf(a)) - order.indexOf(groupOf(b)))
+  const list = gear.value.filter(g => sorted.some(s => s.asset === g.id) || (!searching.value && g.kind === 'server')).map(g => ({ id: g.id, key: g.id, name: g.name, about: [g.addr, g.scanned ? 'scanned ' + g.scanned : 'not scanned yet'].filter(Boolean).join(', '), services: sorted.filter(s => s.asset === g.id) }))
+  const loose = sorted.filter(s => !nameOf(s.asset))
+  return loose.length ? [...list, { id: '', key: 'loose', name: 'Not linked to a machine', about: '', services: loose }] : list
 })
+// The machines' own background work is only worth a look when something is wrong with it.
+const all = ref(false)
+const quiet = (key: string, s: Row) => key === 'system' && !all.value && !searching.value && s.state === 'running'
+const unknown = computed(() => services.value.filter(s => !purposeOf(s) && s.state !== 'gone').length)
 const about = (h: Helper) => [h.models.length ? `${h.models.length} AI model${h.models.length > 1 ? 's' : ''}` : 'No AI models', !h.online && (h.seen ? 'last seen ' + clock(h.seen) : 'never seen')].filter(Boolean).join(', ')
 const rescan = (h: Helper) => api({ op: 'scan', host: h.host }).then(() => say(`Asked ${h.host} for a new scan. It arrives here when ready.`), fail)
 const disconnect = async (h: Helper) => {
@@ -44,6 +53,18 @@ const disconnect = async (h: Helper) => {
       <Item v-for="s in scans" :key="s.id" size="sm" class="px-2"><ItemContent><ItemTitle class="text-base">{{ s.data.host }}</ItemTitle></ItemContent><ItemActions><Button size="sm" @click="openDialog('scan', s.id)">Choose gear</Button></ItemActions></Item>
     </Section>
 
+    <FilterBar v-if="services.length" v-model:filter="view" v-model:search="search" :options="views" />
+    <p v-if="unknown" class="text-muted-foreground">{{ unknown }} {{ unknown === 1 ? 'service has' : 'services have' }} no purpose written yet. Open one and fill in <b>What it is for</b>, and it stays that way after every scan.</p>
+    <div v-if="sections.length" class="fluid-grid gap-5 [--min:22rem]">
+      <Section v-for="m in sections" :key="m.key" :title="m.name" :description="m.about">
+        <template v-if="m.id" #action><Button variant="ghost" size="sm" :aria-label="`Open ${m.name}`" @click="openItem(m.id)">Open</Button></template>
+        <div v-if="m.services.length" class="divided"><ItemRow v-for="s in m.services.filter(s => !quiet(m.key, s))" :key="s.id" :item="s" :place="view === 'purpose'" picture /></div>
+        <p v-else class="px-2 py-3 text-muted-foreground">No services recorded.</p>
+        <Button v-if="m.key === 'system' && !searching && m.services.some(s => s.state === 'running')" variant="ghost" size="sm" class="mt-1" :aria-expanded="all" @click="all = !all">{{ all ? 'Show less' : `Show ${m.services.filter(s => s.state === 'running').length} running fine` }}</Button>
+      </Section>
+    </div>
+    <EmptyState v-else art="server" :title="services.length ? 'Nothing matches' : 'No services yet'" :text="services.length ? 'Try another filter or search.' : 'Connect a computer and its services appear here by themselves.'" />
+
     <Section v-if="app.mode === 'server'" title="Connected computers" :description="app.helpers.length ? '' : 'None yet. A connected computer reports its specs and services every day, and can lend its AI models.'">
       <div class="fluid-grid gap-3 [--min:26rem]">
         <Item v-for="h in app.helpers" :key="h.host" variant="outline" size="sm">
@@ -59,15 +80,5 @@ const disconnect = async (h: Helper) => {
         </Item>
       </div>
     </Section>
-
-    <FilterBar v-if="services.length" v-model:filter="filter" v-model:search="search" :options="filters" />
-    <div v-if="machines.length" class="fluid-grid gap-5 [--min:20rem]">
-      <Section v-for="m in machines" :key="m.id" :title="m.name" :description="m.about">
-        <template v-if="m.id" #action><Button variant="ghost" size="sm" :aria-label="`Open ${m.name}`" @click="openItem(m.id)">Open</Button></template>
-        <div v-if="m.services.length" class="divided"><ItemRow v-for="s in m.services" :key="s.id" :item="s" picture /></div>
-        <p v-else class="px-2 py-3 text-muted-foreground">No services recorded.</p>
-      </Section>
-    </div>
-    <EmptyState v-else art="server" :title="services.length ? 'Nothing matches' : 'No services yet'" :text="services.length ? 'Try another filter or search.' : 'Connect a computer and its services appear here by themselves.'" />
   </div>
 </template>

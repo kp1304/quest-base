@@ -7,17 +7,25 @@ import DoneButton from '@/components/DoneButton.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item'
 import { cap, endText, isDone, isTermed, LINES, repeats, TYPE_NAME, when } from '@/lib/model'
+import { addressesOf, purposeOf, schedule } from '@/lib/purpose'
 import { openItem } from '@/lib/route'
-import { nameOf, toggleDone } from '@/lib/store'
+import { app, nameOf, toggleDone } from '@/lib/store'
 
-const props = withDefaults(defineProps<{ item: Row, tick?: boolean, picture?: boolean, showType?: boolean, hideLine?: boolean }>(), { tick: false, picture: false, showType: false, hideLine: false })
+const props = withDefaults(defineProps<{ item: Row, tick?: boolean, picture?: boolean, showType?: boolean, hideLine?: boolean, place?: boolean }>(), { place: false, tick: false, picture: false, showType: false, hideLine: false })
 const detail = computed(() => {
   const v = props.item, on = nameOf(v.asset), steps = v.steps?.length ? `${v.steps.filter((s: any) => s.d).length} of ${v.steps.length} steps` : ''
   const parts = v.t === 'quest' ? [!props.hideLine && LINES[v.line], steps]
     : v.t === 'upkeep' ? [!v.name.includes(on) && on, repeats(v.every), v.kind === 'renewal' && v.due && when(v.due) !== v.due && when(v.due).toLowerCase()]
-      : v.t === 'service' ? [cap(v.kind), v.schedule]
+      : v.t === 'service' ? [purposeOf(v) || cap(v.kind), schedule(v.schedule).replace(/^[AEO](?=[a-z])/, x => x.toLowerCase())]
         : v.t === 'key' ? [v.pub.split(' ')[0], on] : [v.kind === 'license' ? 'Licence' : cap(v.kind), v.where, isTermed(v) && (endText(v) || ({ auto: 'renews by itself', manual: 'renewed by hand' } as Record<string, string>)[v.term])]
   return [props.showType && cap(TYPE_NAME[v.t]), ...parts].filter(Boolean).join(', ')
+})
+// Where a service runs and how to reach it: second, because its purpose is what you look for.
+const place = computed(() => {
+  const v = props.item
+  if (v.t !== 'service') return ''
+  const at = addressesOf(v, app.items[v.asset] as any), more = at.length > 3 ? `and ${at.length - 3} more` : ''
+  return [props.place && (nameOf(v.asset) || 'Not linked to a machine'), ...at.slice(0, 3), more].filter(Boolean).join(', ')
 })
 </script>
 
@@ -30,7 +38,8 @@ const detail = computed(() => {
         <!-- the name is the button; its ::after covers the row, so the whole row can be pressed -->
         <button type="button" class="text-left outline-none wrap-anywhere after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-3 focus-visible:after:ring-ring/50" @click="openItem(item.id)">{{ item.name }}</button>
       </ItemTitle>
-      <ItemDescription v-if="detail">{{ detail }}</ItemDescription>
+      <ItemDescription v-if="detail" class="line-clamp-none text-wrap">{{ detail }}</ItemDescription>
+      <ItemDescription v-if="place" class="line-clamp-none text-xs text-wrap wrap-anywhere">{{ place }}</ItemDescription>
     </ItemContent>
     <ItemActions><slot><StatusBadge :item="item" /></slot></ItemActions>
   </Item>

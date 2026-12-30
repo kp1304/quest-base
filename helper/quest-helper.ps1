@@ -11,7 +11,7 @@
 # keys in .ssh, usable from private networks only. With -Updates it keeps itself up to
 # date from that GitHub repository, never from the website. It never sends private SSH keys.
 param([Parameter(Position = 0)][string]$Action = 'help', [string]$Url, [string]$Code, [string]$CfId, [string]$CfSecret, [string]$Name, [string]$Updates, [switch]$Ssh)
-$ver = 4
+$ver = 5
 $raw = 'https://raw.githubusercontent.com'
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -21,6 +21,13 @@ $dir = Join-Path $env:LOCALAPPDATA 'QuestHelper'
 $app = Join-Path $dir 'quest-helper.ps1'
 $cfgFile = Join-Path $dir 'config.json'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+
+# "8080" when others can reach it, "127.0.0.1:8080" when only this machine can.
+function Get-Ports([string]$text) {
+  $open = [ordered]@{}
+  foreach ($m in [regex]::Matches($text, '([^\s,]+):(\d+)(?:-\d+)?->')) { $p = $m.Groups[2].Value; $here = $m.Groups[1].Value -match '^(127\.|\[?::1\]?$)'; if (-not $open.Contains($p) -or -not $here) { $open[$p] = -not $here } }
+  @($open.Keys | Select-Object -First 12 | ForEach-Object { if ($open[$_]) { $_ } else { "127.0.0.1:$_" } })
+}
 
 function Get-Scan([string]$name) {
 $ErrorActionPreference = 'SilentlyContinue'
@@ -76,17 +83,18 @@ $disk = @(Get-CimInstance Win32_DiskDrive | Where-Object { $_.Size } | ForEach-O
 
 $services = @()
 if (Get-Command docker) {
-  foreach ($l in @(docker ps -a --format '{{.Names}}|{{.State}}' 2>$null)) {
+  foreach ($l in @(docker ps -a --format '{{.Names}}|{{.State}}|{{.Image}}|{{.Ports}}' 2>$null)) {
     $p = "$l".Split('|')
-    if ($p.Count -eq 2) { $services += @{ name = $p[0]; kind = 'container'; state = $(if ($p[1] -eq 'running') { 'running' } else { 'stopped' }) } }
+    if ($p.Count -ge 4) { $services += @{ name = $p[0]; kind = 'container'; state = $(if ($p[1] -eq 'running') { 'running' } else { 'stopped' }); image = $p[2]; ports = @(Get-Ports $p[3]) } }
   }
 }
 foreach ($a in @(@('steam','game'), @('sunshine','game'), @('ollama','system'), @('cloudflared','system'), @('laragon','system'))) {
-  if (Get-Process -Name $a[0]) { $services += @{ name = $a[0]; kind = $a[1]; state = 'running' } }
+  $ps = @(Get-Process -Name $a[0])
+  if ($ps) { $services += @{ name = $a[0]; kind = $a[1]; state = 'running'; ports = @(Get-Ports ((Get-NetTCPConnection -State Listen | Where-Object { $ps.Id -contains $_.OwningProcess } | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)->" }) -join ',')) } }
 }
 # Scheduled tasks in the top folder that you made yourself.
 Get-ScheduledTask -TaskPath '\' | Where-Object { $_.Author -like "*\$env:USERNAME" } | ForEach-Object {
-  $services += @{ name = $_.TaskName; kind = 'cron'; state = $(if ($_.State -eq 'Disabled') { 'stopped' } else { 'running' }); schedule = 'Windows scheduled task' }
+  $services += @{ name = $_.TaskName; kind = 'cron'; state = $(if ($_.State -eq 'Disabled') { 'stopped' } else { 'running' }); schedule = 'Windows scheduled task'; about = "$($_.Description)" }
 }
 
 $keys = @(Get-ChildItem "$env:USERPROFILE\.ssh\*.pub" | ForEach-Object {
@@ -95,7 +103,7 @@ $keys = @(Get-ChildItem "$env:USERPROFILE\.ssh\*.pub" | ForEach-Object {
 })
 
 $scan = [ordered]@{
-  scan = 1; host = $name
+  scan = 1; host = $name; addr = "$(Get-Address)"
   kind = $(if ($cs.PCSystemType -eq 2) { 'laptop' } else { 'desktop' })
   spec = [ordered]@{
     model = "$($cs.Manufacturer) $($cs.Model)".Trim()

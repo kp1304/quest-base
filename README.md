@@ -56,6 +56,14 @@ Use `uninstall` in place of `show` to remove it. Log on Linux: `journalctl --use
 
 AI answers are added while Quest base is open in a browser. If it is closed, they wait and are added when you open it.
 
+### What runs where
+
+**Homelab** groups services by purpose: websites and apps, AI, games, scheduled jobs, databases, network, and what runs behind the scenes. **By computer** shows the same list per machine. Each one says what it is for first, then where it runs and its address.
+
+- Known programs are described by themselves. For your own, open it and fill in **What it is for**. Scans never overwrite that.
+- `192.168.1.10:8080` can be opened from your network. "That machine only" means the port is closed to everything else.
+- On Linux, programs that listen on a port are listed too, such as Apache or a database. Known descriptions are in `web/src/lib/purpose.ts`.
+
 ### Phones
 
 Phones cannot run the helper. On the phone, sign in, press **+**, then **Phone**. The browser fills in what it knows. After a system update, press **Update this phone** on the Gear page.

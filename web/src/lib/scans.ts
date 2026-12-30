@@ -3,6 +3,7 @@ import type { Edit } from './ai'
 import type { Items, Row } from './model'
 import { clean, hash, today, uid } from './model'
 import { phoneSpec } from './phone'
+import { guess } from './purpose'
 
 export const readScan = (x: any) => {
   const j = typeof x === 'string' ? JSON.parse(x) : x
@@ -18,7 +19,7 @@ export const guessGear = (items: Items, host: string) => {
 export const scanEdits = (items: Items, j: any, gear: string): Edit[] => {
   if (j.kind === 'phone') j = { ...j, spec: phoneSpec(j.spec, items[gear]?.spec) }
   const old: any = items[gear] || {}, id = items[gear] ? gear : uid(), seen = new Set<string>()
-  const ed: Edit[] = [[id, clean('asset', { name: old.name || j.host, kind: old.kind || j.kind, host: String(j.host).toLowerCase(), spec: { ...old.spec, ...j.spec }, hw: j.hw || old.hw, scanned: today() }, old)]]
+  const ed: Edit[] = [[id, clean('asset', { name: old.name || j.host, kind: old.kind || j.kind, host: String(j.host).toLowerCase(), spec: { ...old.spec, ...j.spec }, hw: j.hw || old.hw, addr: j.addr || old.addr, scanned: today() }, old)]]
   for (const k of (Array.isArray(j.keys) ? j.keys : []).slice(0, 50)) {
     const n = clean('key', { name: k.name, pub: k.pub, asset: id })
     if (!n.pub) continue
@@ -32,7 +33,7 @@ export const scanEdits = (items: Items, j: any, gear: string): Edit[] => {
     const was = mine.find(x => x.name.toLowerCase() === name && !seen.has(x.id)), sid = was?.id || 's-' + hash([id, v.kind, name, v.schedule].join('|'))
     if (seen.has(sid)) continue
     seen.add(sid)
-    ed.push([sid, clean('service', { name: was?.name || v.name, kind: was?.kind || v.kind, schedule: v.schedule, state: v.state, asset: id, auto: true }, items[sid] || {})])
+    ed.push([sid, clean('service', { name: was?.name || v.name, kind: was?.kind || v.kind, schedule: v.schedule, state: v.state, asset: id, auto: true, image: v.image || was?.image, ports: v.ports || was?.ports, what: was?.what || guess(v).what || v.about }, items[sid] || {})])
   }
   for (const { id: i, ...x } of mine) if (x.auto && !seen.has(i) && x.state !== 'gone') ed.push([i, { ...x, state: 'gone' } as any])
   return ed

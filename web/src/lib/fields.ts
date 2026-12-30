@@ -1,5 +1,6 @@
 // One list of fields per kind of item. Adding, viewing and editing all draw from it, so a field
 // has the same name and the same place everywhere.
+import { GROUPS } from './purpose'
 import { canSsh } from './ssh'
 import { cap, isAuto, KINDS, isTermed, LINES, SERVICE_KINDS, SPEC, STATES, TERMS } from './model'
 
@@ -48,10 +49,13 @@ export const FIELDS: Record<string, FieldDef[]> = {
     note,
   ],
   service: [
+    { key: 'what', label: 'What it is for', kind: 'text', wide: true, placeholder: 'Backs up the photos every night' },
+    { key: 'group', label: 'Group', kind: 'select', options: [['', 'Automatic'], ...Object.entries(GROUPS).map(([k, g]): [string, string] => [k, g.name])] },
     { key: 'kind', label: 'Kind', kind: 'select', options: kinds(SERVICE_KINDS) },
     { key: 'asset', label: 'Runs on', kind: 'gear' },
     { key: 'state', label: 'State', kind: 'select', options: [['', 'Unknown'], ...Object.entries(STATES)] },
     { key: 'schedule', label: 'Schedule', kind: 'text' },
+    { key: 'ports', label: 'Ports', kind: 'text', placeholder: '8080' },
     { key: 'url', label: 'Address', kind: 'url', wide: true, placeholder: 'https://' },
     note,
   ],
