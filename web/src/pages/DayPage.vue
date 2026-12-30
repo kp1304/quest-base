@@ -1,0 +1,161 @@
+<script setup lang="ts">
+// My day: where you were and what your computers were used for. Everything here is reported by
+// your own devices; this page only shows it and lets you name things.
+import { ChevronLeft, ChevronRight, Download, MapPin, Monitor, Smartphone, Trash2 } from '@lucide/vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import DateInput from '@/components/DateInput.vue'
+import EmptyState from '@/components/EmptyState.vue'
+import LeafletMap from '@/components/LeafletMap.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import Section from '@/components/Section.vue'
+import { Button } from '@/components/ui/button'
+import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
+import { NativeSelect } from '@/components/ui/native-select'
+import { api } from '@/lib/api'
+import type { Day, Stay } from '@/lib/day'
+import { appName, bounds, byGroup, GROUPS, groupOf, hm, move, placeAt, span, stays, windowName } from '@/lib/day'
+import { clean, dayOf, hash, isDate, today } from '@/lib/model'
+import { app, change, fail, places, rules, say } from '@/lib/store'
+import { confirm, openDialog, ui } from '@/lib/ui'
+
+const day = ref(today()), typed = ref(day.value), data = ref<Day>(), all = ref<{ lat: number, lon: number, n: number, first: number, last: number }[]>()
+watch(typed, d => { if (isDate(d)) day.value = d })
+watch(day, d => { typed.value = d; load() })
+let asked = 0
+const load = async () => {
+  if (app.mode !== 'server') return
+  const mine = ++asked
+  try { const j = await api({ op: 'day', day: day.value, ...bounds(day.value) }); if (mine === asked) data.value = j }
+  catch (x) { if (mine === asked) fail(x) }
+}
+let timer = 0
+onMounted(() => { load(); timer = window.setInterval(() => { if (!document.hidden && day.value === today()) load() }, 60000) })
+onUnmounted(() => clearInterval(timer))
+watch(() => ui.dialog, d => { if (!d) load() })
+
+/* places */
+const range = computed(() => bounds(day.value))
+const visits = computed(() => data.value ? stays(data.value.points, range.value.from, range.value.to) : [])
+const phone = (id: string) => data.value?.trackers.find(t => t.id === id)?.name || 'A phone'
+const many = computed(() => new Set(data.value?.points.map(p => p.device)).size > 1)
+const nameAt = (s: { lat: number, lon: number }) => placeAt(s, places.value)?.name || 'Unnamed place'
+const lines = computed(() => [...new Set(data.value?.points.map(p => p.device))].map(d => data.value!.points.filter(p => p.device === d && p.at >= range.value.from && p.at < range.value.to && (p.acc ?? 0) <= 1000).sort((a, b) => a.at - b.at)))
+const pins = computed(() => all.value
+  ? all.value.map(p => ({ lat: p.lat, lon: p.lon, label: `${nameAt(p)}, ${dayOf(p.first)} to ${dayOf(p.last)}`, size: Math.min(16, 4 + Math.log2(p.n + 1)) }))
+  : visits.value.map(s => ({ lat: s.lat, lon: s.lon, label: `${nameAt(s)}, ${hm(s.from)} to ${s.open ? 'now' : hm(s.to)}` })))
+const when = (s: Stay) => `${s.from <= range.value.from ? 'Since midnight' : hm(s.from)} to ${s.open && day.value === today() ? 'now' : s.to >= range.value.to ? 'midnight' : hm(s.to)}, ${span(s.to - s.from)}`
+const show = async () => { if (all.value) return void (all.value = undefined); try { all.value = await api({ op: 'everywhere' }) } catch (x) { fail(x) } }
+const rename = (s: Stay) => openDialog('place', JSON.stringify({ id: placeAt(s, places.value)?.id || '', lat: +s.lat.toFixed(6), lon: +s.lon.toFixed(6) }))
+
+/* apps */
+const host = ref(''), hosts = computed(() => [...new Set(data.value?.apps.map(a => a.host))])
+const used = computed(() => (data.value?.apps || []).filter(a => !hosts.value.includes(host.value) || a.host === host.value))
+const total = computed(() => used.value.reduce((n, a) => n + a.seconds, 0)), groups = computed(() => byGroup(used.value, rules.value))
+const open = ref(''), more = ref(false)
+const list = computed(() => {
+  const m = new Map<string, { app: string, seconds: number, titles: Map<string, number> }>()
+  for (const a of used.value) {
+    const x = m.get(a.app) || { app: a.app, seconds: 0, titles: new Map() }, t = windowName(a.title)
+    x.seconds += a.seconds; if (t) x.titles.set(t, (x.titles.get(t) || 0) + a.seconds); m.set(a.app, x)
+  }
+  return [...m.values()].sort((a, b) => b.seconds - a.seconds).map(x => ({ ...x, titles: [...x.titles].sort((a, b) => b[1] - a[1]).slice(0, 25), groups: byGroup(used.value.filter(a => a.app === x.app), rules.value) }))
+})
+const setGroup = (name: string, group: string) => change([['app-' + hash(name.toLowerCase()), group ? clean('app', { name, group }) : null]], group ? `${name} now counts as ${GROUPS[group].name}, on every day.` : `${name} is sorted automatically again.`)
+const own = (name: string) => rules.value.find(r => r.name.toLowerCase() === name.toLowerCase())?.group || ''
+const fortnight = computed(() => {
+  const days = Array.from({ length: 14 }, (_, i) => move(day.value, i - 13)).map(d => { const l = (data.value?.days || []).filter(x => x.day === d); return { day: d, seconds: l.reduce((n, x) => n + x.seconds, 0), groups: byGroup(l, rules.value) } })
+  return { days, top: Math.max(3600, ...days.map(d => d.seconds)) }
+})
+const wipe = async () => {
+  if (await confirm({ title: `Delete ${day.value}?`, text: 'The places and app time of this day are removed for good, for every device. This cannot be undone.', yes: 'Delete this day', danger: true }))
+    api({ op: 'day_delete', day: day.value, ...bounds(day.value) }).then(() => { say(`Deleted ${day.value}.`); load() }, fail)
+}
+const csv = async () => {
+  try {
+    const j = await api({ op: 'places_csv' }), a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([j.csv], { type: 'text/csv' })); a.download = `places-${today()}.csv`; a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+  }
+  catch (x) { fail(x) }
+}
+</script>
+
+<template>
+  <div class="grid gap-5">
+    <PageHeader title="My day">
+      <template v-if="app.mode === 'server'">
+        <Button variant="secondary" @click="openDialog('track')"><Smartphone />Phones</Button>
+        <Button variant="secondary" @click="openDialog('watch')"><Monitor />App time</Button>
+      </template>
+    </PageHeader>
+    <EmptyState v-if="app.mode !== 'server'" art="server" title="This page needs your own server" text="Places and app time are only kept there, never here." />
+    <template v-else>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button variant="secondary" size="icon" aria-label="Day before" @click="day = move(day, -1)"><ChevronLeft /></Button>
+        <DateInput v-model="typed" aria-label="Day" class="w-40" />
+        <Button variant="secondary" size="icon" aria-label="Day after" :disabled="day >= today()" @click="day = move(day, 1)"><ChevronRight /></Button>
+        <Button v-if="day !== today()" variant="ghost" @click="day = today()">Today</Button>
+      </div>
+
+      <div v-if="data" class="grid items-start gap-5 xl:grid-cols-2">
+        <Section title="Where you were" :description="all ? 'Every place you have been. Bigger means more often.' : visits.length ? '' : 'Nothing was reported on this day.'">
+          <template v-if="data.trackers.some(t => t.points)" #action><Button variant="ghost" size="sm" @click="show">{{ all ? 'Back to this day' : 'All places ever' }}</Button></template>
+          <EmptyState v-if="!data.trackers.length" art="phone" title="No phone connected yet" text="A free app on your phone can report where it is, a few times per trip.">
+            <Button @click="openDialog('track')"><Smartphone />Connect a phone</Button>
+          </EmptyState>
+          <template v-else>
+            <LeafletMap v-if="pins.length" :pins="pins" :lines="all ? [] : lines" :label="all ? 'Map of every place' : `Map of ${day}`" />
+            <div v-if="!all" class="mt-2 divided">
+              <Item v-for="s in visits" :key="s.device + s.from" size="sm" class="px-2">
+                <ItemContent class="min-w-0"><ItemTitle class="text-base wrap-anywhere">{{ nameAt(s) }}</ItemTitle><ItemDescription>{{ when(s) }}{{ many ? `, ${phone(s.device)}` : '' }}</ItemDescription></ItemContent>
+                <ItemActions><Button size="sm" variant="ghost" @click="rename(s)"><MapPin />{{ placeAt(s, places) ? 'Rename' : 'Name it' }}</Button></ItemActions>
+              </Item>
+            </div>
+          </template>
+        </Section>
+
+        <div class="grid gap-5">
+          <Section title="App time" :description="total ? `${span(total)} at your computer${hosts.length > 1 && !hosts.includes(host) ? 's' : ''}` : data.hosts.some(h => h.seen) ? 'No app time on this day.' : ''">
+            <template v-if="hosts.length > 1" #action><NativeSelect v-model="host" aria-label="Computer"><option value="">All computers</option><option v-for="h in hosts" :key="h" :value="h">{{ h }}</option></NativeSelect></template>
+            <EmptyState v-if="!total && !data.hosts.some(h => h.seen)" art="desktop" title="No computer sends app time yet" text="It needs ActivityWatch, a free program that keeps the record on the computer itself.">
+              <Button @click="openDialog('watch')"><Monitor />Set it up</Button>
+            </EmptyState>
+            <template v-else-if="total">
+              <div class="mx-2 flex h-5 gap-0.5 overflow-hidden rounded-md" aria-hidden="true"><span v-for="g in groups" :key="g.group" :style="{ width: g.seconds / total * 100 + '%', background: GROUPS[g.group].colour }" /></div>
+              <ul class="mx-2 mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm"><li v-for="g in groups" :key="g.group" class="flex items-center gap-2"><i class="size-3 rounded-sm" :style="{ background: GROUPS[g.group].colour }" />{{ GROUPS[g.group].name }} <span class="text-muted-foreground">{{ span(g.seconds) }}</span></li></ul>
+              <div class="mt-3 divided">
+                <div v-for="a in more ? list : list.slice(0, 10)" :key="a.app" class="rounded-md border border-transparent px-2 py-2">
+                  <button type="button" class="grid w-full grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50" :aria-expanded="open === a.app" @click="open = open === a.app ? '' : a.app">
+                    <span class="min-w-0 wrap-anywhere">{{ appName(a.app) }}</span><span class="text-sm text-muted-foreground">{{ span(a.seconds) }}</span>
+                    <span class="col-span-2 flex h-2 gap-px overflow-hidden rounded-sm bg-muted" aria-hidden="true"><i v-for="g in a.groups" :key="g.group" class="block" :style="{ width: g.seconds / list[0].seconds * 100 + '%', background: GROUPS[g.group].colour }" /></span>
+                  </button>
+                  <div v-if="open === a.app" class="mt-3 grid gap-2">
+                    <div v-for="[name, s, whole] in [[a.app, a.seconds, true], ...a.titles.map(t => [...t, false])] as [string, number, boolean][]" :key="name + whole" class="grid grid-cols-[1fr_auto] items-center gap-3 text-sm">
+                      <span class="min-w-0 wrap-anywhere">{{ whole ? `All of ${appName(name)}` : name }} <span class="text-muted-foreground">{{ span(s) }}</span></span>
+                      <NativeSelect :model-value="own(name)" :aria-label="`What ${whole ? appName(name) : name} is for`" class="h-9 py-0 text-sm" @update:model-value="setGroup(name, String($event || ''))"><option value="">{{ whole ? 'Automatic' : GROUPS[groupOf(a.app, name, rules)].name }}</option><option v-for="(g, k) in GROUPS" :key="k" :value="k">{{ g.name }}</option></NativeSelect>
+                    </div>
+                    <p v-if="!a.titles.length" class="text-sm text-muted-foreground">This computer does not send window names. Turn that on under App time.</p>
+                  </div>
+                </div>
+              </div>
+              <Button v-if="list.length > 10" variant="ghost" size="sm" class="mt-1" @click="more = !more">{{ more ? 'Show less' : `Show ${list.length - 10} more` }}</Button>
+            </template>
+          </Section>
+
+          <Section v-if="fortnight.days.some(d => d.seconds)" title="Two weeks">
+            <div class="mx-2 flex h-40 items-end gap-1">
+              <button v-for="d in fortnight.days" :key="d.day" type="button" class="flex h-full min-w-0 flex-1 flex-col justify-end gap-1 rounded-sm outline-none hover:bg-accent/40 focus-visible:ring-3 focus-visible:ring-ring/50" :aria-label="`${d.day}, ${d.seconds ? span(d.seconds) : 'nothing'}`" :title="`${d.day}, ${d.seconds ? span(d.seconds) : 'nothing'}`" @click="day = d.day">
+                <span class="flex flex-col-reverse gap-px overflow-hidden rounded-t-sm" :style="{ height: d.seconds / fortnight.top * 80 + '%' }"><i v-for="g in d.groups" :key="g.group" class="block" :style="{ flexGrow: g.seconds, background: GROUPS[g.group].colour }" /></span>
+                <span class="text-center text-xs" :class="d.day === day ? 'font-bold' : 'text-muted-foreground'">{{ d.day.slice(8) }}</span>
+              </button>
+            </div>
+          </Section>
+        </div>
+      </div>
+      <div v-if="data" class="flex flex-wrap gap-2">
+        <Button v-if="data.trackers.some(t => t.points)" variant="ghost" size="sm" @click="csv"><Download />Download all places</Button>
+        <Button v-if="visits.length || total" variant="ghost" size="sm" @click="wipe"><Trash2 />Delete this day</Button>
+      </div>
+    </template>
+  </div>
+</template>

@@ -3,16 +3,18 @@
 #   install [--updates OWNER/REPO] URL CODE [CF_ID CF_SECRET] [NAME]   connect this computer (the website writes this for you)
 #   show        print exactly what a scan would send
 #   copy        copy a scan, to paste under "Import a scan"
+#   activity on|titles|off   send how long you used each app (needs ActivityWatch); "titles" adds window and tab names
 #   uninstall   stop and remove the helper
 # It calls out to your website and opens no ports. It lists Ollama
-# models, passes AI tasks to Ollama on this computer, and sends a scan. It cannot run
-# commands for the website. With --updates it keeps itself up to date from that GitHub
+# models, passes AI tasks to Ollama on this computer, and sends a scan. After "activity on"
+# it also sends app time. It cannot run commands for the website. With --updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys, and for cron
 # jobs it reads the schedule and program name only.
-VER=6
+VER=7
 set -u
 export LC_ALL=C
 OLLAMA=${OLLAMA_URL:-http://127.0.0.1:11434}
+WATCH=${ACTIVITYWATCH_URL:-http://127.0.0.1:5600}
 conf="$HOME/.config/quest-helper"; app="$HOME/.local/share/quest-helper/quest-helper.sh"
 unit="$HOME/.config/systemd/user/quest-helper.service"; plist="$HOME/Library/LaunchAgents/base.quest.helper.plist"
 short() { printf %s "${1%%.*}" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_-' '-'; }
@@ -202,6 +204,23 @@ my_address() { # ZeroTier first, because it works away from home too
   fi
   printf %s "$a"
 }
+# How long each app was in front while you were at the computer. ActivityWatch keeps the record
+# here; this asks it for a total per day. Window names only leave this computer with "titles".
+next_day() { date -d "$1 +1 day" +%F 2>/dev/null || date -j -v+1d -f %F "$1" +%F; }
+days_ago() { date -d "$1 days ago" +%F 2>/dev/null || date -v-"$1"d +%F; }
+send_activity() {
+  url=$(cat "$conf/url"); what=$(cat "$conf/activity"); day=$(cat "$conf/activity-day" 2>/dev/null || days_ago 30); now_=$(date +%F); z=$(date +%z); z="${z%??}:${z#???}"
+  [ "$what" = titles ] && by='\"app\",\"title\"' || by='\"app\"'
+  a=$(mktemp) || return 1; n=0
+  while [ $n -lt 40 ]; do n=$((n + 1)); after=$(next_day "$day"); [ -n "$after" ] || break
+    printf '{"timeperiods":["%sT00:00:00%s/%sT00:00:00%s"],"query":["afk = flood(query_bucket(find_bucket(\\"aw-watcher-afk_\\")));","win = flood(query_bucket(find_bucket(\\"aw-watcher-window_\\")));","win = filter_period_intersect(win, filter_keyvals(afk, \\"status\\", [\\"not-afk\\"]));","RETURN = limit_events(sort_by_duration(merge_events_by_keys(win, [%s])), 400);"]}' "$day" "$z" "$after" "$z" "$by" |
+      curl -fsS --max-time 60 -H 'Content-Type: application/json' --data-binary @- -o "$a" "$WATCH/api/0/query/" 2>/dev/null || { rm -f "$a"; return 1; }
+    call -f -o /dev/null -H 'Content-Type: application/json' --data-binary @"$a" "$url/agent.php?do=activity&day=$day" 2>/dev/null || { rm -f "$a"; return 2; }
+    echo "$day" > "$conf/activity-day"; [ "$day" != "$now_" ] || break; day=$after
+  done
+  rm -f "$a"
+}
+
 # Versions 4 and 5 could share SSH keys. That is gone, so take its lines out again.
 others_lines() { [ ! -f "$1" ] || awk '$0=="# quest-base start"{if(b!="")printf "%s",b;b=$0"\n";on=1;next} on{b=b $0"\n";if($0=="# quest-base end"){b="";on=0}next} {print} END{printf "%s",b}' "$1"; }
 swap() { if cmp -s "$1" "$2"; then rm -f "$2"; elif [ -L "$1" ]; then cat "$2" > "$1"; rm -f "$2"; else chmod 600 "$2"; mv -f "$2" "$1"; fi; }
@@ -226,11 +245,12 @@ self_update() {
 
 run() {
   url=$(cat "$conf/url") || exit 1; work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; trap 'exit 0' TERM INT
-  last=0; upd=0; wait=5
+  last=0; upd=0; act=0; wait=5
   [ ! -f "$conf/ssh" ] || { ssh_remove; rm -f "$conf/ssh"; }
   while :; do
     now=$(date +%s)
     if [ $((now - upd)) -ge 1800 ]; then upd=$now; self_update; fi
+    if [ -f "$conf/activity" ] && [ $((now - act)) -ge 600 ]; then act=$now; send_activity; fi
     if [ $((now - last)) -ge 300 ]; then
       curl -fsS --max-time 5 "$OLLAMA/api/tags" > "$work/models" 2>/dev/null || : > "$work/models"
       call -o /dev/null --data-binary @"$work/models" "$url/agent.php?do=models" 2>/dev/null && last=$now
@@ -258,6 +278,14 @@ case ${1:-} in
     for c in pbcopy wl-copy "xclip -selection clipboard" clip.exe; do
       if command -v ${c%% *} >/dev/null 2>&1 && printf %s "$json" | $c 2>/dev/null; then echo "Copied. Paste it under Import a scan."; exit; fi; done
     printf '%s\n' "$json";;
+  activity) [ -r "$conf/curl" ] || { echo "Connect this computer to the website first."; exit 1; }
+    case ${2:-} in
+      on|titles) printf %s "$2" > "$conf/activity"; rm -f "$conf/activity-day"; send_activity; case $? in
+          0) echo "App time is sent every 10 minutes, starting with the last 30 days.";;
+          1) echo "ActivityWatch does not answer on this computer. Install it from https://activitywatch.net and start it. This helper keeps looking for it.";;
+          *) echo "The website did not take it yet. The helper keeps trying.";; esac;;
+      off) rm -f "$conf/activity" "$conf/activity-day"; echo "App time is no longer sent. What was sent stays on the website.";;
+      *) echo "Use: activity on, activity titles, or activity off"; exit 1;; esac;;
   uninstall) [ ! -f "$conf/ssh" ] || ssh_remove; stop; rm -rf "$conf" "$(dirname "$app")"; rm -f "$unit" "$plist"; echo "Removed. Also press Disconnect on the website.";;
-  *) sed -n '2,11p' "$src";;
+  *) sed -n '2,13p' "$src";;
 esac

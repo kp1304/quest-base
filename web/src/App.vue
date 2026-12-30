@@ -4,6 +4,9 @@ import AppNav from '@/components/AppNav.vue'
 import ArtDefs from '@/components/ArtDefs.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import AddDialog from '@/components/dialogs/AddDialog.vue'
+import PlaceDialog from '@/components/dialogs/PlaceDialog.vue'
+import TrackDialog from '@/components/dialogs/TrackDialog.vue'
+import WatchDialog from '@/components/dialogs/WatchDialog.vue'
 import ComputerDialog from '@/components/dialogs/ComputerDialog.vue'
 import DailyDialog from '@/components/dialogs/DailyDialog.vue'
 import PhoneDialog from '@/components/dialogs/PhoneDialog.vue'
@@ -17,6 +20,7 @@ import { route } from '@/lib/route'
 import { app, start } from '@/lib/store'
 import { ui } from '@/lib/ui'
 import BasePage from '@/pages/BasePage.vue'
+import DayPage from '@/pages/DayPage.vue'
 import HomelabPage from '@/pages/HomelabPage.vue'
 import ListPage from '@/pages/ListPage.vue'
 import SettingsPage from '@/pages/SettingsPage.vue'
@@ -35,6 +39,7 @@ onMounted(start)
         <JobList />
         <template v-if="app.ready">
           <BasePage v-if="route.page === 'base'" />
+          <DayPage v-else-if="route.page === 'day'" />
           <HomelabPage v-else-if="route.page === 'homelab'" />
           <SettingsPage v-else-if="route.page === 'settings'" />
           <ListPage v-else />
@@ -50,6 +55,9 @@ onMounted(start)
       <PhoneDialog v-if="ui.dialog === 'phone'" />
       <DailyDialog v-if="ui.dialog === 'daily'" />
       <SshDialog v-if="ui.dialog === 'ssh'" />
+      <TrackDialog v-if="ui.dialog === 'track'" />
+      <WatchDialog v-if="ui.dialog === 'watch'" />
+      <PlaceDialog v-if="ui.dialog === 'place'" />
       <ConfirmDialog />
     </template>
   </div>

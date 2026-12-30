@@ -1,11 +1,11 @@
 // What an item looks like, and the rules for changing one. No page or network code here.
-export type ItemType = 'asset' | 'upkeep' | 'quest' | 'service' | 'key'
+export type ItemType = 'asset' | 'upkeep' | 'quest' | 'service' | 'key' | 'place' | 'app'
 export interface Item { t: string, [key: string]: any }
 export interface Row extends Item { id: string }
 export type Items = Record<string, Item>
 
-export const TYPES: ItemType[] = ['asset', 'upkeep', 'quest', 'service', 'key']
-export const TYPE_NAME: Record<string, string> = { asset: 'gear', upkeep: 'reminder', quest: 'quest', service: 'service', key: 'SSH key' }
+export const TYPES: ItemType[] = ['asset', 'upkeep', 'quest', 'service', 'key', 'place', 'app']
+export const TYPE_NAME: Record<string, string> = { asset: 'gear', upkeep: 'reminder', quest: 'quest', service: 'service', key: 'SSH key', place: 'place', app: 'app' }
 export const KINDS = ['laptop', 'desktop', 'server', 'storage', 'network', 'domain', 'license', 'phone', 'screen', 'other']
 export const SERVICE_KINDS = ['website', 'container', 'cron', 'game', 'system']
 export const LINES: Record<string, string> = { main: 'Main quest', side: 'Side quest', hobby: 'Hobby quest', daily: 'Daily quest' }
@@ -94,6 +94,10 @@ export const clean = (t: string, v: any, old: any = {}): Item => {
   const o = { ...old, ...v }, b = { t, name: s(o.name) || 'Untitled', note: s(o.note, 600) }
   if (t === 'asset')
     return { ...b, kind: pick(o.kind, KINDS, 'other'), where: s(o.where), bought: date(o.bought), term: pick(o.term, Object.keys(TERMS), ''), expires: date(o.expires), every: Math.max(0, Math.min(120, Math.round(+o.every) || 0)), asset: o.kind === 'license' ? s(o.asset) : '', host: s(o.host, 80).toLowerCase(), addr: /^[\d.]{7,15}$/.test(o.addr || '') ? o.addr : '', ssh: SSH.test(s(o.ssh, 250)) ? s(o.ssh, 250) : '', sshFrom: (Array.isArray(o.sshFrom) ? o.sshFrom : []).filter((x: any) => /^[\w-]{1,60}$/.test(x)).slice(0, 50), spec: Object.fromEntries(Object.keys(SPEC).map(k => [k, s(o.spec?.[k], 300)]).filter(x => x[1])), scanned: date(o.scanned), hw: cleanHw(o.hw) }
+  if (t === 'place') // a name for somewhere you go, used on My day
+    return { ...b, lat: Math.max(-90, Math.min(90, +o.lat || 0)), lon: Math.max(-180, Math.min(180, +o.lon || 0)), r: Math.max(30, Math.min(5000, +o.r || 150)) }
+  if (t === 'app') // what an app or window counts as, used on My day
+    return { ...b, group: s(o.group, 20) }
   if (t === 'service')
     return { ...b, kind: pick(o.kind, SERVICE_KINDS, 'system'), asset: s(o.asset), url: /^https?:\/\//.test(o.url || '') ? s(o.url, 300) : '', schedule: s(o.schedule, 80), state: pick(o.state, Object.keys(STATES), ''), auto: !!o.auto, what: s(o.what), group: s(o.group, 20), image: s(o.image), ports: (Array.isArray(o.ports) ? o.ports.join(',') : s(o.ports)).split(/[,\s]+/).filter((p: string) => /^(127\.0\.0\.1:)?\d{1,5}$/.test(p)).slice(0, 12).join(', ') }
   if (t === 'key') {

@@ -18,7 +18,7 @@ export interface Job { id: number, host: string, label: string, status: string }
 export interface ModelGroup { label: string, models: { value: string, name: string }[] }
 
 const LS = 'quest-base-v1', VERSION: number = +__APP_VERSION__
-export const HELPER_VERSION = 6
+export const HELPER_VERSION = 7
 export const app = reactive({
   mode: '' as '' | 'server' | 'claude' | 'browser', ready: false, problem: '',
   signedOut: false, hasPasskeys: false, passkeys: -1,
@@ -34,6 +34,7 @@ export const services = computed(() => rows('service').sort((a, b) => SERVICE_KI
 export const keys = computed(() => rows('key'))
 export const quests = computed(() => rows('quest').sort((a, b) => +isDone(a) - +isDone(b) || (a.due || '9').localeCompare(b.due || '9')))
 export const upkeep = computed(() => rows('upkeep').filter(u => !u.closed).sort((a, b) => (a.due || '9').localeCompare(b.due || '9')))
+export const places = computed(() => rows('place')), rules = computed(() => rows('app'))
 export const scans = computed(() => rows('scan').filter(x => { try { return !!readScan(toRaw(x).data) } catch { return false } }))
 /** Licences, domains and rented servers, the ones that run out first on top. */
 export const licences = computed(() => gear.value.filter(isTermed).sort((a, b) => (endOf(a) || (a.term === 'perpetual' ? '9999' : '999')).localeCompare(endOf(b) || (b.term === 'perpetual' ? '9999' : '999'))))

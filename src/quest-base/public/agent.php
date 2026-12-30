@@ -1,8 +1,9 @@
 <?php
 // Where helpers call in. A helper can fetch its own AI tasks, send answers, and
-// send its own scan. It cannot read your items, and this file never sends commands.
+// send its own scan and app time. It cannot read your items, and this file never sends commands.
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
+require __DIR__ . '/day.php';
 
 $do = (string) ($_GET['do'] ?? '');
 
@@ -16,6 +17,9 @@ if ($do === 'file') {
 }
 $_SERVER['REQUEST_METHOD'] === 'POST' || out(405, ['error' => 'Use POST']);
 
+if ($do === 'where') { // a phone's OwnTracks app reporting where it is
+    track();
+}
 if ($do === 'phone') { // an iPhone shortcut reporting on itself, and nothing else
     $in = body(4096);
     $text = fn (string $k) => is_scalar($in[$k] ?? null) ? mb_substr(trim((string) $in[$k]), 0, 100) : '';
@@ -92,6 +96,9 @@ switch ($do) {
             [$error ? 'error' : 'done', $error ? null : $content, $error, (int) ($_GET['job'] ?? 0), $host, 'running']);
         q('UPDATE helpers SET seen_at = ? WHERE host = ?', [time(), $host]);
         out(200, ['ok' => true]);
+
+    case 'activity': // app time, only from a computer where you turned it on
+        activity($host);
 
     case 'scan':
         $in = body(262144);

@@ -2,19 +2,23 @@
 #   install -Url ... -Code ...   connect this computer (the website writes this for you)
 #   show        print exactly what a scan would send
 #   copy        copy a scan, to paste under "Import a scan"
+#   activity-on, activity-titles, activity-off   send how long you used each app (needs ActivityWatch); "titles" adds window and tab names
 #   uninstall   stop and remove the helper
 # It calls out to your website and opens no ports. It lists Ollama
-# models, passes AI tasks to Ollama on this computer, and sends a scan. It cannot run
-# commands for the website. With -Updates it keeps itself up to date from that GitHub
+# models, passes AI tasks to Ollama on this computer, and sends a scan. After activity-on
+# it also sends app time. It cannot run commands for the website. With -Updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys.
 param([Parameter(Position = 0)][string]$Action = 'help', [string]$Url, [string]$Code, [string]$CfId, [string]$CfSecret, [string]$Name, [string]$Updates, [switch]$Ssh)
-$ver = 6
+$ver = 7
 $raw = 'https://raw.githubusercontent.com'
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $ollama = $(if ($env:OLLAMA_URL) { $env:OLLAMA_URL } else { 'http://127.0.0.1:11434' })
+$watch = $(if ($env:ACTIVITYWATCH_URL) { $env:ACTIVITYWATCH_URL } else { 'http://127.0.0.1:5600' })
 $dir = Join-Path $env:LOCALAPPDATA 'QuestHelper'
+$actFile = Join-Path $dir 'activity'
+$actDay = Join-Path $dir 'activity-day'
 $app = Join-Path $dir 'quest-helper.ps1'
 $cfgFile = Join-Path $dir 'config.json'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -167,6 +171,24 @@ function Get-Address { # ZeroTier first, because it works away from home too
   $r = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
   "$(@($all | Where-Object { $_.InterfaceIndex -eq $r.InterfaceIndex })[0].IPAddress)"
 }
+# How long each app was in front while you were at the computer. ActivityWatch keeps the record
+# here; this asks it for a total per day. Window names only leave this computer with "titles".
+function Send-Activity($c) {
+  $by = $(if ("$(Get-Content $actFile)" -eq 'titles') { '"app", "title"' } else { '"app"' })
+  $day = $(if (Test-Path $actDay) { [datetime]::ParseExact("$(Get-Content $actDay -TotalCount 1)", 'yyyy-MM-dd', $null) } else { (Get-Date).Date.AddDays(-30) })
+  $answer = Join-Path $dir 'activity.tmp'; $iso = { param($d) $d.ToString('yyyy-MM-ddT00:00:00zzz', [Globalization.CultureInfo]::InvariantCulture) }
+  while ($day -le (Get-Date).Date) {
+    $ask = @{ timeperiods = @("$(& $iso $day)/$(& $iso $day.AddDays(1))"); query = @(
+      'afk = flood(query_bucket(find_bucket("aw-watcher-afk_")));', 'win = flood(query_bucket(find_bucket("aw-watcher-window_")));',
+      'win = filter_period_intersect(win, filter_keyvals(afk, "status", ["not-afk"]));', "RETURN = limit_events(sort_by_duration(merge_events_by_keys(win, [$by])), 400);") } | ConvertTo-Json -Compress
+    try { Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$watch/api/0/query/" -ContentType 'application/json' -Body $ask -OutFile $answer -TimeoutSec 60 }
+    catch { throw 'ActivityWatch does not answer on this computer. Install it from https://activitywatch.net and start it. This helper keeps looking for it.' }
+    $name = $day.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+    Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=activity&day=$name" -Headers $c.headers -InFile $answer -ContentType 'application/json' -TimeoutSec 60 | Out-Null
+    Set-Content $actDay $name; $day = $day.AddDays(1)
+  }
+  Remove-Item $answer -ErrorAction SilentlyContinue
+}
 # Versions 4 and 5 could share SSH keys. That is gone, so take its lines out again.
 $sshOn = Join-Path $dir 'ssh-on'
 function Read-Lines([string]$f) { if (Test-Path $f) { @([IO.File]::ReadAllLines($f)) } else { @() } }
@@ -206,7 +228,7 @@ function Start-Loop {
   if (-not $c) { throw 'Not connected yet.' }
   $body = Join-Path $dir 'task.tmp'; $answer = Join-Path $dir 'answer.tmp'
   if (Test-Path $sshOn) { Remove-SshList }
-  $last = [datetime]::MinValue; $checked = [datetime]::MinValue; $wait = 5
+  $last = [datetime]::MinValue; $checked = [datetime]::MinValue; $acted = [datetime]::MinValue; $wait = 5
   while ($true) {
     if (((Get-Date) - $checked).TotalSeconds -ge 1800) {
       $checked = Get-Date
@@ -216,6 +238,7 @@ function Start-Loop {
         return
       }
     }
+    if ((Test-Path $actFile) -and ((Get-Date) - $acted).TotalSeconds -ge 600) { $acted = Get-Date; try { Send-Activity $c } catch { } }
     try {
       if (((Get-Date) - $last).TotalSeconds -ge 300) {
         $tags = ''
@@ -260,6 +283,12 @@ switch ($Action) {
   'run' { Start-Loop }
   'show' { Get-Scan $me }
   'copy' { Set-Clipboard -Value (Get-Scan $me); 'Copied. Paste it under Import a scan.' }
+  { $_ -in 'activity-on', 'activity-titles' } {
+    $c = Get-Config; if (-not $c) { throw 'Connect this computer to the website first.' }
+    Set-Content $actFile ($Action -replace '^activity-', ''); Remove-Item $actDay -ErrorAction SilentlyContinue
+    try { Send-Activity $c; 'App time is sent every 10 minutes, starting with the last 30 days.' } catch { "$($_.Exception.Message)" }
+  }
+  'activity-off' { Remove-Item $actFile, $actDay -ErrorAction SilentlyContinue; 'App time is no longer sent. What was sent stays on the website.' }
   'uninstall' { Stop-Helper; if (Test-Path $sshOn) { Remove-SshList } Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; 'Removed. Also press Disconnect on the website.' }
-  default { Get-Content $PSCommandPath -TotalCount 10 }
+  default { Get-Content $PSCommandPath -TotalCount 12 }
 }

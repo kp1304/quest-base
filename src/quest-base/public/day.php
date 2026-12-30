@@ -1,0 +1,129 @@
+<?php
+// Where you were, and what you used your computers for. Kept until you delete it.
+declare(strict_types=1);
+
+/** One point from the OwnTracks app on a phone. The key can only add points for that phone. */
+function track(): never
+{
+    $key = is_string($_GET['key'] ?? null) ? $_GET['key'] : '';
+    $t = q('SELECT id, paused FROM trackers WHERE token_hash = ?', [hash('sha256', $key)])[0] ?? null;
+    if (!$t) {
+        out(401, ['error' => 'This phone was disconnected. Make a new address on the website']);
+    }
+    $j = json_decode((string) file_get_contents('php://input', false, null, 0, 65536), true);
+    $num = fn (string $k) => is_int($j[$k] ?? null) || is_float($j[$k] ?? null) ? $j[$k] : null;
+    [$lat, $lon, $at] = [$num('lat'), $num('lon'), (int) $num('tst')];
+    // The app also sends other messages. Those get the same friendly answer, or it would keep retrying.
+    if (is_array($j) && ($j['_type'] ?? '') === 'location' && !$t['paused'] && $lat !== null && $lon !== null
+        && abs($lat) <= 90 && abs($lon) <= 180 && $at > 1262304000 && $at < time() + 86400) {
+        $acc = $num('acc');
+        $batt = $num('batt');
+        q('INSERT OR IGNORE INTO places VALUES (?, ?, ?, ?, ?, ?)', [$t['id'], $at, round($lat, 6), round($lon, 6),
+            $acc === null ? null : (int) max(0, min(100000, $acc)), $batt === null ? null : (int) max(0, min(100, $batt))]);
+        q('UPDATE trackers SET seen_at = ? WHERE id = ?', [time(), $t['id']]);
+    }
+    out(200, []);
+}
+
+/** One day of app time, as ActivityWatch on that computer answered it. Replaces what was there for that day. */
+function activity(string $host): never
+{
+    $day = (string) ($_GET['day'] ?? '');
+    preg_match('/\A20\d\d-\d\d-\d\d\z/', $day) || out(422, ['error' => 'Needs a day']);
+    $j = json_decode((string) file_get_contents('php://input', false, null, 0, 1048576), true);
+    is_array($j) && array_is_list($j) && is_array($j[0] ?? null) || out(422, ['error' => 'Not an answer from ActivityWatch']);
+    $sum = [];
+    foreach ($j[0] as $e) {
+        $s = $e['duration'] ?? 0;
+        if (!is_array($e['data'] ?? null) || !is_numeric($s) || $s < 5) {
+            continue;
+        }
+        $text = fn (string $k) => is_string($e['data'][$k] ?? null) ? mb_substr(trim((string) preg_replace('/[\p{C}]+/u', '', $e['data'][$k])), 0, 200) : '';
+        [$app, $title] = [$text('app') ?: 'Unknown', $text('title')];
+        // Private windows count as browser time, but what was in them is not kept.
+        if (preg_match('/incognito|inprivate|private browsing|penyamaran|samaran/i', $title)) {
+            $title = '';
+        }
+        $sum[$app][$title] = ($sum[$app][$title] ?? 0) + $s;
+    }
+    db()->beginTransaction();
+    q('DELETE FROM activity WHERE host = ? AND day = ?', [$host, $day]);
+    foreach ($sum as $app => $titles) {
+        foreach ($titles as $title => $s) {
+            q('INSERT INTO activity VALUES (?, ?, ?, ?, ?)', [$host, $day, (string) $app, (string) $title, (int) min(86400, $s)]);
+        }
+    }
+    db()->commit();
+    q('UPDATE helpers SET activity_at = ? WHERE host = ?', [time(), $host]);
+    out(200, ['ok' => true]);
+}
+
+function trackers(): array
+{
+    return q('SELECT t.id, t.name, t.paused, t.seen_at AS seen, t.token_hash <> \'\' AS linked, (SELECT COUNT(*) FROM places p WHERE p.device = t.id) AS points FROM trackers t ORDER BY t.name');
+}
+
+/** Everything the page asks about this. Returns only when the question was not for here. */
+function day_op(array $in): void
+{
+    $id = is_string($in['id'] ?? null) ? $in['id'] : '';
+    switch ($in['op'] ?? '') {
+        case 'day':
+            $day = (string) ($in['day'] ?? '');
+            $from = (int) ($in['from'] ?? 0);
+            $to = (int) ($in['to'] ?? 0);
+            preg_match('/\A\d{4}-\d\d-\d\d\z/', $day) && $to > $from && $to - $from <= 90000 || out(422, ['error' => 'Needs a day']);
+            // Also the points just before and after, because you slept somewhere.
+            $points = q('SELECT device, at, lat, lon, acc, batt FROM places WHERE at >= ? AND at < ? ORDER BY at', [$from, $to]);
+            foreach (q('SELECT id FROM trackers') as $t) {
+                array_push($points, ...q('SELECT device, at, lat, lon, acc, batt FROM places WHERE device = ? AND at < ? AND at > ? ORDER BY at DESC LIMIT 1', [$t['id'], $from, $from - 14 * 86400]));
+                array_push($points, ...q('SELECT device, at, lat, lon, acc, batt FROM places WHERE device = ? AND at >= ? ORDER BY at LIMIT 1', [$t['id'], $to]));
+            }
+            out(200, [
+                'points' => $points,
+                'trackers' => trackers(),
+                'apps' => q('SELECT host, app, title, seconds FROM activity WHERE day = ? ORDER BY seconds DESC', [$day]),
+                'days' => q('SELECT day, app, title, SUM(seconds) AS seconds FROM activity WHERE day > date(?, \'-14 days\') AND day <= ? GROUP BY day, app, title', [$day, $day]),
+                'hosts' => q('SELECT host, activity_at AS seen FROM helpers ORDER BY host'),
+            ]);
+
+        case 'everywhere': // about 100 m wide squares, busiest first
+            out(200, q('SELECT ROUND(lat, 3) AS lat, ROUND(lon, 3) AS lon, COUNT(*) AS n, MIN(at) AS first, MAX(at) AS last FROM places WHERE acc IS NULL OR acc <= 1000 GROUP BY 1, 2 ORDER BY n DESC LIMIT 3000'));
+
+        case 'track_key': // a new address for one phone; its old one stops working
+            $key = bin2hex(random_bytes(24));
+            $name = mb_substr(trim((string) ($in['name'] ?? '')), 0, 60);
+            if (!q('UPDATE trackers SET token_hash = ? WHERE id = ? RETURNING 1', [hash('sha256', $key), $id])) {
+                $name !== '' || out(422, ['error' => 'Give the phone a name']);
+                q('INSERT INTO trackers (id, name, token_hash, created_at) VALUES (?, ?, ?, ?)', [$id = 't' . bin2hex(random_bytes(5)), $name, hash('sha256', $key), time()]);
+            }
+            out(200, ['id' => $id, 'key' => $key, 'trackers' => trackers()]);
+
+        case 'track_pause':
+            q('UPDATE trackers SET paused = ? WHERE id = ?', [(int) (($in['on'] ?? false) === true), $id]);
+            out(200, trackers());
+
+        case 'track_off': // its history stays
+            q("UPDATE trackers SET token_hash = '' WHERE id = ?", [$id]);
+            out(200, trackers());
+
+        case 'track_delete': // the phone and everything it sent
+            q('DELETE FROM places WHERE device = ?', [$id]);
+            q('DELETE FROM trackers WHERE id = ?', [$id]);
+            out(200, trackers());
+
+        case 'day_delete': // one day, or one computer's or phone's part of it
+            q('DELETE FROM places WHERE at >= ? AND at < ?', [(int) ($in['from'] ?? 0), (int) ($in['to'] ?? 0)]);
+            q('DELETE FROM activity WHERE day = ?', [(string) ($in['day'] ?? '')]);
+            out(200, ['ok' => true]);
+
+        case 'places_csv':
+            $rows = ["phone,time_utc,latitude,longitude,accuracy_m,battery"];
+            foreach (q('SELECT t.name, p.* FROM places p LEFT JOIN trackers t ON t.id = p.device ORDER BY p.at') as $p) {
+                // A leading quote stops spreadsheets from running a name as a formula.
+                $name = preg_replace('/\A([=+\-@])/', "'$1", (string) $p['name']);
+                $rows[] = '"' . str_replace('"', '""', $name) . '",' . gmdate('Y-m-d\TH:i:s\Z', $p['at']) . ",{$p['lat']},{$p['lon']},{$p['acc']},{$p['batt']}";
+            }
+            out(200, ['csv' => implode("\n", $rows) . "\n"]);
+    }
+}

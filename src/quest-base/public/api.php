@@ -3,6 +3,7 @@
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/passkey.php';
+require __DIR__ . '/day.php';
 
 // Other websites cannot send this header, so they cannot act with your login.
 if (($_SERVER['HTTP_X_QUEST'] ?? '') !== '1') {
@@ -29,6 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     out(405, ['error' => 'Use GET or POST']);
 }
 
+day_op($in);
 switch ($in['op'] ?? 'save') {
     case 'logout':
         q('DELETE FROM sessions WHERE token_hash = ?', [$session]);
@@ -127,7 +129,7 @@ if (!is_string($id) || !preg_match('/\A[\w-]{1,80}\z/', $id) || !array_key_exist
 }
 if ($in['data'] === null) {
     q('DELETE FROM items WHERE id = ?', [$id]);
-} elseif (is_array($in['data']) && in_array($in['data']['t'] ?? '', ['asset', 'upkeep', 'quest', 'service', 'key'], true)) {
+} elseif (is_array($in['data']) && in_array($in['data']['t'] ?? '', ['asset', 'upkeep', 'quest', 'service', 'key', 'place', 'app'], true)) {
     save($id, $in['data']);
 } else {
     out(422, ['error' => 'Unknown item type']);

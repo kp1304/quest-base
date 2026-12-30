@@ -47,7 +47,7 @@ On the website, press **Add**, then **Connect a computer**. Copy the command and
 - On Linux, if it says so, run the `sudo loginctl enable-linger` line it prints. Without it the helper stops when you log out.
 - **Disconnect** on the website makes that computer's key useless at once.
 
-What a helper can do: list Ollama models, pass an AI task to Ollama, and send a scan. The website cannot make it run commands. To see exactly what a scan sends:
+What a helper can do: list Ollama models, pass an AI task to Ollama, send a scan and, if you turned that on, send app time. The website cannot make it run commands. To see exactly what a scan sends:
 
     bash ~/.local/share/quest-helper/quest-helper.sh show
     powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\QuestHelper\quest-helper.ps1" show
@@ -69,6 +69,25 @@ AI answers are added while Quest base is open in a browser. If it is closed, the
 Phones cannot run the helper. On the phone, sign in, press **+**, then **Phone**. The browser fills in what it knows. After a system update, press **Update this phone** on the Gear page.
 
 An iPhone can also report its model and iOS version every day. Open the phone in Gear and press **Daily iPhone updates** for the steps. Its key can only send those two things, and **Disconnect** makes it useless at once.
+
+### My day
+
+Where you were and what your computers were used for, one day at a time. It is all kept in this server's own database, for good, until you delete it.
+
+**Places** come from [OwnTracks](https://owntracks.org), a free app for iPhone and Android. Press **Phones** on that page, add the phone, and paste the address it gives you into the app with its mode on **HTTP**. It then reports after you moved about 500 m, at most once every 5 minutes. A phone's address can only add places. **Pause** stops saving them.
+
+- A stay lasts until the first report from somewhere else, so the end can be a few minutes off.
+- Name a place once, and every visit gets that name.
+- The map pictures come from OpenStreetMap. It can see your address on the internet and which area you look at, not your points or visits.
+
+**App time** needs [ActivityWatch](https://activitywatch.net) on the computer. It keeps the record there, and the helper sends a total per day, starting with the last 30 days. Turn it on at the computer itself:
+
+    bash ~/.local/share/quest-helper/quest-helper.sh activity titles      # or: activity on, without window names
+    powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\QuestHelper\quest-helper.ps1" activity-titles
+
+- Apps and windows are sorted into work, learning and so on by themselves. Open an app in the list to change that, for the whole app or one window.
+- Names of private browser windows are not kept. Other window names can still be personal, such as the subject of a mail.
+- iPhones do not let any app read their screen time, so only computers are counted.
 
 ### Licences and domains
 
