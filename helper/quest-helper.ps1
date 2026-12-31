@@ -101,9 +101,12 @@ $disk = @(Get-CimInstance Win32_DiskDrive | Where-Object { $_.Size } | ForEach-O
 
 $services = @()
 if (Get-Command docker) {
-  foreach ($l in @(docker ps -a --format '{{.Names}}|{{.State}}|{{.Image}}|{{.Ports}}' 2>$null)) {
+  foreach ($l in @(docker ps -a --format '{{.Names}}|{{.State}}|{{.Image}}|{{.Ports}}|{{.Status}}' 2>$null)) {
     $p = "$l".Split('|')
-    if ($p.Count -ge 4) { $services += @{ name = $p[0]; kind = 'container'; state = $(if ($p[1] -eq 'running') { 'running' } else { 'stopped' }); image = $p[2]; ports = @(Get-Ports $p[3]) } }
+    # One that finished without an error and is not told to start again has done its work.
+    $st = $(if ($p[1] -eq 'running') { 'running' } elseif ($p[1] -eq 'created') { 'idle' } else { 'stopped' })
+    if ($p[1] -eq 'exited' -and "$($p[4])" -like 'Exited (0)*' -and "$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' $p[0] 2>$null)" -in 'no', 'on-failure') { $st = 'idle' }
+    if ($p.Count -ge 4) { $services += @{ name = $p[0]; kind = 'container'; state = $st; image = $p[2]; ports = @(Get-Ports $p[3]) } }
   }
 }
 foreach ($a in @(@('steam','game'), @('sunshine','game'), @('ollama','system'), @('cloudflared','system'), @('laragon','system'))) {
@@ -112,7 +115,10 @@ foreach ($a in @(@('steam','game'), @('sunshine','game'), @('ollama','system'), 
 }
 # Scheduled tasks in the top folder that you made yourself.
 Get-ScheduledTask -TaskPath '\' | Where-Object { $_.Author -like "*\$env:USERNAME" } | ForEach-Object {
-  $services += @{ name = $_.TaskName; kind = 'cron'; state = $(if ($_.State -eq 'Disabled') { 'stopped' } else { 'running' }); schedule = 'Windows scheduled task'; about = "$($_.Description)" }
+  # The result of the last run: 0 is fine, and 0x413xx are Windows' own notes, such as "still running" or "never ran".
+  $i = $_ | Get-ScheduledTaskInfo; $r = [long]$i.LastTaskResult; $ran = $i.LastRunTime -and $i.LastRunTime.Year -gt 2000
+  $st = $(if ($_.State -eq 'Disabled') { 'idle' } elseif ($ran -and $r -ne 0 -and ($r -lt 0x41300 -or $r -gt 0x413FF)) { 'failed' } else { 'running' })
+  $services += @{ name = $_.TaskName; kind = 'cron'; state = $st; last = $(if ($ran) { $i.LastRunTime.ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) } else { '' }); schedule = 'Windows scheduled task'; about = "$($_.Description)" }
 }
 
 $keys = @(Get-ChildItem "$env:USERPROFILE\.ssh\*.pub" | ForEach-Object {

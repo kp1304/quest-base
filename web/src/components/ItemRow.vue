@@ -18,7 +18,7 @@ const detail = computed(() => {
   const v = props.item, on = nameOf(v.asset), steps = v.steps?.length ? `${v.steps.filter((s: any) => s.d).length} of ${v.steps.length} steps` : ''
   const parts = v.t === 'quest' ? [!props.hideLine && LINES[v.line], steps]
     : v.t === 'upkeep' ? [!v.name.includes(on) && on, repeats(v.every), v.kind === 'renewal' && v.due && when(v.due) !== v.due && when(v.due).toLowerCase()]
-      : v.t === 'service' ? [purposeOf(v) || cap(v.kind), schedule(v.schedule).replace(/^[AEO](?=[a-z])/, x => x.toLowerCase())]
+      : v.t === 'service' ? [purposeOf(v) || cap(v.kind), schedule(v.schedule).replace(/^[AEO](?=[a-z])/, x => x.toLowerCase()), v.last && `last ran ${v.last}`]
         : v.t === 'key' ? ['SSH key', v.pub.split(' ')[0].replace(/^ssh-/, ''), !v.name.includes(on) && on, v.every && 'replace ' + repeats(v.every)] : [v.kind === 'license' ? 'Licence' : cap(v.kind), v.where, isTermed(v) && (endText(v) || ({ auto: 'renews by itself', manual: 'renewed by hand' } as Record<string, string>)[v.term])]
   return [props.showType && cap(TYPE_NAME[v.t]), ...parts].filter(Boolean).join(', ')
 })

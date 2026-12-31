@@ -58,9 +58,15 @@ Nothing the AI fills in is saved until you have checked it. Quest base shows eac
 
 ### What runs where
 
-**Servers** has one card per computer, with what runs on it grouped by use: websites and apps, AI, games, scheduled jobs, databases, network, and what runs behind the scenes. The buttons above show one of those kinds on every computer.
+**Servers** has a short card per server: whether it is online, how full its disks are, and the apps you use. Databases, scheduled jobs, network and the machine's own services are folded away under **more in the background**. Your own computers come below the servers. The buttons above show one kind of service on every computer.
 
-**Needs you**, at the top, lists important updates, a restart that is due, a disk that is over 90% full, a server that is offline and services that have stopped. Mark a service as off on purpose and it stops asking. It is gone when all is well, and the dashboard shows the same.
+An app is in the wrong place? Open it and choose its **Group**.
+
+**Needs you**, at the top, lists important updates, a restart that is due, a disk that is over 90% full, a server that is offline, services that have stopped and jobs whose last run failed. Mark a service as off on purpose and it stops asking. It is gone when all is well, and the dashboard shows the same.
+
+- **Running** is from the last look, once a day. When a computer does not answer, it says **Was running**, because nobody knows.
+- **Scheduled** means a job is planned. Timers and Windows tasks also show when they last ran, and **Last run failed** when it went wrong. `cron` does not keep results, so there it only says that the job is planned.
+- **Not running** is no problem: it ran once and finished, or you turned it off.
 
 Updates are counted by the helper once a day, from what the computer already knows (`apt`, `dnf`, `pacman`, Windows Update or macOS). It never installs one. Containers are not checked. After updating, press **Look again now**.
 
