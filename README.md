@@ -58,11 +58,13 @@ Nothing the AI fills in is saved until you have checked it. Quest base shows eac
 
 ### The dashboard
 
-**Base** goes from urgent to just there.
+**Base** puts what is most urgent on top.
 
-- **Needs you** has everything that waits for you, each thing once: what is overdue or due this week, then computers and drives, then the rest of the month. Things from the other side have a label. Long lists are cut off with a count, but what you are being reminded of always shows.
-- Next to it are your main quest and the other quests, daily ones first, and the news picked for you. On a phone they come below each other in that order.
-- **Your things**, the shelves with your gear, are at the bottom.
+- **Needs you** has everything that waits for you, each thing once. **Now** is what no longer works, is overdue, or is due today or tomorrow. Then come this week and later this month. Other quests with a date this week are here too. Things from the other side have a label. Long lists are cut off with a count, but what you are being reminded of always shows.
+- **Quests** has your main quest and the others by kind, the first date on top. **News for you** has the news picked for you.
+- These three change places by themselves. **Needs you** is first while something is due this week, your quests go first when nothing is, and news moves up when it has a warning about something you use.
+- **Your things**, the shelves with your gear, are always at the bottom.
+- Press a title to fold that part. It then says in one line what is inside. This is remembered on each device.
 
 ### What runs where
 

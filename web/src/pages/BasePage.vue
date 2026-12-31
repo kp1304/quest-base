@@ -2,10 +2,12 @@
 // The dashboard, from what is urgent to what is just there: how things are, what needs you with your
 // quests and news, and the shelves. Pressing something opens it.
 import { computed } from 'vue'
+import FoldButton from '@/components/FoldButton.vue'
 import Shelf from '@/components/Shelf.vue'
 import Skyline from '@/components/Skyline.vue'
 import Today from '@/components/Today.vue'
 import { Button } from '@/components/ui/button'
+import { isFolded } from '@/lib/folds'
 import { isDone, stateOf } from '@/lib/model'
 import { goTo } from '@/lib/route'
 import { isSilent } from '@/lib/servers'
@@ -32,8 +34,9 @@ const facts = computed(() => [plural(quests.value.filter(q => !isDone(q)).length
     </section>
     <Today />
     <section v-if="shelves.length" class="grid gap-3 rounded-2xl bg-hero p-4 sm:p-6">
-      <div class="flex items-center justify-between gap-3"><h2 class="text-lg font-bold">Your things</h2><Button variant="ghost" size="sm" @click="goTo('gear')">All gear</Button></div>
-      <div class="flex flex-wrap gap-3"><Shelf v-for="s in shelves" :key="s.title" v-bind="s" /></div>
+      <div class="flex items-center justify-between gap-3"><h2 class="text-lg font-bold"><FoldButton id="things">Your things</FoldButton></h2><Button variant="ghost" size="sm" @click="goTo('gear')">All gear</Button></div>
+      <p v-if="isFolded('things')" class="text-sm">{{ plural(gear.length, 'thing', 'things') }}</p>
+      <div v-else class="flex flex-wrap gap-3"><Shelf v-for="s in shelves" :key="s.title" v-bind="s" /></div>
     </section>
   </div>
 </template>

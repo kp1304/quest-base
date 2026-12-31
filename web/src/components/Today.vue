@@ -1,43 +1,37 @@
 <script setup lang="ts">
-// The middle of the dashboard: what needs you on the left, your quests on the right, and news below the shorter one.
-// On a phone they come in that order: needs you, quests, news.
-import { computed } from 'vue'
-import EmptyState from '@/components/EmptyState.vue'
-import ItemRow from '@/components/ItemRow.vue'
+// The middle of the dashboard. The most urgent part comes first: on top on a phone, top left on a computer.
+// The third part goes below the shorter of the first two.
+import { computed, ref, watch } from 'vue'
 import NeedsYou from '@/components/NeedsYou.vue'
 import NewsTop from '@/components/NewsTop.vue'
-import QuestCard from '@/components/QuestCard.vue'
-import Section from '@/components/Section.vue'
-import { Button } from '@/components/ui/button'
-import { isDone, LINES } from '@/lib/model'
-import { area, goTo } from '@/lib/route'
-import { needy, stopped } from '@/lib/servers'
-import { app, coming, isHere, quests } from '@/lib/store'
+import QuestsTop from '@/components/QuestsTop.vue'
+import { isFolded } from '@/lib/folds'
+import { isDone } from '@/lib/model'
+import { area } from '@/lib/route'
+import { isHere, quests } from '@/lib/store'
+import { needGroups, needsRank, newsRank, questsRank } from '@/lib/urgent'
 
-const line = (k: string) => quests.value.filter(q => q.line === k && !isDone(q) && isHere(q))
-const main = computed(() => line('main')[0])
-const SHOW = 4, ORDER = ['daily', 'main', 'side', 'hobby']
-const lines = computed(() => ORDER.map(k => ({ k, name: k === 'main' ? 'Next main quests' : LINES[k] + 's', all: line(k), list: k === 'main' ? line(k).slice(1) : line(k) })).filter(l => l.list.length))
-/** Much is waiting, so that column is the long one. */
-const busy = computed(() => coming.value.length + needy.value.length + stopped.value.length + app.sick.length > 4)
+const news = ref({ count: 0, danger: false })
+watch(area, () => { news.value = { count: 0, danger: false } }, { flush: 'sync' })
+// `size` is about how many rows it shows, to know which of two parts is shorter.
+const rowsOf = (id: string, n: number) => isFolded(id) ? 1 : n
+const parts = computed(() => [
+  { id: 'needs', is: NeedsYou, rank: needsRank.value, size: rowsOf('needs', 2 + needGroups.value.reduce((n, g) => n + 1 + rowsOf(`needs-${g.id}`, g.list.length), 0)) },
+  { id: 'quests', is: QuestsTop, rank: questsRank.value, size: rowsOf('quests', 5 + Math.min(12, quests.value.filter(q => isHere(q) && !isDone(q)).length)) },
+  { id: 'news', is: NewsTop, rank: news.value.count ? newsRank(news.value.danger) : 9, size: rowsOf('news', 1 + news.value.count) },
+].sort((a, b) => a.rank - b.rank))
+const PLACE = ['', '@4xl:col-start-2 @4xl:row-start-1', '']
+const place = (i: number) => {
+  const firstIsShorter = parts.value[0].size < parts.value[1].size
+  return i === 2 ? (firstIsShorter ? '@4xl:col-start-1 @4xl:row-start-2' : '@4xl:col-start-2 @4xl:row-start-2') : [PLACE[i], (i === 0) !== firstIsShorter && '@4xl:row-span-2']
+}
+const found = (count: number, danger: boolean) => { news.value = { count, danger } }
 </script>
 
 <template>
   <div class="@container min-w-0">
     <div class="grid items-start gap-5 @4xl:grid-cols-2 @4xl:grid-rows-[auto_1fr]">
-      <NeedsYou class="min-w-0" :class="busy && '@4xl:row-span-2'" />
-      <div class="grid min-w-0 gap-5 @4xl:col-start-2 @4xl:row-start-1" :class="!busy && '@4xl:row-span-2'">
-        <QuestCard v-if="main" :quest="main" />
-        <Section v-if="lines.length || !main" title="Quests">
-          <template #action><Button variant="ghost" size="sm" @click="goTo('quests')">All quests</Button></template>
-          <div v-for="l in lines" :key="l.k" class="not-first:mt-4">
-            <div class="flex min-h-9 items-center justify-between gap-2 pl-2"><h3 class="text-sm font-bold text-muted-foreground">{{ l.name }}</h3><Button variant="ghost" size="sm" :aria-label="`Open ${l.name.toLowerCase()}`" @click="goTo('quests', l.k)">{{ l.all.length > SHOW ? `All ${l.all.length}` : 'Open list' }}</Button></div>
-            <div class="divided"><ItemRow v-for="x in l.list.slice(0, SHOW)" :key="x.id" :item="x" hide-line /></div>
-          </div>
-          <EmptyState v-if="!lines.length" art="quest" :title="quests.some(isHere) ? 'No open quests' : 'No quests yet'" text="Pick the one big thing you want to finish, and give it a few steps." />
-        </Section>
-      </div>
-      <NewsTop :key="area" class="min-w-0" :class="busy && '@4xl:col-start-2'" />
+      <component :is="p.is" v-for="(p, i) in parts" :key="p.id === 'news' ? `news-${area}` : p.id" class="min-w-0" :class="place(i)" v-on="p.id === 'news' ? { found } : {}" />
     </div>
   </div>
 </template>
