@@ -6,6 +6,8 @@
 declare(strict_types=1);
 
 const DRIVE_KINDS = ['internal', 'external', 'flash', 'nas', 'cloud', 'other'];
+// What it is made of, or whose cloud it is. It only chooses the picture and the words on the page.
+const DRIVE_MEDIA = ['nvme', 'ssd', 'hdd', 'flash', 'nas', 'nextcloud', 'google', 'onedrive', 'dropbox', 'icloud'];
 const FILE_TYPES = [ // the same list is in web/src/lib/files.ts
     'photo' => 'jpg jpeg png gif webp heic heif avif bmp tif tiff svg raw cr2 cr3 nef arw dng psd',
     'video' => 'mp4 mov mkv avi webm m4v wmv flv mpg mpeg 3gp mts',
@@ -28,6 +30,9 @@ function drive_tables(PDO $pdo): void
     in_array('health', $has('drives'), true) || $pdo->exec("ALTER TABLE drives ADD COLUMN health TEXT NOT NULL DEFAULT ''");
     in_array('ignored', $has('drives'), true) || $pdo->exec('ALTER TABLE drives ADD COLUMN ignored INTEGER NOT NULL DEFAULT 0');
     in_array('area', $has('drives'), true) || $pdo->exec("ALTER TABLE drives ADD COLUMN area TEXT NOT NULL DEFAULT ''");
+    // Added later: what the helper says the drive is made of, and what you chose instead.
+    in_array('media', $has('drives'), true) || $pdo->exec("ALTER TABLE drives ADD COLUMN media TEXT NOT NULL DEFAULT ''");
+    in_array('look', $has('drives'), true) || $pdo->exec("ALTER TABLE drives ADD COLUMN look TEXT NOT NULL DEFAULT ''");
     in_array('ghost', $has('drive_files'), true) || $pdo->exec('ALTER TABLE drive_files ADD COLUMN ghost INTEGER NOT NULL DEFAULT 0');
     $pdo->exec('CREATE INDEX IF NOT EXISTS drive_files_same ON drive_files (size, name)');
     // What you said about a folder: "keep" is important, "skip" can be lost.
@@ -67,6 +72,12 @@ function drop_listing(int $id): void
     q('DELETE FROM listings WHERE id = ?', [$id]);
 }
 
+/** Keeps what a helper says a drive is made of. Nothing changes when it does not know. */
+function drive_media(string $vol, string $media): void
+{
+    in_array($media, DRIVE_MEDIA, true) && q('UPDATE drives SET media = ? WHERE vol = ?', [$media, $vol]);
+}
+
 /** Starts a list for a drive. The drive is recognised by its own number, whatever computer it is in. */
 function drive_begin(array $d, string $host): int
 {
@@ -82,6 +93,7 @@ function drive_begin(array $d, string $host): int
     }
     q('INSERT INTO drives (id, vol, rel, name, kind, offsite) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING', [$id, $vol, $rel, $s('name', 80) ?: 'Drive', $kind, (int) ($d['offsite'] ?? 0)]);
     q('UPDATE drives SET host = ?, mount = ?, total = ?, free = ?, seen_at = ?, ignored = 0 WHERE id = ?', [$host, $s('mount', 1000), (int) $s('total'), (int) $s('free'), time(), $id]);
+    drive_media($vol, $s('media'));
     foreach (q('SELECT id FROM listings WHERE drive = ? AND id <> (SELECT listing FROM drives WHERE id = ?)', [$id, $id]) as $old) {
         drop_listing((int) $old['id']); // one that never finished
     }
@@ -136,6 +148,11 @@ function drive_step(string $host): never
     if ($step === 'now') { // which drives are in that computer at this moment, one per line
         foreach (explode("\n", (string) file_get_contents('php://input', false, null, 0, 65536)) as $l) {
             [$vol, $mount] = explode("\t", trim($l, "\r"), 2) + ['', ''];
+            if ($vol === '' && $mount !== '') { // a line that starts empty says what a drive is made of; older servers skip it
+                [$vol, $media] = explode("\t", $mount, 2) + ['', ''];
+                drive_media($vol, $media);
+                continue;
+            }
             $vol !== '' && q('UPDATE drives SET host = ?, mount = ?, seen_at = ? WHERE vol = ?', [$host, mb_scrub($mount), time(), $vol]);
         }
         // Which computers list new drives by themselves.
@@ -376,7 +393,7 @@ function drives_op(array $in): void
 
         case 'drive_save':
             in_array($str('kind'), DRIVE_KINDS, true) && $str('name') !== '' || out(422, ['error' => 'Give it a name']);
-            q('UPDATE drives SET name = ?, kind = ?, place = ?, offsite = ?, area = ? WHERE id = ?', [$str('name', 80), $str('kind'), $str('place', 120), (int) (($in['offsite'] ?? false) === true), in_array($str('area'), ['personal', 'work', 'both'], true) ? $str('area') : '', $str('id')]);
+            q('UPDATE drives SET name = ?, kind = ?, place = ?, offsite = ?, area = ?, look = ? WHERE id = ?', [$str('name', 80), $str('kind'), $str('place', 120), (int) (($in['offsite'] ?? false) === true), in_array($str('area'), ['personal', 'work', 'both'], true) ? $str('area') : '', in_array($str('look'), DRIVE_MEDIA, true) ? $str('look') : '', $str('id')]);
             out(200, drives_state());
 
         case 'drive_delete':

@@ -398,20 +398,30 @@ send_videos() {
 # Lists of files. Only names, sizes and dates leave this computer. Left out: names that start with a
 # dot, bins, node_modules, and the system's own folders.
 # A drive is known by its own number, so it is the same one in another computer or at another letter.
-drive_of() { # sets vol, mount, kind, label, total, free for the folder $1
-  mount=""; vol=""; kind=other; label=""
+cloud_of() { # whose cloud an rclone remote such as gdrive: is, or nothing. Asks for its type only, never for its settings.
+  case $(rclone listremotes --long 2>/dev/null </dev/null | awk -v r="${1%%:*}:" '$1==r{print $2;exit}') in drive) echo google;; onedrive) echo onedrive;; dropbox) echo dropbox;; iclouddrive) echo icloud;; esac
+}
+drive_of() { # sets vol, mount, kind, media, label, total, free for the folder $1; media stays empty when it is not known
+  mount=""; vol=""; kind=other; label=""; media=""
   if [ "$(uname)" = Darwin ]; then
     mount=$(df -P "$1" | awk 'NR==2{sub(/^.*% +/,"");print}'); i=$(diskutil info "$mount" 2>/dev/null); f_() { printf '%s\n' "$i" | sed -n "s/^ *$1: *//p" | head -n 1; }
     vol=$(f_ 'Volume UUID'); label=$(f_ 'Volume Name'); fs=$(mount | grep -F " on $mount (" | sed 's/.*(\([^,)]*\).*/\1/;q')
-    case $fs in smbfs|nfs|afpfs|webdav) kind=nas; vol=$(df -P "$1" | awk 'NR==2{print $1}');; *) case "$(f_ 'Device Location')" in Internal) kind=internal;; External) kind=external; case "$(f_ 'Removable Media')" in Removable) kind=flash;; esac;; esac;; esac
+    case $fs in smbfs|nfs|afpfs|webdav) kind=nas; vol=$(df -P "$1" | awk 'NR==2{print $1}');; *) case "$(f_ 'Device Location')" in Internal) kind=internal;; External) kind=external; case "$(f_ 'Removable Media')" in Removable) kind=flash;; esac;; esac
+      case "$(f_ 'Solid State')" in Yes*) media=ssd;; No*) media=hdd;; esac; [ $kind != flash ] || media=flash;; esac
   else
     t_() { findmnt -nro "$1" --target "$2" 2>/dev/null | tail -n 1; }
     mount=$(printf '%b' "$(t_ TARGET "$1")"); from=$(t_ SOURCE "$1"); from=${from%%[*}; fs=$(t_ FSTYPE "$1"); vol=$(t_ UUID "$1"); sub=$(t_ FSROOT "$1")
     case $fs in
       nfs*|cifs|smb*|fuse.sshfs|fuse.gvfsd*) kind=nas; vol=$(printf '%b' "$from");;
-      fuse.rclone|fuse.*drive*) kind=cloud; vol="rclone:$from";;
-      *) read -r _ rm_ tran < <(lsblk -snro TYPE,RM,TRAN "$from" 2>/dev/null | awk '$1=="disk"' | head -n 1)
+      fuse.rclone|fuse.*drive*) kind=cloud; vol="rclone:$from"; case $fs in *google*) media=google;; *onedrive*) media=onedrive;; fuse.rclone) media=$(cloud_of "$from");; esac;;
+      *) read -r _ dev_ rm_ rota_ tran < <(lsblk -snro TYPE,NAME,RM,ROTA,TRAN "$from" 2>/dev/null | awk '$1=="disk"' | head -n 1)
         if [ "${rm_:-}" = 1 ]; then kind=flash; elif [ "${tran:-}" = usb ]; then kind=external; elif [ -n "${rm_:-}" ]; then kind=internal; fi
+        case $kind:${tran:-}:${dev_:-} in
+          flash:*) media=flash;; *:nvme:*|*:nvme*) media=nvme;; other:*|*:vd*|*:xvd*|*:mmcblk*) ;;
+          # Over USB everything claims to turn, so there a hard disk has to say how fast.
+          *:usb:*) if [ "$rota_" = 0 ]; then media=ssd; elif udevadm info -q property -n "/dev/$dev_" 2>/dev/null | grep -Eq '^ID_ATA_ROTATION_RATE_RPM=[1-9]'; then media=hdd; fi;;
+          *) if [ "$rota_" = 0 ]; then media=ssd; else media=hdd; fi;;
+        esac
         label=$(printf "%b" "$(t_ LABEL "$1")");;
     esac
   fi
@@ -426,7 +436,7 @@ mounted() { # the folder of every drive in this computer now; read-only ones bel
   if [ "$(uname)" = Darwin ]; then df -P 2>/dev/null | awk 'NR>1&&/^\/dev|^\/\//{sub(/^.*% +/,"");print}' | grep -Ev '^/(System|private|dev)' ; else findmnt -nro TARGET,FSTYPE,OPTIONS 2>/dev/null | awk '$3!~/^ro(,|$)/ && $2~/^(ext[234]|xfs|btrfs|zfs|f2fs|ntfs3?|vfat|exfat|fuseblk|nfs4?|cifs|smb3|fuse\.(rclone|sshfs))$/ && $1!~/^\/(boot|efi|snap|usr|nix|var\/lib\/(docker|containers))/{print $1}'; fi
 }
 files_now() { # tells the website which drives are here now
-  mounted | while IFS= read -r m; do m=$(printf '%b' "$m"); drive_of "$m"; printf '%s\t%s\n' "$vol" "$mount"; done > "$conf/.now"
+  mounted | while IFS= read -r m; do m=$(printf '%b' "$m"); drive_of "$m"; printf '%s\t%s\n' "$vol" "$mount"; [ -z "$media" ] || printf '\t%s\t%s\n' "$vol" "$media"; done > "$conf/.now"
   [ ! -s "$conf/files" ] || awk -F'\t' 'index($1,"rclone:")==1&&index($4,":")==length($4){print $1"\t"$4}' "$conf/files" >> "$conf/.now"
   auto=""; [ -f "$conf/files-auto" ] && auto="&auto=1"
   call -o /dev/null --data-binary @"$conf/.now" "$(cat "$conf/url")/agent.php?do=drive&step=now$auto" 2>/dev/null; rm -f "$conf/.now"
@@ -480,7 +490,7 @@ files_send() { # $1 folder, $2 name, $3 "auto" when nobody asked for it just now
     if(b>900000){close(out n);n++;b=0;d="\001"} if(e!=d){d=e;l="D\t"e;print l > (out n);b+=length(l)+1} l=k_"\t"s"\t"m"\t"f;print l > (out n);b+=length(l)+1;c++} END{print c+0 > (out "count")}'
   n=$(cat "$t/part.count" 2>/dev/null || echo 0)
   if [ "$n" = 0 ]; then rm -rf "$t"; return 3; fi
-  run=$(call -f -H 'Content-Type: application/json' -d "{\"vol\":$(q "$vol"),\"rel\":$(q "$rel"),\"mount\":$(q "$mount"),\"name\":$(q "$2"),\"kind\":\"$kind\",\"offsite\":$away,\"auto\":$([ "${3:-}" = auto ] && echo 1 || echo 0),\"total\":\"${total:-0}\",\"free\":\"${free:-0}\"}" "$url/agent.php?do=drive&step=begin" 2>/dev/null)
+  run=$(call -f -H 'Content-Type: application/json' -d "{\"vol\":$(q "$vol"),\"rel\":$(q "$rel"),\"mount\":$(q "$mount"),\"name\":$(q "$2"),\"kind\":\"$kind\",\"media\":\"$media\",\"offsite\":$away,\"auto\":$([ "${3:-}" = auto ] && echo 1 || echo 0),\"total\":\"${total:-0}\",\"free\":\"${free:-0}\"}" "$url/agent.php?do=drive&step=begin" 2>/dev/null)
   case $run in ignored) rm -rf "$t"; return 4;; ''|*[!0-9]*) rm -rf "$t"; return 2;; esac
   for p in "$t"/part.1*; do
     for i in 1 2 3; do ok_=1; call -f -o /dev/null -H 'Content-Type: text/plain' --data-binary @"$p" "$url/agent.php?do=drive&step=part&run=$run" 2>/dev/null && break; ok_=0; sleep 5; done
@@ -515,7 +525,7 @@ files_due() { # once a day, every listed folder whose drive is here
   cp "$conf/files" "$conf/files.go" 2>/dev/null || return
   while IFS="$(printf '\001')" read -r v r k at last; do
     [ $((now_ - $(num "${last:-0}"))) -ge 86400 ] || continue
-    if [ "$k" = cloud ] && [ "${at%:}" != "$at" ]; then vol=$v; kind=cloud; mount=$at; total=0; free=0; dir=$at
+    if [ "$k" = cloud ] && [ "${at%:}" != "$at" ]; then vol=$v; kind=cloud; media=$(cloud_of "$at"); mount=$at; total=0; free=0; dir=$at
     else dir=""; while IFS= read -r m; do m=$(printf '%b' "$m"); drive_of "$m"; [ "$vol" = "$v" ] && { dir="${mount%/}/$r"; break; }; done < <(if [ "$(uname)" = Darwin ]; then df -P | awk 'NR>1{sub(/^.*% +/,"");print}'; else findmnt -nro TARGET; fi)
       [ -n "$dir" ] && [ -d "$dir" ] || continue; dir=${dir%/}; [ -n "$dir" ] || dir=/; fi
     files_send "$dir" "" auto; case $? in 0) files_done "$v" "$r";; 4) files_drop "$v" "$r"; files_skip "$v" "$r";; esac # 4: you removed it from the page
@@ -525,7 +535,7 @@ files_add() {
   [ -n "$1" ] || { echo "Which folder? For example: files add /media/$(id -un)/USB \"Blue flash drive\""; exit 1; }
   case $1 in
     [A-Za-z0-9_]*:) command -v rclone >/dev/null 2>&1 && rclone listremotes 2>/dev/null | grep -qxF "$1" || { echo "rclone does not know $1. See: rclone listremotes"; exit 1; }
-      dir=$1; vol="rclone:$1"; kind=cloud; mount=$1; total=0; free=0; label=${1%:}; rel="";;
+      dir=$1; vol="rclone:$1"; kind=cloud; media=$(cloud_of "$1"); mount=$1; total=0; free=0; label=${1%:}; rel="";;
     *) dir=$(cd "$1" 2>/dev/null && pwd -P) || { echo "There is no folder $1"; exit 1; }; drive_of "$dir"; rel=${dir#"$mount"}; rel=${rel#/};;
   esac
   name=${2:-}; [ -n "$name" ] || name_of "$dir"
