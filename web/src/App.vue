@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, watch } from 'vue'
 import AppNav from '@/components/AppNav.vue'
+import AreaSwitch from '@/components/AreaSwitch.vue'
 import ArtDefs from '@/components/ArtDefs.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import AddDialog from '@/components/dialogs/AddDialog.vue'
@@ -18,8 +19,8 @@ import JobList from '@/components/JobList.vue'
 import RecordPanel from '@/components/RecordPanel.vue'
 import { Toaster } from '@/components/ui/sonner'
 import { route } from '@/lib/route'
-import { app, start } from '@/lib/store'
-import { ui } from '@/lib/ui'
+import { app, sideOf, start } from '@/lib/store'
+import { area, setArea, ui } from '@/lib/ui'
 import BasePage from '@/pages/BasePage.vue'
 import ContactsPage from '@/pages/ContactsPage.vue'
 import DayPage from '@/pages/DayPage.vue'
@@ -28,10 +29,14 @@ import FilesPage from '@/pages/FilesPage.vue'
 import HomelabPage from '@/pages/HomelabPage.vue'
 import ListPage from '@/pages/ListPage.vue'
 import SettingsPage from '@/pages/SettingsPage.vue'
+import SortPage from '@/pages/SortPage.vue'
 import SignInPage from '@/pages/SignInPage.vue'
 import UpkeepPage from '@/pages/UpkeepPage.vue'
 
 onMounted(start)
+// Opening something from the dashboard, or from a link, takes you to its side.
+watch([() => route.id, () => app.ready], () => { const s = sideOf(app.items[route.id]); if (['personal', 'work'].includes(s) && s !== area.value) setArea(s) })
+const SWITCHED = ['quests', 'upkeep', 'gear', 'homelab']
 </script>
 
 <template>
@@ -42,6 +47,7 @@ onMounted(start)
     <main class="min-w-0 flex-1 p-4 pb-28 md:p-6 2xl:p-8">
       <div>
         <JobList />
+        <AreaSwitch v-if="app.ready && SWITCHED.includes(route.page)" class="mb-4 md:hidden" />
         <template v-if="app.ready">
           <BasePage v-if="route.page === 'base'" />
           <DayPage v-else-if="route.page === 'day'" />
@@ -50,6 +56,7 @@ onMounted(start)
           <FilesPage v-else-if="route.page === 'files'" />
           <HomelabPage v-else-if="route.page === 'homelab'" />
           <UpkeepPage v-else-if="route.page === 'upkeep'" />
+          <SortPage v-else-if="route.page === 'sort'" />
           <SettingsPage v-else-if="route.page === 'settings'" />
           <ListPage v-else />
         </template>

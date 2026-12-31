@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import EmptyState from '@/components/EmptyState.vue'
 import FilterBar from '@/components/FilterBar.vue'
 import ItemRow from '@/components/ItemRow.vue'
+import OtherSide from '@/components/OtherSide.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import Section from '@/components/Section.vue'
 import { Badge } from '@/components/ui/badge'
@@ -15,13 +16,15 @@ import { clock } from '@/lib/model'
 import { GROUPS, groupOf, purposeOf } from '@/lib/purpose'
 import { newItem, openItem, route, setFilter } from '@/lib/route'
 import type { Helper } from '@/lib/store'
-import { app, fail, gear, HELPER_VERSION, nameOf, say, scans, services, sync } from '@/lib/store'
+import { app, fail, gear as machines, HELPER_VERSION, isHere, nameOf, say, scans, services as running, sync } from '@/lib/store'
 import { confirm, openDialog } from '@/lib/ui'
 
+const gear = computed(() => machines.value.filter(isHere)), services = computed(() => running.value.filter(isHere))
 const search = ref(''), views: [string, string][] = [['purpose', 'By purpose'], ['machine', 'By computer']]
 const view = computed({ get: () => route.filter === 'machine' ? 'machine' : 'purpose', set: setFilter })
 const searching = computed(() => !!search.value.trim())
 const shown = computed(() => { const s = search.value.trim().toLowerCase(); return services.value.filter(x => !s || [x.name, x.note, x.url, x.ports, x.image, purposeOf(x), GROUPS[groupOf(x)].name, nameOf(x.asset)].join(' ').toLowerCase().includes(s)) })
+const elsewhere = computed(() => { const s = search.value.trim().toLowerCase(); return s ? running.value.filter(x => !isHere(x) && [x.name, x.note, x.url, x.ports, purposeOf(x), nameOf(x.asset)].join(' ').toLowerCase().includes(s)).length : 0 })
 const order = Object.keys(GROUPS)
 const sections = computed(() => {
   if (view.value === 'purpose') return order.map(g => ({ id: '', key: g, name: GROUPS[g].name, about: GROUPS[g].about, services: shown.value.filter(s => groupOf(s) === g && (searching.value || s.state !== 'gone')) })).filter(x => x.services.length)
@@ -63,8 +66,9 @@ const disconnect = async (h: Helper) => {
         <Button v-if="m.key === 'system' && !searching && m.services.some(s => s.state === 'running')" variant="ghost" size="sm" class="mt-1" :aria-expanded="all" @click="all = !all">{{ all ? 'Show less' : `Show ${m.services.filter(s => s.state === 'running').length} running fine` }}</Button>
       </Section>
     </div>
-    <EmptyState v-else art="server" :title="services.length ? 'Nothing matches' : 'No services yet'" :text="services.length ? 'Try another filter or search.' : 'Connect a computer and its services appear here by themselves.'" />
+    <EmptyState v-else-if="!elsewhere" art="server" :title="services.length ? 'Nothing matches' : 'No services yet'" :text="services.length ? 'Try another filter or search.' : 'Connect a computer and its services appear here by themselves.'" />
 
+    <OtherSide :count="elsewhere" />
     <Section v-if="app.mode === 'server'" title="Connected computers" :description="app.helpers.length ? '' : 'None yet. A connected computer reports its specs and services every day, and can lend its AI models.'">
       <div class="fluid-grid gap-3 [--min:26rem]">
         <Item v-for="h in app.helpers" :key="h.host" variant="outline" size="sm">

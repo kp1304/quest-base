@@ -115,6 +115,15 @@ To go back to such a copy, download it, then on the server:
 
 After `quest-install.sh login` makes a new authenticator, connect Nextcloud again.
 
+### Personal and work
+
+The switch at the top of the menu changes sides. Quests, Upkeep, Gear and Homelab show that side only, plus what is on both. The dashboard shows both sides next to each other, and opening something there takes you to its side. My day, Files, Drives, Contacts and SSH keys are the same on both.
+
+- New things go on the side you are on. Reminders and services follow the machine they belong to, unless you choose otherwise.
+- **Sort them** on the dashboard, or **Sort my things** in Settings, puts many things on a side at once. Until then they show on both sides.
+- A dot on the other side means something there is late.
+- This only separates what you see. Everybody who can sign in sees both sides.
+
 ### Drives
 
 What is on every disk, flash drive and cloud, also while it is in a drawer. Press **Add a drive**, and run the command at the computer it is plugged into:

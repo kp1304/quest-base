@@ -41,6 +41,10 @@
   --viz-1: #338ced; --viz-2: #e76624; --viz-3: #00a888; --viz-4: #d28e05; --viz-5: #e24d8b; --viz-6: #0aac23; --viz-7: #9887ef; --viz-8: #8f86ad;
 }
 
+/* the menu has its own colour while you are on the work side */
+[data-area=work] { --sidebar: #1f2b52; --sidebar-accent: #33437a; --sidebar-border: #35447a; }
+[data-area=work][data-skin=neon] { --sidebar: #10293a; --sidebar-accent: #1d4560; --sidebar-border: #1f4358; }
+
 @theme inline {
   --font-sans: "Comic Relief", "Comic Sans MS", "Comic Sans", cursive;
   --radius-sm: calc(var(--radius) - 4px); --radius-md: calc(var(--radius) - 2px); --radius-lg: var(--radius); --radius-xl: calc(var(--radius) + 4px);

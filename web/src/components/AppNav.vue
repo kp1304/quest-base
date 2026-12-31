@@ -2,6 +2,7 @@
 // The same groups everywhere: a side bar that folds to icons, and on a phone three large tabs plus Add.
 import { Bell, CalendarDays, Castle, ContactRound, Cpu, Flag, FolderOpen, HardDrive, KeyRound, ListTodo, Package, PanelLeftClose, PanelLeftOpen, Plus, Server, Settings } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import AreaSwitch from '@/components/AreaSwitch.vue'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import type { Page } from '@/lib/route'
@@ -36,6 +37,7 @@ onUnmounted(() => big.removeEventListener('change', watchSize))
       <p v-if="wide" class="px-2 text-2xl leading-tight font-bold">Quest base</p>
       <button type="button" class="grid size-10 shrink-0 place-items-center rounded-md outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring" :aria-label="wide ? 'Fold the side bar' : 'Unfold the side bar'" :aria-expanded="wide" :title="wide ? 'Fold' : 'Unfold'" @click="fold"><component :is="wide ? PanelLeftClose : PanelLeftOpen" class="size-5" /></button>
     </div>
+    <AreaSwitch :small="!wide" />
     <Button :size="wide ? 'default' : 'icon'" :class="!wide && 'size-12'" :title="wide ? undefined : 'Add'" @click="openDialog('add')"><Plus /><span :class="!wide && 'sr-only'">Add</span></Button>
     <nav aria-label="Pages" class="grid gap-3">
       <div v-for="(g, i) in SIDE" :key="i" class="grid gap-1" :class="!wide && i > 0 && 'border-t border-sidebar-border pt-3'">

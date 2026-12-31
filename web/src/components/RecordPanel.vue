@@ -17,11 +17,11 @@ import { api } from '@/lib/api'
 import { FIELDS, getField, setField } from '@/lib/fields'
 import { modelName, partsOf, size } from '@/lib/hardware'
 import type { Item } from '@/lib/model'
-import { cap, clean, isDone, isTermed, PUB, readDate, TYPE_NAME, uid } from '@/lib/model'
+import { cap, clean, isDone, isTermed, PUB, readDate, SIDED, TYPE_NAME, uid } from '@/lib/model'
 import { canSsh, readAddress, sshCommand } from '@/lib/ssh'
 import { closePanel, newItem, openItem, panelOpen, preset, route } from '@/lib/route'
 import { app, checkKey, fail, HELPER_VERSION, linkedTo, nameOf, removeItem, renew, saveItem, say, tickStep, toggleDone } from '@/lib/store'
-import { confirm, openDialog } from '@/lib/ui'
+import { area, confirm, openDialog } from '@/lib/ui'
 
 const editing = computed(() => route.mode !== 'view')
 const saved = computed((): Item | undefined => app.items[route.id])
@@ -32,7 +32,8 @@ let before = '', newId = ''
 watch([() => route.id, () => route.mode, () => route.type, () => app.ready], () => {
   for (const k in errors) delete errors[k]
   if (route.mode === 'new' && FIELDS[route.type]) {
-    draft.value = { ...clean(route.type, { ...preset(), name: ' ' }), ...preset(), name: preset().name || '' }
+    const side = SIDED.includes(route.type) && !preset().asset ? { area: area.value } : {} // new things go on the side you are on
+    draft.value = { ...clean(route.type, { ...side, ...preset(), name: ' ' }), ...side, ...preset(), name: preset().name || '' }
     newId = uid()
   }
   else if (route.mode === 'edit' && saved.value) { draft.value = JSON.parse(JSON.stringify({ ...saved.value, ...preset() })) }

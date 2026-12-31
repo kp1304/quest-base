@@ -6,12 +6,12 @@ import { computed, reactive, toRaw } from 'vue'
 import { toast } from 'vue-sonner'
 import { prompt, readAnswer, SCHEMA, toEdits } from './ai'
 import { api } from './api'
-import { addMonths, clean, dateOf, endOf, endText, finish, hash, isAuto, isDone, isTermed, LINES, PUB, SERVICE_KINDS, stateOf, today, TYPES, when } from './model'
+import { addMonths, areaOf, AREAS, clean, dateOf, endOf, endText, finish, hash, isAuto, isDone, isTermed, LINES, PUB, SERVICE_KINDS, SIDED, stateOf, today, TYPES, when } from './model'
 import { canPasskey } from './passkeys'
 import { rememberPhone } from './phone'
 import { panelOpen, route } from './route'
 import { readScan, scanEdits } from './scans'
-import { closeDialog, openDialog, ui } from './ui'
+import { area, closeDialog, openDialog, ui } from './ui'
 
 export interface Helper { host: string, models: string[], seen: number, version: number, paired: number, online: boolean }
 export interface Job { id: number, host: string, label: string, status: string }
@@ -49,6 +49,16 @@ export const lampOf = (id: string): Lamp => {
 }
 export const nameOf = (id?: string) => (id && app.items[id]?.t === 'asset' && app.items[id].name) || ''
 export const linkedTo = (id: string) => TYPES.flatMap(rows).filter(x => x.asset === id && !x.closed)
+
+/* personal and work */
+export const sideOf = (x?: Item) => areaOf(x, app.items)
+export const isHere = (x: Item) => ['', 'both', area.value].includes(sideOf(x))
+/** Late things on the other side, so changing sides never hides something that has run out. */
+export const lateElsewhere = computed(() => dated.value.filter(x => stateOf(x) === 'late' && !isHere(x)).length)
+const current = (x: Row) => !x.closed && !(x.t === 'quest' && isDone(x)) && x.state !== 'gone'
+export const sortable = computed(() => SIDED.flatMap(rows).filter(current))
+export const unsorted = computed(() => sortable.value.filter(x => !sideOf(x)))
+export const putOn = (ids: string[], side: string) => change(ids.map((id): Edit => [id, { ...app.items[id], area: side }]), `${ids.length > 1 ? `${ids.length} things are` : `${app.items[ids[0]].name} is`} now under ${AREAS[side]}.`)
 
 /* telling */
 export const say = (message: string, list: string[] = [], canUndo = false) => toast(message, {
@@ -142,7 +152,7 @@ const setModels = (g: ModelGroup[], empty: string) => {
    closing the page loses nothing. Elsewhere it has the id -1 and lasts until the page is closed. */
 const LOCAL = -1, seen = new Set<number>()
 const showLocal = (res: any, label: string) => {
-  const r = readAnswer(res, app.items)
+  const r = readAnswer(res, app.items, area.value)
   if (!r.entries.length) return say(r.message)
   app.jobs = [{ id: LOCAL, host: '', label, status: 'done' }]
   app.review = { id: LOCAL, label, ...r }
@@ -154,7 +164,7 @@ export const openReview = async (j: Job, asked = true) => {
     const a = await api({ op: 'answer', id: j.id })
     if (a.gone) { app.jobs = app.jobs.filter(x => x.id !== j.id); return }
     let r
-    try { r = readAnswer(JSON.parse(a.content), app.items) }
+    try { r = readAnswer(JSON.parse(a.content), app.items, area.value) }
     catch { await api({ op: 'claim', id: j.id }); fail(`The model gave an answer that could not be used for “${j.label}”. Try again, or pick a larger model.`); return }
     if (!r.entries.length) { if (!(await api({ op: 'claim', id: j.id })).gone) say(r.message); app.jobs = app.jobs.filter(x => x.id !== j.id); return }
     if (!asked && (ui.dialog || panelOpen())) return

@@ -76,6 +76,11 @@ export const stateOf = (x: Item): Lamp => {
 export const isDone = (q: Item) => !!q.done && (q.line !== 'daily' || q.done === today())
 export const isAuto = (host?: string) => /^phone-[0-9a-f]{8}$/.test(host || '')
 
+/* Personal or work. An item without its own answer follows the machine it belongs to. */
+export const AREAS: Record<string, string> = { personal: 'Personal', work: 'Work', both: 'Both' }
+export const SIDED = ['asset', 'upkeep', 'quest', 'service']
+export const areaOf = (v: Item | undefined, items: Items): string => !v ? '' : v.area || (v.asset && items[v.asset]?.area) || ''
+
 const cleanHw = (h: any) => {
   if (!h || typeof h !== 'object' || Array.isArray(h)) return null
   const s = (x: any, n = 120) => String(x ?? '').trim().slice(0, n), n = (x: any) => Math.max(0, +x || 0)
@@ -96,7 +101,8 @@ const cleanHw = (h: any) => {
 export const clean = (t: string, v: any, old: any = {}): Item => {
   const s = (x: any, n = 160) => String(x ?? '').trim().slice(0, n), date = (x: any) => readDate(x)
   const pick = (x: any, l: string[], d: string) => l.includes(x) ? x : d
-  const o = { ...old, ...v }, b = { t, name: s(o.name) || 'Untitled', note: s(o.note, 600) }
+  const o = { ...old, ...v }, b: Item = { t, name: s(o.name) || 'Untitled', note: s(o.note, 600) }
+  if (SIDED.includes(t)) b.area = pick(o.area, Object.keys(AREAS), '')
   if (t === 'asset')
     return { ...b, kind: pick(o.kind, KINDS, 'other'), where: s(o.where), bought: date(o.bought), term: pick(o.term, Object.keys(TERMS), ''), expires: date(o.expires), every: Math.max(0, Math.min(120, Math.round(+o.every) || 0)), asset: o.kind === 'license' ? s(o.asset) : '', host: s(o.host, 80).toLowerCase(), addr: /^[\d.]{7,15}$/.test(o.addr || '') ? o.addr : '', ssh: SSH.test(s(o.ssh, 250)) ? s(o.ssh, 250) : '', sshFrom: (Array.isArray(o.sshFrom) ? o.sshFrom : []).filter((x: any) => /^[\w-]{1,60}$/.test(x)).slice(0, 50), spec: Object.fromEntries(Object.keys(SPEC).map(k => [k, s(o.spec?.[k], 300)]).filter(x => x[1])), scanned: date(o.scanned), hw: cleanHw(o.hw) }
   if (t === 'place') // a name for somewhere you go, used on My day

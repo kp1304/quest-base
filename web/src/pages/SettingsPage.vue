@@ -12,6 +12,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { dayOf } from '@/lib/model'
 import type { PasskeyList } from '@/lib/passkeys'
 import { canPasskey, listPasskeys, removePasskey } from '@/lib/passkeys'
+import { goTo } from '@/lib/route'
 import { app, backup, fail, restore, say, signOut } from '@/lib/store'
 import { confirm, openDialog, setSkin, skin, ui } from '@/lib/ui'
 
@@ -39,6 +40,7 @@ const loadBackup = () => { error.value = ''; try { restore(paste.value); paste.v
         <ToggleGroupItem v-for="[v, l] in [['neon', 'Neon'], ['original', 'Original']]" :key="v" :value="v" class="h-10 px-4 data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground pointer-coarse:h-11">{{ l }}</ToggleGroupItem>
       </ToggleGroup>
     </Section>
+    <Section title="Personal or work" description="Change what belongs to which side, many things at once."><Button variant="secondary" class="mx-2" @click="goTo('sort')">Sort my things</Button></Section>
     <template v-if="app.mode === 'server'">
       <Section title="Passkeys" description="Sign in with your fingerprint, face or PIN. Add one on each device you use.">
         <template v-if="canPasskey()" #action><Button size="sm" @click="openDialog('passkey')"><KeyRound />Add a passkey</Button></template>
