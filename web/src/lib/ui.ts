@@ -1,5 +1,6 @@
 // Things on top of the page: the theme, one dialog at a time, and one question at a time.
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
+import { area } from './route'
 
 export type DialogName = 'add' | 'scan' | 'computer' | 'phone' | 'daily' | 'passkey' | 'ssh' | 'renew' | 'track' | 'watch' | 'place' | 'cloud' | 'review' | 'import' | 'drive'
 export const ui = reactive({ dialog: '' as DialogName | '', arg: '' })
@@ -18,15 +19,30 @@ export const THEMES: Theme[] = [
   { id: 'batik', name: 'Batik', about: 'Sogan brown and indigo', tone: 'dark', bar: '#190f0a' },
 ]
 const known = (id?: string) => THEMES.find(t => t.id === id) || THEMES[0]
-export const skin = ref(known(document.documentElement.dataset.skin).id)
+/* Personal and work each have a theme of their own, kept on this device. The script in index.html
+   picks the same one before the page is drawn, so change these defaults there too. */
+export type Side = 'personal' | 'work'
+const KEYS: Record<Side, string> = { personal: 'quest-skin', work: 'quest-skin-work' }
+const kept = (side: Side) => { try { return localStorage.getItem(KEYS[side]) || '' } catch { return '' } }
+const chosen = reactive<Record<Side, string>>({ personal: kept('personal'), work: kept('work') })
+/** The theme of each side. Until you choose one for work, it is one that personal does not have. */
+export const skins = computed<Record<Side, string>>(() => {
+  const personal = known(chosen.personal).id
+  return { personal, work: chosen.work ? known(chosen.work).id : personal === 'forest' ? 'neon' : 'forest' }
+})
+/** The theme you see now. */
+export const skin = computed(() => skins.value[area.value as Side])
 export const dark = computed(() => known(skin.value).tone === 'dark')
-export const setSkin = (id: string) => {
+watch(skin, id => {
   const t = known(id), root = document.documentElement.dataset
-  skin.value = root.skin = t.id; root.tone = t.tone
+  root.skin = t.id; root.tone = t.tone
   document.querySelector<HTMLMetaElement>('[name=theme-color]')?.setAttribute('content', t.bar)
-  try { localStorage.setItem('quest-skin', t.id) } catch {}
+}, { immediate: true, flush: 'sync' })
+watch(() => skins.value.personal === skins.value.work, same => { document.documentElement.toggleAttribute('data-same', same) }, { immediate: true, flush: 'sync' })
+export const setSkin = (id: string, side = area.value as Side) => {
+  chosen[side] = known(id).id
+  try { localStorage.setItem(KEYS[side], chosen[side]) } catch {}
 }
-setSkin(skin.value)
 
 export interface Question { title: string, text: string, yes: string, danger?: boolean }
 export const question = ref<Question & { answer: (ok: boolean) => void } | null>(null)

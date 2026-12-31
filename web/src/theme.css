@@ -126,9 +126,9 @@
   --ink-1: #f0b45c; --ink-2: #e8743b; --ink-3: #7fb0e0; --ink-4: #ffe07a; --ink-5: #a8d890; --ink-6: #d8c0a0; --ink-7: #140b06; --ink-8: #6b4424; --ink-9: #20130b;
 }
 
-/* the menu takes on another colour while you are on the work side */
+/* when both sides use the same theme, the menu still takes on another colour on the work side */
 :root { --sidebar: var(--side); --sidebar-accent: var(--side-accent); --sidebar-border: var(--side-border); }
-[data-area=work] { --sidebar: color-mix(in oklab, var(--side) 62%, var(--side-work)); --sidebar-accent: color-mix(in oklab, var(--side-accent) 62%, var(--side-work)); --sidebar-border: var(--sidebar-accent); }
+[data-area=work][data-same] { --sidebar: color-mix(in oklab, var(--side) 62%, var(--side-work)); --sidebar-accent: color-mix(in oklab, var(--side-accent) 62%, var(--side-work)); --sidebar-border: var(--sidebar-accent); }
 
 @theme inline {
   --font-sans: "Comic Relief", "Comic Sans MS", "Comic Sans", cursive;

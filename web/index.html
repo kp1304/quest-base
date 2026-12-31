@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Quest base">
 <meta name="theme-color" content="#1b1632">
-<script>{let s='neon';try{s=localStorage.getItem('quest-skin')||s}catch{}const d=document.documentElement.dataset;d.skin=s;d.tone=/^(original|winter-morning|sakura)$/.test(s)?'light':'dark'}</script>
+<script>{let s='neon',w='',a='';try{const l=localStorage;s=l.getItem('quest-skin')||s;w=l.getItem('quest-skin-work');a=l.getItem('quest-area')}catch{}const m=/^\/(personal|works?)(\/|$)/.exec(location.hash.startsWith('#/')?location.hash.slice(1):location.pathname);if(m?m[1]!=='personal':a==='work')s=w||(s==='forest'?'neon':'forest');const d=document.documentElement.dataset;d.skin=s;d.tone=/^(original|winter-morning|sakura)$/.test(s)?'light':'dark'}</script>
 </head>
 <body>
 <div id="app"></div>
