@@ -33,7 +33,12 @@ try {
         if (($cloud = (int) $get('cloud')) > 0) {
             $range = (string) ($_SERVER['HTTP_RANGE'] ?? '');
             $c = cloud_need($cloud);
-            [$status, $got, $h] = cloud_send($c, 'GET', $path, preg_match('~\Abytes=[\d,\- ]+\z~', $range) ? ["Range: $range"] : []);
+            $part = preg_match('~\Abytes=[\d,\- ]+\z~', $range) ? ["Range: $range"] : [];
+            if ($c['kind'] !== 'dav') {
+                [$status, $got, $h, $name] = $c['kind'] === 'google' ? google_file($c, $get('path'), $part) : dropbox_file($c, cloud_raw($get('path')), $part);
+                send_file($status, $got, $h, rawurlencode(str_replace('/', '-', $name)));
+            }
+            [$status, $got, $h] = cloud_send($c, 'GET', $path, $part);
             cloud_ok($c, $status);
             send_file($status, $got, $h, basename($path));
         }

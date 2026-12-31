@@ -99,13 +99,16 @@ Where you were and what your computers were used for, one day at a time. It is a
 - Names of private browser windows are not kept. Other window names can still be personal, such as the subject of a mail.
 - iPhones do not let any app read their screen time, so only computers are counted.
 
-### Files on a Synology, or another cloud
+### Files on a Synology, Google Drive or Dropbox
 
-On **Files**, press **Add a Synology**. It shows the two steps to do on the NAS: turn on WebDAV Server, and make a user that can only read. Quest base can look and download, nothing else: `public/clouds.php` has no code that writes. The password is kept encrypted and left out of the daily copy.
+On **Files**, press **Add a place**. For a Synology it shows the two steps to do on the NAS: turn on WebDAV Server, and make a user that can only read. Quest base can look and download, nothing else: `public/clouds.php` has no code that writes. The password is kept encrypted and left out of the daily copy.
 
 - A NAS usually has a certificate it made itself. Quest base remembers the one it saw when you connected, and refuses any other. This is only allowed inside your own network.
 - If the NAS gets a new certificate, disconnect it here and add it again.
 - Personal and work each have their own places.
+- For Google Drive and Dropbox you make a free app of your own there, once; the dialog has the steps. You sign in at Google or Dropbox itself, and `public/oauth.php` only asks for permission to read. More accounts can use the same app.
+- Google's own documents are downloaded as Word, Excel, PowerPoint or PDF. Google does not hand out very large ones.
+- Disconnecting also takes the permission back there.
 
 ### Videos, straight to your device
 

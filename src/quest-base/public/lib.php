@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/drives.php';
 require_once __DIR__ . '/news.php';
 require_once __DIR__ . '/clouds.php';
+require_once __DIR__ . '/oauth.php';
 require_once __DIR__ . '/grab.php';
 
 function out(int $code, mixed $body): never

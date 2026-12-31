@@ -8,7 +8,7 @@ import { app, cancelJob, openReview } from '@/lib/store'
 
 const HOLD: Record<string, string> = { game: 'Waiting until you stop playing on', hot: 'Waiting for it to cool down:' }
 const held = (j: Job) => { const h = app.helpers.find(x => x.host === j.host); return h?.online && h.hold && HOLD[h.hold] ? `${HOLD[h.hold]} ${j.host},` : '' }
-const text = (j: Job) => (j.status === 'done' ? 'Ready for you to check:' : j.status === 'running' ? `${j.host} is working on` : held(j) || app.helpers.find(h => h.host === j.host)?.online ? `Sending to ${j.host}:` : `Waiting until ${j.host} is back online:`) + ` “${j.label.length > 60 ? j.label.slice(0, 60) + '…' : j.label}”`
+const text = (j: Job) => (j.status === 'done' ? 'Ready for you to check:' : j.status === 'running' ? `${j.host} is working on` : held(j) ? held(j) : app.helpers.find(h => h.host === j.host)?.online ? `Sending to ${j.host}:` : `Waiting until ${j.host} is back online:`) + ` “${j.label.length > 60 ? j.label.slice(0, 60) + '…' : j.label}”`
 </script>
 
 <template>

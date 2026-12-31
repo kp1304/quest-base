@@ -33,7 +33,16 @@ const crumbs = computed(() => dir.value.split('/').filter(Boolean).map((name, i,
 /* other places with files, next to Nextcloud */
 const places = ref<Place[]>([]), chosen = ref(0), adding = ref(false)
 const place = computed(() => places.value.find(p => p.id === chosen.value))
-onMounted(() => { if (app.mode === 'server') api({ op: 'clouds' }).then(l => { places.value = l }, fail) })
+onMounted(() => { if (app.mode === 'server') api({ op: 'clouds' }).then(l => { places.value = l; returned() }, fail) })
+/* back from signing in at Google or Dropbox */
+const returned = async () => {
+  const how = new URLSearchParams(location.search).get('cloud')
+  if (!how) return
+  history.replaceState(null, '', location.pathname)
+  if (+how) { chosen.value = +how; say(`${place.value?.name || 'It'} is connected.`) }
+  else if (how === 'error') fail((await api({ op: 'cloud_why' })).error || 'That did not work. Try again.')
+  else fail(how === 'no' ? 'You did not give access, so nothing was connected.' : 'That took too long, or was used already. Start again from here.')
+}
 const added = (r: { id: number, clouds: Place[] }) => { places.value = r.clouds; chosen.value = r.id; adding.value = false }
 const forget = async (p: Place) => { if (await confirm({ title: `Disconnect ${p.name}?`, text: 'Quest base forgets its login. The files there stay.', yes: 'Disconnect', danger: true })) api({ op: 'cloud_off', id: p.id }).then(l => { places.value = l; chosen.value = 0 }, fail) }
 /* how it looks, kept on this device */
@@ -141,7 +150,7 @@ const remove = async (e: Entry) => {
       <ToggleGroup v-if="places.length" type="single" variant="outline" aria-label="Where the files are" :spacing="1" :model-value="String(place ? chosen : 0)" class="flex-wrap" @update:model-value="$event && (chosen = Number($event))">
         <ToggleGroupItem v-for="p in [{ id: 0, name: 'Nextcloud' }, ...places]" :key="p.id" :value="String(p.id)" class="h-10 bg-card px-3.5 data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground pointer-coarse:h-11">{{ p.name }}</ToggleGroupItem>
       </ToggleGroup>
-      <Button variant="ghost" @click="adding = true"><Plus />{{ places.length ? 'Another place' : 'Add a Synology' }}</Button>
+      <Button variant="ghost" @click="adding = true"><Plus />{{ 'Add a place' }}</Button>
     </div>
     <input ref="picker" type="file" multiple class="hidden" aria-label="Files to upload" @change="pick($event)">
     <input ref="folderPicker" type="file" webkitdirectory class="hidden" aria-label="Folder to upload" @change="pick($event, true)">

@@ -65,7 +65,7 @@ if [ $fresh_fpm = 0 ]; then
   v=$(fpm); v=${v#/usr/sbin/php-fpm}
   for x in cli sqlite3 mbstring; do has "php$v-$x" || need+=("php$v-$x"); done
 fi
-videos=$(sed -n 's/^QUEST_VIDEOS=//p' "$env" 2>/dev/null | tail -n 1)
+videos=$(sed -n 's/^QUEST_VIDEOS=//p' "$env" 2>/dev/null | tail -n 1 || true)
 if [ "$mode" = videos ] && [ "$videos" != on ]; then for x in ffmpeg python3; do command -v $x >/dev/null || need+=($x); done; fi
 if [ ${#need[@]} -gt 0 ]; then
   yes "Install ${need[*]} with apt?" || die "those packages are needed."

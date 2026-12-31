@@ -1,5 +1,5 @@
 <?php
-// Other places with files, such as a Synology, read over WebDAV. This file can only list and download:
+// Other places with files: a Synology over WebDAV, and Google Drive and Dropbox (oauth.php). It can only list and download:
 // there is no code here that writes, moves or deletes anything.
 declare(strict_types=1);
 
@@ -8,6 +8,7 @@ const CLOUD_ASK = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:re
 function cloud_tables(PDO $pdo): void
 {
     $pdo->exec("CREATE TABLE IF NOT EXISTS clouds (id INTEGER PRIMARY KEY, side TEXT NOT NULL, name TEXT NOT NULL, url TEXT NOT NULL, login TEXT NOT NULL, pass TEXT NOT NULL, pin TEXT NOT NULL DEFAULT '')");
+    in_array('kind', array_column($pdo->query('PRAGMA table_info(clouds)')->fetchAll(), 'name'), true) || $pdo->exec("ALTER TABLE clouds ADD COLUMN kind TEXT NOT NULL DEFAULT 'dav'");
 }
 
 /** Is this address inside your own network? Only there may a login go without a public certificate. */
@@ -123,6 +124,12 @@ function cloud_list(array $c, string $path): array
     return $list;
 }
 
+/** A path as it is, without the tricks that lead somewhere else. */
+function cloud_raw(string $path): string
+{
+    return rawurldecode(nc_path($path));
+}
+
 function cloud_need(int $id): array
 {
     $c = q('SELECT * FROM clouds WHERE id = ? AND side = ?', [$id, nc_side()])[0] ?? out(404, ['error' => 'That place is no longer connected']);
@@ -135,7 +142,7 @@ function cloud_need(int $id): array
 
 function clouds_state(): array
 {
-    return q("SELECT id, name, url, login, pin <> '' AS own FROM clouds WHERE side = ? ORDER BY name COLLATE NOCASE", [nc_side()]);
+    return q("SELECT id, name, url, login, kind, pin <> '' AS own FROM clouds WHERE side = ? ORDER BY name COLLATE NOCASE", [nc_side()]);
 }
 
 function clouds_op(array $in): void
@@ -167,12 +174,29 @@ function clouds_op(array $in): void
                 }
                 throw new RuntimeException($why->getMessage() . '. Is WebDAV Server on, and can your server reach that address?');
 
+            case 'cloud_sign': // Google Drive or Dropbox: gives the address where you sign in
+                oauth_start($in);
+
+            case 'cloud_why': // what went wrong there, said once
+                $why = (string) setting('oauth_error');
+                q("DELETE FROM settings WHERE name = 'oauth_error'");
+                $had = array_column(q("SELECT DISTINCT kind FROM clouds WHERE kind <> 'dav' AND pass <> ''"), 'kind');
+                out(200, ['error' => $why, 'apps' => $had, 'back' => oauth_back()]);
+
             case 'cloud_off':
+                $c = q('SELECT * FROM clouds WHERE id = ? AND side = ?', [$id, nc_side()])[0] ?? null;
+                $c && $c['kind'] !== 'dav' && $c['pass'] !== '' && oauth_forget(['pass' => nc_open($c['pass'])] + $c);
                 q('DELETE FROM clouds WHERE id = ? AND side = ?', [$id, nc_side()]);
                 out(200, clouds_state());
 
             case 'cloud_list':
-                out(200, cloud_list(cloud_need($id), nc_path($str('path', 4000))));
+                $c = cloud_need($id);
+                $path = $str('path', 4000);
+                out(200, match ($c['kind']) {
+                    'google' => google_list($c, $path),
+                    'dropbox' => dropbox_list($c, cloud_raw($path)),
+                    default => cloud_list($c, nc_path($path)),
+                });
         }
     } catch (RuntimeException $x) {
         out(502, ['error' => $x->getMessage()]);
