@@ -16,7 +16,7 @@ P
 mkdir -p quest-base/helper; cp ../helper/* quest-base/helper/; cp ../README.md quest-base/
 {
   sed "s/^VERSION=__VERSION__/VERSION=$V/" inst-head.sh
-  for f in README.md public/lib.php public/api.php public/passkey.php public/day.php public/sorter.php public/videos.php public/nextcloud.php public/contacts.php public/files.php public/agent.php helper/quest-helper.sh helper/quest-helper.ps1 system/apache.conf system/php-fpm.conf system/quest-php.service system/quest-web.service system/update.sh system/quest-update.service system/quest-update.timer; do
+  for f in README.md public/lib.php public/api.php public/passkey.php public/day.php public/sorter.php public/videos.php public/nextcloud.php public/contacts.php public/drives.php public/files.php public/agent.php helper/quest-helper.sh helper/quest-helper.ps1 system/apache.conf system/php-fpm.conf system/quest-php.service system/quest-web.service system/update.sh system/quest-update.service system/quest-update.timer; do
     printf '\ncat > "$dir/%s" <<'"'QUEST_FILE_END'"'\n' $f; cat quest-base/$f; [ -z "$(tail -c1 quest-base/$f)" ] || echo; echo QUEST_FILE_END
   done
   # The website itself, built from web/: the page, its script, styles, font and icons.

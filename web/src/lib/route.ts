@@ -1,7 +1,7 @@
 // The address says what is open: #/gear, #/gear/a-nova, #/gear/a-nova/edit, #/gear/new-asset
 import { reactive, readonly } from 'vue'
 
-export const PAGES = ['base', 'quests', 'gear', 'day', 'files', 'homelab', 'upkeep', 'keys', 'contacts', 'settings'] as const
+export const PAGES = ['base', 'quests', 'gear', 'day', 'files', 'homelab', 'upkeep', 'keys', 'contacts', 'drives', 'settings'] as const
 export type Page = typeof PAGES[number]
 export type Mode = 'view' | 'edit' | 'new'
 const state = reactive({ page: 'base' as Page, id: '', type: '', mode: 'view' as Mode, filter: 'all' })

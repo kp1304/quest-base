@@ -37,6 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 day_op($in);
 nc_op($in);
 contacts_op($in);
+drives_op($in);
 switch ($in['op'] ?? 'save') {
     case 'logout':
         q('DELETE FROM sessions WHERE token_hash = ?', [$session]);

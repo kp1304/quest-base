@@ -23,6 +23,7 @@ import { ui } from '@/lib/ui'
 import BasePage from '@/pages/BasePage.vue'
 import ContactsPage from '@/pages/ContactsPage.vue'
 import DayPage from '@/pages/DayPage.vue'
+import DrivesPage from '@/pages/DrivesPage.vue'
 import FilesPage from '@/pages/FilesPage.vue'
 import HomelabPage from '@/pages/HomelabPage.vue'
 import ListPage from '@/pages/ListPage.vue'
@@ -45,6 +46,7 @@ onMounted(start)
           <BasePage v-if="route.page === 'base'" />
           <DayPage v-else-if="route.page === 'day'" />
           <ContactsPage v-else-if="route.page === 'contacts'" />
+          <DrivesPage v-else-if="route.page === 'drives'" />
           <FilesPage v-else-if="route.page === 'files'" />
           <HomelabPage v-else-if="route.page === 'homelab'" />
           <UpkeepPage v-else-if="route.page === 'upkeep'" />

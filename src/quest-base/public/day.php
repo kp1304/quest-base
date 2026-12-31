@@ -52,7 +52,7 @@ function activity(string $host): never
             $slots[$slot][$app][$title] = ($slots[$slot][$app][$title] ?? 0) + $s;
         }
     }
-    db()->beginTransaction();
+    db()->exec('BEGIN IMMEDIATE'); // waits its turn before reading, so another writer cannot get in between
     q('DELETE FROM activity WHERE host = ? AND day = ?', [$host, $day]);
     foreach ($sum as $app => $titles) {
         foreach ($titles as $title => $s) {
@@ -73,7 +73,7 @@ function activity(string $host): never
             }
         }
     }
-    db()->commit();
+    db()->exec('COMMIT');
     q('UPDATE helpers SET activity_at = ? WHERE host = ?', [time(), $host]);
     out(200, ['ok' => true]);
 }

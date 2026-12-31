@@ -47,7 +47,7 @@ On the website, press **Add**, then **Connect a computer**. Copy the command and
 - On Linux, if it says so, run the `sudo loginctl enable-linger` line it prints. Without it the helper stops when you log out.
 - **Disconnect** on the website makes that computer's key useless at once.
 
-What a helper can do: list Ollama models, pass an AI task to Ollama, send a scan and, if you turned that on, send app time. The website cannot make it run commands. To see exactly what a scan sends:
+What a helper can do: list Ollama models, pass an AI task to Ollama, send a scan and, if you turned that on, send app time or a list of file names. The website cannot make it run commands. To see exactly what a scan sends:
 
     bash ~/.local/share/quest-helper/quest-helper.sh show
     powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\QuestHelper\quest-helper.ps1" show
@@ -114,6 +114,24 @@ To go back to such a copy, download it, then on the server:
     sudo systemctl start quest-php quest-web
 
 After `quest-install.sh login` makes a new authenticator, connect Nextcloud again.
+
+### Drives
+
+What is on every disk, flash drive and cloud, also while it is in a drawer. Press **Add a drive**, and run the command at the computer it is plugged into:
+
+    bash ~/.local/share/quest-helper/quest-helper.sh files add /media/kp/USB "Blue flash drive"
+    powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\QuestHelper\quest-helper.ps1" files-add E:\ "Blue flash drive"
+
+- Only names, sizes and dates are sent, never what is in a file. Names that start with a dot, bins, `node_modules` and system folders are left out.
+- A drive is known by its own number, so it stays the same drive in another computer or at another letter. While it is connected, its list is renewed once a day.
+- Search looks through all drives at once, and says whether the drive is connected, and where you keep it if not. Fill that in with the pencil.
+- Clouds: your connected Nextcloud is read by the server itself. For others, set them up in [rclone](https://rclone.org) on a Linux or Mac computer, and use the name of the remote as the folder: `files add gdrive: "Google Drive"`.
+- Put a star on a folder that matters. The page then checks the 3-2-1 rule for every file in it: 3 copies, on 2 kinds of storage, with 1 away from home. Tick **It is kept away from home** for the drives where that is so.
+- Files count as the same when their name and size match. A renamed copy is not recognised, and a damaged one is not noticed. Two listed folders on one disk count as one copy.
+- It only looks. It does not copy, move or delete anything on your drives.
+- The lists are not in the daily Nextcloud copy, because they are large. The names of your drives and your stars are.
+
+`files list` and `files off FOLDER` (`files-list`, `files-off` on Windows) show and stop what a computer lists.
 
 ### Contacts
 

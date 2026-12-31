@@ -155,7 +155,8 @@ function nc_state(): array
     return ['base' => $a['base'] ?? '', 'user' => $a['user'] ?? '', 'backup' => ($b['on'] ?? true) === true, 'backed' => (int) ($b['at'] ?? 0), 'trouble' => (string) ($b['error'] ?? '')];
 }
 
-/** Sends the whole database to Nextcloud. Sign-ins and this login are taken out of the copy first. */
+/** Sends the database to Nextcloud. Sign-ins and this login are taken out of the copy first, and so are
+ *  the lists of files on your drives: they are large, and the drives still have them. */
 function nc_backup(array $a): void
 {
     $file = dirname((string) (getenv('QUEST_DB') ?: '/data/quest.sqlite')) . '/to-nextcloud.sqlite';
@@ -164,7 +165,7 @@ function nc_backup(array $a): void
         db()->exec('VACUUM INTO ' . db()->quote($file));
         $copy = new PDO('sqlite:' . $file);
         $copy->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        $copy->exec("DELETE FROM sessions; DELETE FROM pair_codes; DELETE FROM settings WHERE name LIKE 'nextcloud%'; VACUUM");
+        $copy->exec("DELETE FROM sessions; DELETE FROM pair_codes; DELETE FROM settings WHERE name LIKE 'nextcloud%'; DELETE FROM drive_files; DELETE FROM drive_dirs; DELETE FROM listings; UPDATE drives SET listing = 0, listed_at = 0; VACUUM");
         $copy = null;
         fclose(nc_dav($a, 'MKCOL', nc_path(NC_BACKUPS))[2]);
         $to = nc_path(NC_BACKUPS . '/quest-' . gmdate('Y-m-d') . '.sqlite');

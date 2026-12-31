@@ -3,13 +3,15 @@
 #   show        print exactly what a scan would send
 #   copy        copy a scan, to paste under "Import a scan"
 #   activity-on, activity-titles, activity-off   send how long you used each app (needs ActivityWatch); "titles" adds window and tab names
+#   files-add FOLDER [NAME]   send a list of the files in it: names, sizes and dates, never what is in them
+#   files-list, files-off FOLDER   which folders are listed, and stop listing one
 #   uninstall   stop and remove the helper
 # It calls out to your website and opens no ports. It lists Ollama
 # models, passes AI tasks to Ollama on this computer, and sends a scan. After activity-on
-# it also sends app time. It cannot run commands for the website. With -Updates it keeps itself up to date from that GitHub
+# it also sends app time, and after files-add a list of file names. It cannot run commands for the website. With -Updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys.
-param([Parameter(Position = 0)][string]$Action = 'help', [string]$Url, [string]$Code, [string]$CfId, [string]$CfSecret, [string]$Name, [string]$Updates, [switch]$Ssh)
-$ver = 10
+param([Parameter(Position = 0)][string]$Action = 'help', [Parameter(Position = 1)][string]$Folder, [Parameter(Position = 2)][string]$Label, [string]$Url, [string]$Code, [string]$CfId, [string]$CfSecret, [string]$Name, [string]$Updates, [switch]$Ssh)
+$ver = 11
 $raw = 'https://raw.githubusercontent.com'
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -20,6 +22,7 @@ $dir = Join-Path $env:LOCALAPPDATA 'QuestHelper'
 $actFile = Join-Path $dir 'activity'
 $actDay = Join-Path $dir 'activity-sent'
 $vidDay = Join-Path $dir 'videos-sent'
+$listFile = Join-Path $dir 'files.json'
 $app = Join-Path $dir 'quest-helper.ps1'
 $cfgFile = Join-Path $dir 'config.json'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -206,6 +209,94 @@ function Send-Videos($c, [string]$answer) {
     Set-Content $vidDay '1'
   }
 }
+# Lists of files. Only names, sizes and dates leave this computer. Left out: names that start with a
+# dot, bins, node_modules, and the system's own folders.
+# A drive is known by its own number, so it is the same one in another computer or at another letter.
+function Get-Drive([string]$path) {
+  if ($path -match '^\\\\([^\\]+)\\([^\\]+)') { return @{ vol = "//$($Matches[1])/$($Matches[2])".ToLower(); mount = "\\$($Matches[1])\$($Matches[2])\"; kind = 'nas'; label = $Matches[2]; total = 0; free = 0 } }
+  $letter = $path.Substring(0, 2).ToUpper()
+  $d = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$letter'" -ErrorAction SilentlyContinue
+  if (-not $d) { return $null }
+  $kind = 'other'
+  if ($d.DriveType -eq 2) { $kind = 'flash' }
+  elseif ($d.DriveType -eq 4) { $kind = 'nas' }
+  elseif ($d.DriveType -eq 3) {
+    $kind = 'internal'
+    try { if ("$((Get-Partition -DriveLetter $letter[0] -ErrorAction Stop | Get-Disk -ErrorAction Stop).BusType)" -eq 'USB') { $kind = 'external' } } catch { }
+  }
+  $vol = "$($d.VolumeSerialNumber)".ToLower()
+  if ($d.DriveType -eq 4 -and $d.ProviderName) { $vol = "$($d.ProviderName)".Replace('\', '/').ToLower() }
+  if (-not $vol) { $vol = "$($env:COMPUTERNAME):$letter".ToLower() }
+  @{ vol = $vol; mount = "$letter\"; kind = $kind; label = "$($d.VolumeName)"; total = [long]$d.Size; free = [long]$d.FreeSpace }
+}
+function Read-Folders { if (Test-Path $listFile) { @((Get-Content $listFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } else { @() } }
+function Write-Folders($all) { ConvertTo-Json -InputObject @($all) -Compress | Set-Content $listFile -Encoding UTF8 }
+function Send-Now($c) { # which drives are in this computer now
+  $lines = @(foreach ($d in @(Get-CimInstance Win32_LogicalDisk -ErrorAction SilentlyContinue | Where-Object { $_.Size })) { $x = Get-Drive "$($d.DeviceID)\"; "$($x.vol)`t$($x.mount)" })
+  $lines += @(Read-Folders | Where-Object { $_.path -like '\\*' -and (Test-Path $_.path) } | ForEach-Object { $x = Get-Drive $_.path; "$($x.vol)`t$($x.mount)" })
+  Send-Text $c 'drive&step=now' ($lines -join "`n")
+}
+# Sends one folder. Returns how many files it has.
+function Send-Folder($c, [string]$root, [string]$rel, $d, [string]$name) {
+  $skip = @('node_modules', '__pycache__', '$recycle.bin', 'system volume information', 'appdata', '@eadir'); $top = @('windows', 'program files', 'program files (x86)', 'programdata', 'recovery', 'perflogs')
+  $isDrive = -not $rel; $tab = [char]9; $epoch = [datetime]'1970-01-01'; $count = 0; $run = $null
+  $ask = @{ vol = $d.vol; rel = $rel.Replace('\', '/'); mount = $d.mount; name = $name; kind = $d.kind; total = "$($d.total)"; free = "$($d.free)" } | ConvertTo-Json -Compress
+  $text = New-Object Text.StringBuilder; $todo = New-Object 'Collections.Generic.Stack[object]'; $todo.Push(@($root, ''))
+  $begin = { "$((Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=drive&step=begin" -Headers $c.headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($ask)) -TimeoutSec 60).Content)".Trim() }
+  $part = { foreach ($try in 1..3) { try { Send-Text $c "drive&step=part&run=$run" $text.ToString(); break } catch { if ($try -eq 3) { throw }; Start-Sleep 5 } }; [void]$text.Clear() }
+  while ($todo.Count) {
+    $full, $path = $todo.Pop(); $here = $false
+    try { $items = (New-Object IO.DirectoryInfo $full).GetFileSystemInfos() } catch { continue }
+    foreach ($i in $items) {
+      $n = $i.Name; $a = [int]$i.Attributes
+      if ($n[0] -eq '.' -or ($a -band 1024)) { continue } # hidden by its name, or a link to somewhere else
+      if ($a -band 16) {
+        $low = $n.ToLower()
+        if ($skip -contains $low -or ($isDrive -and -not $path -and $top -contains $low)) { continue }
+        $todo.Push(@($i.FullName, $(if ($path) { "$path/$n" } else { $n }))); continue
+      }
+      if ($isDrive -and -not $path -and $n -match '^(pagefile|swapfile|hiberfil)\.sys$') { continue }
+      if (-not $run) { $run = & $begin; if ($run -notmatch '^\d+$') { throw 'The website did not take it. Try again in a moment.' } }
+      if (-not $here) { [void]$text.Append("D$tab$path`n"); $here = $true }
+      [void]$text.Append("F$tab$($i.Length)$tab$([long]($i.LastWriteTimeUtc - $epoch).TotalSeconds)$tab$n`n"); $count++
+      if ($text.Length -gt 400000) { & $part; $here = $false }
+    }
+  }
+  if (-not $count) { return 0 }
+  if ($text.Length) { & $part }
+  Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=drive&step=end&run=$run&n=$count" -Headers $c.headers -Body '' -TimeoutSec 300 | Out-Null
+  $count
+}
+function Add-Folder($c) {
+  if (-not $Folder) { throw 'Which folder? For example: files-add "E:\" "Blue flash drive"' }
+  if (-not (Test-Path -LiteralPath $Folder -PathType Container)) { throw "There is no folder $Folder" }
+  $root = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Folder)); $d = Get-Drive $root
+  if (-not $d) { throw 'That drive could not be read.' }
+  $rel = $(if ($root.Length -gt $d.mount.Length) { $root.Substring($d.mount.Length).Trim('\') } else { '' })
+  $name = $(if ($Label) { $Label } elseif ($rel) { Split-Path $rel -Leaf } elseif ($d.label) { $d.label } else { "Disk $($d.mount.Substring(0, 2)) of $($c.name)" })
+  Write-Host "Listing $root. This can take a few minutes for a large drive."
+  $n = Send-Folder $c $root $rel $d $name
+  if (-not $n) { throw 'There are no files in there that can be listed.' }
+  Write-Folders (@(Read-Folders | Where-Object { -not ($_.vol -eq $d.vol -and $_.rel -eq $rel) }) + @{ vol = $d.vol; rel = $rel; path = $root; at = [long]([datetime]::UtcNow - [datetime]'1970-01-01').TotalSeconds })
+  try { Send-Now $c } catch { }
+  "Done, $n files. It is on the website under Drives. While this drive is connected, the list is renewed once a day."
+}
+# Once a day, every listed folder whose drive is here. Runs apart from the rest, because it can take a while.
+function Update-Folders($c) {
+  $one = New-Object Threading.Mutex($false, 'QuestBaseFiles')
+  try { if (-not $one.WaitOne(0)) { return } } catch [Threading.AbandonedMutexException] { }
+  $now = [long]([datetime]::UtcNow - [datetime]'1970-01-01').TotalSeconds
+  $here = @(Get-CimInstance Win32_LogicalDisk | Where-Object { $_.Size } | ForEach-Object { Get-Drive "$($_.DeviceID)\" })
+  foreach ($f in @(Read-Folders)) {
+    if ($now - [long]$f.at -lt 86400) { continue }
+    $d = $(if ($f.path -like '\\*') { Get-Drive $f.path } else { @($here | Where-Object { $_.vol -eq $f.vol })[0] })
+    if (-not $d) { continue }
+    $root = $d.mount + $f.rel
+    if (-not (Test-Path -LiteralPath $root)) { continue }
+    try { if (Send-Folder $c $root $f.rel $d '') { Write-Folders @(Read-Folders | ForEach-Object { if ($_.vol -eq $f.vol -and $_.rel -eq $f.rel) { $_.at = $now }; $_ }) } } catch { }
+  }
+}
+
 # Has nobody used this computer for 5 minutes, with no Steam game open? Only then is it given
 # work that can wait.
 function Test-Idle {
@@ -259,7 +350,7 @@ function Start-Loop {
   if (-not $c) { throw 'Not connected yet.' }
   $body = Join-Path $dir 'task.tmp'; $answer = Join-Path $dir 'answer.tmp'
   if (Test-Path $sshOn) { Remove-SshList }
-  $last = [datetime]::MinValue; $checked = [datetime]::MinValue; $acted = [datetime]::MinValue; $wait = 5
+  $last = [datetime]::MinValue; $checked = [datetime]::MinValue; $acted = [datetime]::MinValue; $listed = [datetime]::MinValue; $wait = 5
   while ($true) {
     if (((Get-Date) - $checked).TotalSeconds -ge 1800) {
       $checked = Get-Date
@@ -270,6 +361,11 @@ function Start-Loop {
       }
     }
     if ((Test-Path $actFile) -and ((Get-Date) - $acted).TotalSeconds -ge 600) { $acted = Get-Date; try { Send-Activity $c } catch { } }
+    if ((Test-Path $listFile) -and ((Get-Date) - $listed).TotalSeconds -ge 300) {
+      $listed = Get-Date; try { Send-Now $c } catch { }
+      $old = [long]([datetime]::UtcNow - [datetime]'1970-01-01').TotalSeconds - 86400
+      if (@(Read-Folders | Where-Object { [long]$_.at -lt $old })) { Start-Process powershell.exe -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$app`" files-now" -WindowStyle Hidden }
+    }
     try {
       if (((Get-Date) - $last).TotalSeconds -ge 300) {
         $tags = ''
@@ -320,6 +416,15 @@ switch ($Action) {
     try { Send-Activity $c; 'App time is sent every 10 minutes, starting with the last 30 days.' } catch { "$($_.Exception.Message)" }
   }
   'activity-off' { Remove-Item $actFile, $actDay, $vidDay -ErrorAction SilentlyContinue; 'App time is no longer sent. What was sent stays on the website.' }
+  'files-add' { $c = Get-Config; if (-not $c) { throw 'Connect this computer to the website first.' }; Add-Folder $c }
+  'files-now' { $c = Get-Config; if ($c) { Update-Folders $c } }
+  'files-list' { $l = @(Read-Folders); if ($l) { $l | ForEach-Object { $_.path } } else { 'No folder is listed yet.' } }
+  'files-off' {
+    $was = @(Read-Folders); $left = @($was | Where-Object { $_.path.TrimEnd('\') -ne $Folder.TrimEnd('\') })
+    if ($left.Count -eq $was.Count) { throw 'That folder is not listed. See: files-list' }
+    if ($left) { Write-Folders $left } else { Remove-Item $listFile }
+    'It is no longer renewed. The last list stays on the website until you delete it there.'
+  }
   'uninstall' { Stop-Helper; if (Test-Path $sshOn) { Remove-SshList } Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; 'Removed. Also press Disconnect on the website.' }
-  default { Get-Content $PSCommandPath -TotalCount 12 }
+  default { Get-Content $PSCommandPath -TotalCount 14 }
 }

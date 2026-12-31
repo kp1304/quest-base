@@ -1,6 +1,6 @@
 <?php
 // Where helpers call in. A helper can fetch its own AI tasks, send answers, and
-// send its own scan and app time. It cannot read your items, and this file never sends commands.
+// send its own scan, app time and lists of files. It cannot read your items, and this file never sends commands.
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/day.php';
@@ -116,6 +116,9 @@ switch ($do) {
     case 'quarters': // the same, by quarter of an hour
     case 'activity': // app time, only from a computer where you turned it on
         activity($host);
+
+    case 'drive': // names, sizes and dates of the files in a folder you chose there
+        drive_step($host);
 
     case 'scan':
         $in = body(262144);

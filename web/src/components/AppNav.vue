@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The same groups everywhere: a side bar that folds to icons, and on a phone three large tabs plus Add.
-import { Bell, CalendarDays, Castle, ContactRound, Cpu, Flag, FolderOpen, KeyRound, ListTodo, Package, PanelLeftClose, PanelLeftOpen, Plus, Server, Settings } from '@lucide/vue'
+import { Bell, CalendarDays, Castle, ContactRound, Cpu, Flag, FolderOpen, HardDrive, KeyRound, ListTodo, Package, PanelLeftClose, PanelLeftOpen, Plus, Server, Settings } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -13,7 +13,7 @@ interface Link { page: Page, name: string, icon: any }
 const HOME: Link = { page: 'base', name: 'Base', icon: Castle }
 const GROUPS: { name: string, icon: any, links: Link[] }[] = [
   { name: 'Plan', icon: ListTodo, links: [{ page: 'quests', name: 'Quests', icon: Flag }, { page: 'day', name: 'My day', icon: CalendarDays }, { page: 'upkeep', name: 'Upkeep', icon: Bell }] },
-  { name: 'Things', icon: Package, links: [{ page: 'gear', name: 'Gear', icon: Cpu }, { page: 'homelab', name: 'Homelab', icon: Server }, { page: 'keys', name: 'SSH keys', icon: KeyRound }, { page: 'files', name: 'Files', icon: FolderOpen }, { page: 'contacts', name: 'Contacts', icon: ContactRound }, { page: 'settings', name: 'Settings', icon: Settings }] },
+  { name: 'Things', icon: Package, links: [{ page: 'gear', name: 'Gear', icon: Cpu }, { page: 'homelab', name: 'Homelab', icon: Server }, { page: 'keys', name: 'SSH keys', icon: KeyRound }, { page: 'files', name: 'Files', icon: FolderOpen }, { page: 'drives', name: 'Drives', icon: HardDrive }, { page: 'contacts', name: 'Contacts', icon: ContactRound }, { page: 'settings', name: 'Settings', icon: Settings }] },
 ]
 const SIDE: { name: string, links: Link[] }[] = [{ name: '', links: [HOME] }, GROUPS[0], { ...GROUPS[1], links: GROUPS[1].links.slice(0, -1) }, { name: '', links: GROUPS[1].links.slice(-1) }]
 const open = ref(''), group = computed(() => GROUPS.find(g => g.name === open.value))

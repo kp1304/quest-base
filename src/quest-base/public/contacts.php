@@ -19,7 +19,7 @@ function contacts_op(array $in): void
             foreach ([...array_keys($save), ...$drop] as $id) {
                 is_scalar($id) && preg_match('/\A[\w-]{1,60}\z/', (string) $id) || out(422, ['error' => 'Bad contact']);
             }
-            db()->beginTransaction();
+            db()->exec('BEGIN IMMEDIATE'); // waits its turn before reading, so another writer cannot get in between
             foreach ($save as $id => $c) {
                 is_array($c) && is_string($c['name'] ?? null) || out(422, ['error' => 'A contact needs a name']);
                 q('INSERT INTO contacts VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data', [(string) $id, json_encode($c, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
@@ -27,7 +27,7 @@ function contacts_op(array $in): void
             foreach ($drop as $id) {
                 q('DELETE FROM contacts WHERE id = ?', [(string) $id]);
             }
-            db()->commit();
+            db()->exec('COMMIT');
             out(200, ['ok' => true]);
 
         case 'contacts_nc': // every address book in your Nextcloud, as vCard text
