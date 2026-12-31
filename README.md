@@ -215,8 +215,10 @@ Everybody from all your phones and mail accounts in one list. Press **Import**, 
 
 Everything with a date is on one page: licences, domains, rented servers, maintenance, warranties and SSH keys. What is late comes first, then the next 30 days. The same things show up on the dashboard.
 
+- **To do** holds maintenance, warranties and your own reminders. Those have a tick.
+- **What runs out** holds licences, domains, rented servers and SSH keys. They are not tasks, so they have no tick. When the date is near or missing, a button says what you can do: **Renewed**, **New date**, **Set date** or **Checked**.
 - A licence, domain or server has a term: you renew it, it renews by itself, it ends on a date, or it is perpetual. **Renewed** moves the date on.
-- One that you have to renew, or that ends, is pointed out on the dashboard 1 month, 1 week, 3 days and 1 day before. **Later** puts it away until the next one. Perpetual things and those that renew by themselves are not.
+- One that you have to renew, or that ends, is pointed out on the dashboard 1 month, 1 week, 5 days and 1 day before. So is a warranty, or another reminder of the kind Renewal. **Later** puts it away until the next one. Perpetual things and those that renew by themselves are not.
 - **Remind me yearly** adds a yearly look at every SSH key. Change it per key. **Checked today** starts the year again.
 - Dates are always yyyy-mm-dd.
 

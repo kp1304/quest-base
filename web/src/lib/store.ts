@@ -101,10 +101,11 @@ export const toggleDone = (id: string) => {
   const n = finish(v)
   change([[id, n]], v.t === 'quest' ? `${LINES[v.line]} complete: ${v.name}` : `${v.name} done.${n.closed ? '' : ' Next: ' + n.due + '.'}`)
 }
-export const nudges = computed(() => gear.value.map(x => ({ x, nudge: nudgeOf(x)! })).filter(n => n.nudge).sort((a, b) => a.nudge.left - b.nudge.left))
+export const nudges = computed(() => [...gear.value, ...upkeep.value].map(x => ({ x, nudge: nudgeOf(x)! })).filter(n => n.nudge).sort((a, b) => a.nudge.left - b.nudge.left))
 export const putOff = (id: string) => { const v = app.items[id], n = nudgeOf(v); if (n) change([[id, { ...v, later: n.key }]], n.left > 1 ? `You will hear about ${v.name} again before it ends.` : `Put away. ${v.name} stays under Upkeep.`) }
-/** Renewed: it now runs for one more period. */
+/** Renewed: it now runs for one more period. A reminder is simply done. */
 export const renew = (id: string) => {
+  if (app.items[id]?.t === 'upkeep') return toggleDone(id)
   const v = app.items[id], expires = addMonths(endOf(v) || today(), v.every)
   change([[id, { ...v, expires }]], `${v.name} now runs until ${expires}.`)
 }

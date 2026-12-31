@@ -73,17 +73,20 @@ export const stateOf = (x: Item): Lamp => {
   if (x.term === 'ends' && d && days(d) < -30) return 'ok' // over and done with
   return !d ? 'ask' : days(d) < 0 ? 'late' : days(d) <= 30 ? 'soon' : 'ok'
 }
-/* Something that runs out is pointed out four times: a month, a week, three days and a day before.
+/* Something that runs out is pointed out four times: a month, a week, five days and a day before.
+   That goes for licences, domains and rented servers, and for a warranty or other renewal reminder.
    Perpetual things never are, and what renews by itself only needs a look, so it stays in the list. */
-export const NUDGES: [number, string][] = [[1, '1 day'], [3, '3 days'], [7, '1 week'], [30, '1 month']]
+export const NUDGES: [number, string][] = [[1, '1 day'], [5, '5 days'], [7, '1 week'], [30, '1 month']]
+export const NUDGE_TEXT = [...NUDGES].reverse().map(n => n[1]).join(', ').replace(/, (?=[^,]*$)/, ' and ')
+const nudged = (v: Item) => v.t === 'upkeep' ? v.kind === 'renewal' && !v.closed : isTermed(v) && !['auto', 'perpetual'].includes(v.term)
 /** The reminder that counts now, or nothing. Putting it off lasts until the next one. */
 export const nudgeOf = (v: Item): { key: string, left: number } | null => {
-  if (!isTermed(v) || v.term === 'auto' || v.term === 'perpetual') return null
-  const d = endOf(v), left = d ? days(d) : 99, step = left < 0 ? 0 : NUDGES.find(n => left <= n[0])?.[0], key = `${d}:${step}`
+  if (!nudged(v)) return null
+  const d = dateOf(v), left = d ? days(d) : 99, step = left < 0 ? 0 : NUDGES.find(n => left <= n[0])?.[0], key = `${d}:${step}`
   return !d || step === undefined || left < -30 || v.later === key ? null : { key, left }
 }
 /** The dates it will be pointed out on. */
-export const nudgeDates = (v: Item): string[] => !isTermed(v) || ['auto', 'perpetual'].includes(v.term) || !endOf(v) ? [] : [...NUDGES].reverse().map(n => stamp(new Date(new Date(endOf(v) + 'T12:00').getTime() - n[0] * 864e5)))
+export const nudgeDates = (v: Item): string[] => !nudged(v) || !dateOf(v) ? [] : [...NUDGES].reverse().map(n => stamp(new Date(new Date(dateOf(v) + 'T12:00').getTime() - n[0] * 864e5)))
 
 export const isDone = (q: Item) => !!q.done && (q.line !== 'daily' || q.done === today())
 export const isAuto = (host?: string) => /^phone-[0-9a-f]{8}$/.test(host || '')
@@ -135,7 +138,7 @@ export const clean = (t: string, v: any, old: any = {}): Item => {
     return { ...b, asset: s(o.asset), made: date(o.made), every: Math.max(0, Math.min(120, Math.round(+o.every) || 0)), pub: m ? [m[1], m[2], (m[3] || '').replace(/[^\w@.\-+:, ]/g, '')].join(' ').trim() : '' }
   }
   if (t === 'upkeep')
-    return { ...b, kind: pick(o.kind, ['renewal', 'maintenance'], 'maintenance'), asset: s(o.asset), due: date(o.due), every: Math.max(0, Math.min(120, Math.round(+o.every) || 0)), times: Math.max(0, +old.times || +o.times || 0), closed: date(o.closed) }
+    return { ...b, kind: pick(o.kind, ['renewal', 'maintenance'], 'maintenance'), asset: s(o.asset), due: date(o.due), every: Math.max(0, Math.min(120, Math.round(+o.every) || 0)), times: Math.max(0, +old.times || +o.times || 0), closed: date(o.closed), later: s(o.later, 20) }
   return { ...b, t: 'quest', line: pick(o.line, Object.keys(LINES), o.size === 'boss' ? 'main' : o.side === 'hobby' ? 'hobby' : 'side'), due: date(o.due), done: date(o.done), steps: (Array.isArray(o.steps) ? o.steps : []).slice(0, 30).map((x: any) => typeof x === 'string' ? { n: s(x), d: false } : { n: s(x?.n), d: !!x?.d }).filter((x: any) => x.n) }
 }
 

@@ -7,6 +7,7 @@ export const fixtures = (): Items => ({
   srv: clean('asset', { name: 'Example server', kind: 'server', where: 'Closet', spec: { cpu: '4 cores', ram: '16 GB' } }),
   dom: clean('asset', { name: 'example.com', kind: 'domain', term: 'auto', expires: addMonths(today(), 1), every: 12, where: 'Example registrar' }),
   lic: clean('asset', { name: 'Example Office', kind: 'license', term: 'perpetual', asset: 'pc' }),
+  rent: clean('asset', { name: 'Example hosting', kind: 'domain', term: 'manual', expires: today(), every: 12, where: 'Example host' }),
   phone: clean('asset', { name: 'My phone', kind: 'phone', spec: { model: 'Example 12', os: 'Android 16', ram: '12 GB' } }),
   late: clean('upkeep', { name: 'Clean the dust filters', kind: 'maintenance', asset: 'pc', due: addMonths(today(), -1), every: 3 }),
   soon: clean('upkeep', { name: 'Update the server', kind: 'maintenance', asset: 'srv', due: today(), every: 1 }),
