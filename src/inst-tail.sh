@@ -46,6 +46,16 @@ if [ "$mode" = updates ] || [ -z "$(val QUEST_REPO)" ]; then
   echo "Whoever controls that GitHub account then decides what runs here, so keep 2-step login on for it."
   if yes "Turn on automatic updates?"; then put QUEST_REPO "$repo"; else put QUEST_REPO off; fi
 fi
+if [ "$mode" = videos ]; then
+  if [ "$(val QUEST_VIDEOS)" = on ]; then
+    yes "Videos are on. Turn them off?" && put QUEST_VIDEOS off
+  else
+    python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || die "yt-dlp needs Python 3.10 or newer."
+    echo; echo "This fetches yt-dlp and Deno from their own GitHub pages, about 100 MB, and looks for newer ones every day."
+    echo "They run as a separate user that cannot reach your data or your home network."
+    if yes "Turn on videos?"; then bash "$app/system/tools.sh" || die "yt-dlp could not be fetched. The reason is above."; put QUEST_VIDEOS on; fi
+  fi
+fi
 systemctl stop quest-web 2>/dev/null || true
 port=$(val QUEST_PORT); port=${port:-8088}; sleep 0.5
 if [ "$mode" = auto ] && (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then die "port $port is taken by something else."; fi
@@ -61,13 +71,22 @@ done
 install -d -o quest -g quest -m 750 /run/quest-web
 /usr/sbin/apache2 -t -f "$app/system/apache.conf" 2>&1 | grep -v '^Syntax OK' || true
 cp "$app/system/quest-update.service" "$app/system/quest-update.timer" /etc/systemd/system/
+if [ "$(val QUEST_VIDEOS)" = on ]; then
+  # Names are looked up here, or at the server that this machine asks. Only that one may be in your own network.
+  dns=$(awk '$1=="nameserver"&&$2~/^[0-9.]+$/&&$2!~/^127\./{printf " %s",$2}' /etc/resolv.conf 2>/dev/null || true)
+  sed "s|__DNS__|$dns|" "$app/system/quest-video@.service" > /etc/systemd/system/quest-video@.service
+  cp "$app/system/quest-video.socket" "$app/system/quest-tools.service" "$app/system/quest-tools.timer" /etc/systemd/system/
+fi
 systemctl daemon-reload
+if [ "$(val QUEST_VIDEOS)" = on ]; then systemctl enable quest-video.socket quest-tools.timer >/dev/null 2>&1; systemctl restart quest-video.socket quest-tools.timer || echo "Videos did not start. See: journalctl -u quest-video.socket"
+elif [ -f /etc/systemd/system/quest-video.socket ]; then systemctl disable --now quest-video.socket quest-tools.timer >/dev/null 2>&1 || true; rm -f /etc/systemd/system/quest-video* /etc/systemd/system/quest-tools.*; rm -rf "$app/tools"; systemctl daemon-reload; fi
 systemctl enable quest-php quest-web >/dev/null 2>&1
 systemctl restart quest-php && systemctl restart quest-web || { journalctl -u quest-php -u quest-web -n 30 --no-pager; die "a service did not start. The log is above."; }
 code=000; for i in $(seq 20); do code=$(curl -s -H 'X-Quest: 1' -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/api.php" || true); [ "$code" = 401 ] && break; sleep 0.5; done
 [ "$code" = 401 ] || { journalctl -u quest-php -u quest-web -n 30 --no-pager; die "Quest base did not start properly (answer: $code). The log is above."; }
 if [ $reset = 1 ]; then runuser -u quest -- php -r '(new PDO("sqlite:/var/lib/quest-base/quest.sqlite"))->exec("DELETE FROM sessions; DELETE FROM passkeys; DELETE FROM settings WHERE name = \"totp_step\"; DELETE FROM login_tries");'; echo "Every device is signed out and all passkeys are removed."; fi
 if [ "$(val QUEST_REPO)" != off ]; then systemctl enable --now quest-update.timer >/dev/null 2>&1; echo "Automatic updates are on."; else systemctl disable --now quest-update.timer >/dev/null 2>&1 || true; echo "Automatic updates are off."; fi
+[ "$mode" != videos ] || { echo "Videos are $(val QUEST_VIDEOS | sed 's/^$/off/')."; exit 0; }
 [ "$mode" != auto ] || { echo "Now running version $VERSION."; exit 0; }
 echo "Quest base is running, asks for a login, and starts by itself after a reboot."
 

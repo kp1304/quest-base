@@ -2,7 +2,7 @@
 // /personal/gear/new-asset. Where the page cannot have addresses of its own, the same goes after a #.
 import { reactive, readonly, ref } from 'vue'
 
-export const PAGES = ['base', 'quests', 'gear', 'day', 'news', 'files', 'servers', 'upkeep', 'keys', 'contacts', 'drives', 'sort', 'settings'] as const
+export const PAGES = ['base', 'quests', 'gear', 'day', 'news', 'files', 'servers', 'upkeep', 'keys', 'contacts', 'drives', 'videos', 'sort', 'settings'] as const
 export type Page = typeof PAGES[number]
 export type Mode = 'view' | 'edit' | 'new'
 const state = reactive({ page: 'base' as Page, id: '', type: '', mode: 'view' as Mode, filter: 'all' })

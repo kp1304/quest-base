@@ -3,6 +3,7 @@
 #   sudo bash quest-install.sh                         install, or update an earlier install
 #   sudo bash quest-install.sh login                   new password and authenticator, removes passkeys and signs out every device
 #   sudo bash quest-install.sh updates                 turn automatic updates on or off
+#   sudo bash quest-install.sh videos                  fetch videos from other sites with yt-dlp; again to turn it off
 #   sudo bash quest-install.sh remove                  remove it, keeping your data
 #   bash quest-install.sh check https://quest.you.com  test the public address afterwards
 #
@@ -45,11 +46,11 @@ echo "Quest base installer, version $VERSION"
 app=/opt/quest-base; env=/etc/quest-base/quest.env
 
 if [ "${1:-}" = remove ]; then
-  systemctl disable --now quest-update.timer quest-web quest-php 2>/dev/null || true
-  rm -f /etc/systemd/system/quest-update.* /etc/systemd/system/quest-web.service /etc/systemd/system/quest-php.service; systemctl daemon-reload
+  systemctl disable --now quest-update.timer quest-tools.timer quest-video.socket quest-web quest-php 2>/dev/null || true
+  rm -f /etc/systemd/system/quest-update.* /etc/systemd/system/quest-tools.* /etc/systemd/system/quest-video* /etc/systemd/system/quest-web.service /etc/systemd/system/quest-php.service; systemctl daemon-reload
   rm -rf "$app"; echo "Removed. Your data is still in /var/lib/quest-base and your password in /etc/quest-base."; exit 0
 fi
-case ${1:-} in ''|login|updates|auto) ;; *) die "unknown word: $1";; esac
+case ${1:-} in ''|login|updates|videos|auto) ;; *) die "unknown word: $1";; esac
 
 say "1. Packages"
 command -v apt-get >/dev/null || die "this script is for Ubuntu or Debian."
@@ -64,6 +65,8 @@ if [ $fresh_fpm = 0 ]; then
   v=$(fpm); v=${v#/usr/sbin/php-fpm}
   for x in cli sqlite3 mbstring; do has "php$v-$x" || need+=("php$v-$x"); done
 fi
+videos=$(sed -n 's/^QUEST_VIDEOS=//p' "$env" 2>/dev/null | tail -n 1)
+if [ "$mode" = videos ] && [ "$videos" != on ]; then for x in ffmpeg python3; do command -v $x >/dev/null || need+=($x); done; fi
 if [ ${#need[@]} -gt 0 ]; then
   yes "Install ${need[*]} with apt?" || die "those packages are needed."
   # Keep a new Apache from starting its own public page on port 80.

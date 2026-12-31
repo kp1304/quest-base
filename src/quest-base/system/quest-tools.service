@@ -1,0 +1,8 @@
+[Unit]
+Description=Keep yt-dlp for Quest base up to date
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/quest-base/system/tools.sh

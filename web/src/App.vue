@@ -29,6 +29,7 @@ import DrivesPage from '@/pages/DrivesPage.vue'
 import FilesPage from '@/pages/FilesPage.vue'
 import ServersPage from '@/pages/ServersPage.vue'
 import NewsPage from '@/pages/NewsPage.vue'
+import VideosPage from '@/pages/VideosPage.vue'
 import ListPage from '@/pages/ListPage.vue'
 import SettingsPage from '@/pages/SettingsPage.vue'
 import SortPage from '@/pages/SortPage.vue'
@@ -53,6 +54,7 @@ watch([() => route.id, () => app.ready], () => { const s = sideOf(app.items[rout
           <BasePage v-if="route.page === 'base'" />
           <DayPage :key="area" v-else-if="route.page === 'day'" />
           <NewsPage :key="area" v-else-if="route.page === 'news'" />
+          <VideosPage v-else-if="route.page === 'videos'" />
           <ContactsPage :key="area" v-else-if="route.page === 'contacts'" />
           <DrivesPage :key="area" v-else-if="route.page === 'drives'" />
           <FilesPage :key="area" v-else-if="route.page === 'files'" />

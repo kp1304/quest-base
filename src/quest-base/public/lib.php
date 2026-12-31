@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/drives.php';
 require_once __DIR__ . '/news.php';
 require_once __DIR__ . '/clouds.php';
+require_once __DIR__ . '/grab.php';
 
 function out(int $code, mixed $body): never
 {
@@ -184,6 +185,7 @@ function db(): PDO
     drive_tables($pdo);
     news_tables($pdo);
     cloud_tables($pdo);
+    grab_tables($pdo);
     $pdo->exec('CREATE TABLE IF NOT EXISTS ai_log (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, host TEXT NOT NULL, model TEXT NOT NULL, kind TEXT NOT NULL, seconds INTEGER NOT NULL, result TEXT NOT NULL)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS contacts (id TEXT PRIMARY KEY, data TEXT NOT NULL)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)');

@@ -1,0 +1,14 @@
+[Unit]
+Description=Quest base videos
+
+[Socket]
+ListenStream=/run/quest-video.sock
+SocketUser=root
+SocketGroup=quest
+SocketMode=0660
+Accept=yes
+# Three at a time. A fourth waits its turn with a clear message.
+MaxConnections=3
+
+[Install]
+WantedBy=sockets.target

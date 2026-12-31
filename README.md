@@ -107,6 +107,18 @@ On **Files**, press **Add a Synology**. It shows the two steps to do on the NAS:
 - If the NAS gets a new certificate, disconnect it here and add it again.
 - Personal and work each have their own places.
 
+### Videos, straight to your device
+
+**Videos** fetches a video from YouTube or [many other sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md) with yt-dlp. It passes through your server to the phone or computer you are holding, and is not kept on the way. Switch it on once, on the server:
+
+    sudo bash quest-install.sh videos
+
+- The website never runs a program itself. It asks `quest-video.socket`, which starts `system/video.py` as a user that exists only for that moment. It cannot read your data or reach your home network, and three can run at a time.
+- `quest-tools.timer` looks for a new yt-dlp and Deno every day. A file is only used when its checksum matches the one its makers publish.
+- Picture and sound often come apart. ffmpeg puts them together while they pass, without changing them. Such a file has no size beforehand, so your browser shows no percentage; the page does.
+- “Not on every device” means an iPhone or older TV may not play it.
+- If the site stops halfway, the page says so. Remove that file and try again.
+
 ### News
 
 Open **News** and pick a few sites, or paste the address of any site with a feed. Your server looks at them once an hour and keeps items for three weeks, or for as long as you keep them. Personal and work each have their own sites.
