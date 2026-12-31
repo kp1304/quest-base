@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Your Nextcloud files, laid out with folders on top and files below.
-import { Download, Eye, EyeOff, Folder, FolderInput, FolderPlus, FolderUp, LayoutGrid, List, Pencil, Search as SearchIcon, Settings2, Trash2, Upload, X } from '@lucide/vue'
+import { ArrowDown, ArrowUp, Download, Eye, EyeOff, Folder, FolderInput, FolderPlus, FolderUp, LayoutGrid, List, Pencil, Search as SearchIcon, Settings2, Trash2, Upload, X } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import AppDialog from '@/components/AppDialog.vue'
 import CloudDialog from '@/components/dialogs/CloudDialog.vue'
@@ -32,10 +32,12 @@ const kept = (key: string, first: string) => {
   try { v.value = localStorage.getItem('quest-files-' + key) || first } catch {}
   return computed({ get: () => v.value, set: x => { v.value = x; try { localStorage.setItem('quest-files-' + key, x) } catch {} } })
 }
-const sort = kept('sort', 'name'), layout = kept('layout', 'grid'), dots = kept('dots', '')
+const sort = kept('sort', 'name'), way = kept('way', 'up'), layout = kept('layout', 'grid'), dots = kept('dots', '')
 const hidden = computed(() => (entries.value || []).filter(e => e.name.startsWith('.')).length)
 const shown = computed(() => (entries.value || []).filter(e => (dots.value || !e.name.startsWith('.')) && e.name.toLowerCase().includes(search.value.trim().toLowerCase()))
-  .sort((a, b) => (sort.value === 'new' ? b.at - a.at : sort.value === 'large' ? b.size - a.size : 0) || byName(a, b)))
+  .sort((a, b) => (way.value === 'up' ? 1 : -1) * ((sort.value === 'new' ? a.at - b.at : sort.value === 'large' ? a.size - b.size : 0) || byName(a, b))))
+/* names start at A, the others with the newest or largest */
+const sortBy = (k: string) => { sort.value = k; way.value = k === 'name' ? 'up' : 'down' }
 const folders = computed(() => shown.value.filter(e => e.folder)), files = computed(() => shown.value.filter(e => !e.folder))
 const choices = (e: Entry): Choice[] => [
   { name: e.folder ? 'Download as zip' : 'Download', icon: Download, href: downloadUrl(join(dir.value, e.name), e.folder) },
@@ -130,14 +132,19 @@ const remove = async (e: Entry) => {
     <template v-else-if="cloud">
       <div class="flex flex-wrap items-center gap-3">
         <div class="relative min-w-0 flex-1 basis-full sm:basis-64"><SearchIcon class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" /><Input v-model="search" type="search" placeholder="Search in this folder" aria-label="Search in this folder" class="pl-9" /></div>
-        <div class="w-44 max-sm:flex-1"><NativeSelect v-model="sort" aria-label="Sort by"><option value="name">Name</option><option value="new">Newest first</option><option value="large">Largest first</option></NativeSelect></div>
         <Button variant="secondary" size="icon" :aria-label="layout === 'grid' ? 'Show files as a list' : 'Show files as pictures'" :title="layout === 'grid' ? 'List' : 'Pictures'" @click="layout = layout === 'grid' ? 'list' : 'grid'"><component :is="layout === 'grid' ? List : LayoutGrid" /></Button>
         <Button v-if="hidden" variant="secondary" title="Files that start with a dot" @click="dots = dots ? '' : 'show'"><component :is="dots ? EyeOff : Eye" />{{ dots ? 'Hide' : 'Show' }} {{ hidden }} hidden</Button>
       </div>
-      <nav aria-label="Folder" class="-mx-2 flex min-w-0 flex-wrap items-center text-lg">
-        <Button variant="ghost" class="px-2 text-lg" :aria-current="!dir ? 'page' : undefined" @click="open('')">My files</Button>
-        <template v-for="c in crumbs" :key="c.path"><span aria-hidden="true" class="text-muted-foreground">/</span><Button variant="ghost" class="h-auto min-h-9 max-w-full shrink px-2 text-lg whitespace-normal wrap-anywhere" :aria-current="c.path === dir ? 'page' : undefined" @click="open(c.path)">{{ c.name }}</Button></template>
-      </nav>
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <nav aria-label="Folder" class="-mx-2 flex min-w-0 flex-1 basis-60 flex-wrap items-center text-lg">
+          <Button variant="ghost" class="px-2 text-lg" :aria-current="!dir ? 'page' : undefined" @click="open('')">My files</Button>
+          <template v-for="c in crumbs" :key="c.path"><span aria-hidden="true" class="text-muted-foreground">/</span><Button variant="ghost" class="h-auto min-h-9 max-w-full shrink px-2 text-lg whitespace-normal wrap-anywhere" :aria-current="c.path === dir ? 'page' : undefined" @click="open(c.path)">{{ c.name }}</Button></template>
+        </nav>
+        <div class="flex items-center gap-1">
+          <div class="w-32"><NativeSelect :model-value="sort" aria-label="Sort by" @update:model-value="sortBy(String($event))"><option value="name">Name</option><option value="new">Changed</option><option value="large">Size</option></NativeSelect></div>
+          <Button variant="secondary" size="icon" class="rounded-full" :aria-label="way === 'up' ? 'Sorted upwards. Turn it around' : 'Sorted downwards. Turn it around'" title="Turn the order around" @click="way = way === 'up' ? 'down' : 'up'"><component :is="way === 'up' ? ArrowUp : ArrowDown" /></Button>
+        </div>
+      </div>
 
       <Section v-if="jobs.length" title="Uploading" :description="jobs.length > 6 ? `${jobs.length} to go` : ''">
         <div class="divided">
@@ -153,26 +160,26 @@ const remove = async (e: Entry) => {
       <p v-else-if="!entries" class="text-muted-foreground" role="status">Opening the folder</p>
       <EmptyState v-else-if="!shown.length" art="storage" :title="search ? 'Nothing matches' : hidden ? 'Only hidden files here' : 'This folder is empty'" :text="search ? 'Try another search.' : hidden ? 'Press the eye to see them.' : 'Drop files here, or press Upload files.'" />
       <template v-else>
-        <section v-if="folders.length" class="grid gap-2" aria-label="Folders">
-          <h2 class="text-sm text-muted-foreground">Folders</h2>
-          <div class="fluid-grid gap-3 [--min:14rem]">
-            <div v-for="e in folders" :key="e.name" class="relative flex min-h-14 items-center gap-3 rounded-lg border bg-card py-1 pr-1 pl-4 hover:bg-accent">
-              <Folder class="size-6 shrink-0 fill-current text-shelf" />
-              <button type="button" class="line-clamp-2 min-w-0 flex-1 text-left outline-none wrap-anywhere after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-3 focus-visible:after:ring-ring/50" :title="e.name" @click="open(join(dir, e.name))">{{ e.name }}</button>
+        <section v-if="folders.length" aria-label="Folders">
+          <h2 class="sr-only">Folders</h2>
+          <div class="file-grid">
+            <div v-for="e in folders" :key="e.name" class="relative flex h-13 items-center gap-3 rounded-xl bg-card pl-4 hover:bg-accent max-sm:gap-2 max-sm:pl-3 sm:pr-1">
+              <Folder class="size-5 shrink-0 fill-current text-shelf" />
+              <button type="button" class="min-w-0 flex-1 truncate text-left outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-3 focus-visible:after:ring-ring/50" :title="e.name" @click="open(join(dir, e.name))">{{ e.name }}</button>
               <RowMenu :label="`More for ${e.name}`" :choices="choices(e)" />
             </div>
           </div>
         </section>
-        <section v-if="files.length" class="grid gap-2" aria-label="Files">
-          <h2 class="text-sm text-muted-foreground">Files</h2>
-          <div v-if="layout === 'grid'" class="fluid-grid gap-3 [--min:9.5rem] sm:[--min:13rem]">
-            <div v-for="e in files" :key="e.name" class="relative grid content-start gap-1 rounded-lg border bg-card p-2">
-              <div class="flex items-center">
-                <a :href="downloadUrl(join(dir, e.name))" download class="line-clamp-2 min-w-0 flex-1 pl-1 text-sm outline-none wrap-anywhere after:absolute after:inset-0 after:rounded-lg hover:underline focus-visible:after:ring-3 focus-visible:after:ring-ring/50" :title="`Download ${e.name}`">{{ e.name }}</a>
+        <section v-if="files.length" aria-label="Files">
+          <h2 class="sr-only">Files</h2>
+          <div v-if="layout === 'grid'" class="file-grid">
+            <div v-for="e in files" :key="e.name" class="relative grid min-w-0 content-start rounded-xl bg-card p-2 pt-1 hover:bg-accent">
+              <div class="flex min-w-0 items-center gap-3 pl-2 max-sm:-mr-2 max-sm:gap-2 max-sm:pl-1">
+                <span class="shrink-0 [&>svg]:size-5"><FileIcon :name="e.name" /></span>
+                <a :href="downloadUrl(join(dir, e.name))" download class="min-w-0 flex-1 truncate outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-3 focus-visible:after:ring-ring/50" :title="`Download ${e.name}`" :aria-description="`${sizeText(e.size)}, ${dayOf(e.at)}`">{{ e.name }}</a>
                 <RowMenu :label="`More for ${e.name}`" :choices="choices(e)" />
               </div>
-              <span class="grid aspect-4/3 place-items-center overflow-hidden rounded-md bg-muted [&>svg]:size-14"><FileIcon :name="e.name" :thumb="e.thumb ? thumbUrl(join(dir, e.name), e.at) : ''" /></span>
-              <span class="px-1 text-xs text-muted-foreground">{{ sizeText(e.size) }}, {{ dayOf(e.at) }}</span>
+              <span class="grid aspect-5/4 place-items-center overflow-hidden rounded-lg bg-background [&>svg]:size-16"><FileIcon :name="e.name" :thumb="e.thumb ? thumbUrl(join(dir, e.name), e.at) : ''" /></span>
             </div>
           </div>
           <div v-else class="divided rounded-lg border bg-card px-2">

@@ -77,6 +77,8 @@
 @utility divided { & > :not(:first-child) { border-top-color: var(--border); border-top-left-radius: 0; border-top-right-radius: 0; } }
 /* as many equal columns as fit, each at least --min wide; one column on a phone */
 @utility fluid-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--min, 20rem)), 1fr)); }
+/* folders and files share these columns, so they line up: two on a phone, six on a wide screen */
+@utility file-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(max(13rem, 100% / 6 - 1rem), 1fr)); @media (width < 40rem) { gap: .6rem; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @utility bg-spot { background: linear-gradient(var(--spot-from), var(--spot-to)); }
 @utility bg-hero { background: linear-gradient(var(--hero-from), var(--hero-to)); }
 @utility bg-quest { background: linear-gradient(105deg, var(--quest-from), var(--quest-to) 62%); }
