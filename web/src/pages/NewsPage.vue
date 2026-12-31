@@ -1,0 +1,113 @@
+<script setup lang="ts">
+// News from sites you choose. Works without an AI; with one, it also says what fits you.
+import { CheckCheck, Plus, Sparkles, X } from '@lucide/vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import AppDialog from '@/components/AppDialog.vue'
+import EmptyState from '@/components/EmptyState.vue'
+import FilterBar from '@/components/FilterBar.vue'
+import type { Worker } from '@/components/ModelSelect.vue'
+import ModelSelect from '@/components/ModelSelect.vue'
+import NewsRow from '@/components/NewsRow.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import Section from '@/components/Section.vue'
+import { Button } from '@/components/ui/button'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
+import { Textarea } from '@/components/ui/textarea'
+import { api } from '@/lib/api'
+import type { News, NewsState } from '@/lib/news'
+import { forYou, IDEAS } from '@/lib/news'
+import { goTo } from '@/lib/route'
+import { app, fail, say } from '@/lib/store'
+import { confirm } from '@/lib/ui'
+
+const state = ref<NewsState>(), filter = ref(''), search = ref(''), shown = ref(40)
+const get = (more: Record<string, any> = {}) => api({ op: 'news', ...more }).then(s => { state.value = s }, fail)
+let timer = 0
+onMounted(async () => {
+  if (app.mode !== 'server') return
+  await get(); await get({ fresh: true })
+  timer = window.setInterval(() => { if (!document.hidden && !panel.value) get() }, 60000)
+})
+onUnmounted(() => clearInterval(timer))
+
+const names = computed(() => Object.fromEntries((state.value?.feeds || []).map(f => [f.id, f.name])))
+const fits = computed(() => state.value?.items.filter(forYou) || [])
+// "For you" is where you start once there is something in it.
+const now = computed(() => filter.value || (fits.value.some(n => !n.read) ? 'you' : 'all'))
+const pick = (f: string) => { filter.value = f; shown.value = 40 }
+const list = computed(() => {
+  const t = search.value.trim().toLowerCase()
+  return (state.value?.items || []).filter(n => now.value === 'you' ? forYou(n) : now.value === 'kept' ? n.kept : now.value === 'new' ? !n.read : true).filter(n => !t || `${n.title} ${n.about} ${n.text} ${names.value[n.feed]}`.toLowerCase().includes(t))
+})
+const unread = computed(() => state.value?.items.filter(n => !n.read).length || 0)
+const read = (n: News, on: boolean) => { if (!!n.read === on) return; n.read = +on; api({ op: 'news_read', id: n.id, on }).catch(fail) }
+const keep = (n: News, on: boolean) => { n.kept = +on; api({ op: 'news_keep', id: n.id, on }).catch(fail) }
+const readAll = () => { const id = Math.max(...state.value!.items.map(n => n.id)); state.value!.items.forEach(n => { n.read = 1 }); api({ op: 'news_read', id, all: true }).catch(fail) }
+
+/* the sites */
+const panel = ref(''), url = ref(''), error = ref(''), busy = ref('')
+const ideas = computed(() => IDEAS.filter(i => !state.value?.feeds.some(f => f.name === i.name || f.url === i.url || f.url.includes(new URL(i.url).hostname))))
+const add = async (u: string) => {
+  if (!u.trim() || busy.value) return
+  busy.value = u; error.value = ''
+  try { const had = state.value!.feeds.map(f => f.id); state.value = await api({ op: 'feed_add', url: u }); url.value = ''; say(`Added ${state.value!.feeds.find(f => !had.includes(f.id))?.name}.`) }
+  catch (x: any) { panel.value = 'sites'; error.value = x.message }
+  finally { busy.value = '' }
+}
+const drop = async (id: number, name: string) => { if (await confirm({ title: `Remove ${name}?`, text: 'Its items go too, also the ones you kept.', yes: 'Remove', danger: true })) api({ op: 'feed_off', id }).then(s => { state.value = s }, fail) }
+
+/* what you like */
+const likes = ref(''), worker = ref<Worker>({ host: '', model: '' })
+const openTaste = () => { likes.value = state.value!.likes; worker.value = state.value!.ai || { host: '', model: '' }; panel.value = 'taste' }
+const saveTaste = () => api({ op: 'news_set', ...worker.value, likes: likes.value }).then(s => { state.value = s; panel.value = ''; if (s.ai && s.waiting) say('Your AI starts the next time that computer is idle.') }, fail)
+</script>
+
+<template>
+  <div class="grid gap-5">
+    <PageHeader title="News" description="From sites you choose, without ads or tracking.">
+      <template v-if="state?.feeds.length"><Button variant="secondary" @click="openTaste"><Sparkles />What I like</Button><Button @click="panel = 'sites'; error = ''"><Plus />Sites</Button></template>
+    </PageHeader>
+    <EmptyState v-if="app.mode !== 'server'" art="domain" title="News needs your own server" text="Open Quest base on your server to follow sites." />
+    <p v-else-if="!state" class="text-muted-foreground">Opening the news…</p>
+    <Section v-else-if="!state.feeds.length" title="Pick a few sites to start" description="Your server looks at them once an hour. You can add any site with a news feed.">
+      <div class="divided"><Item v-for="i in ideas" :key="i.url" size="sm" class="px-2"><ItemContent><ItemTitle class="text-base">{{ i.name }}</ItemTitle><ItemDescription>{{ i.about }}</ItemDescription></ItemContent><ItemActions><Button size="sm" variant="secondary" :disabled="!!busy" :aria-label="`Add ${i.name}`" @click="add(i.url)">{{ busy === i.url ? 'Adding…' : 'Add' }}</Button></ItemActions></Item></div>
+      <Button variant="ghost" class="mt-3" @click="panel = 'sites'; error = ''"><Plus />Another site</Button>
+    </Section>
+    <template v-else>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <FilterBar v-model:search="search" :filter="now" :options="[...(fits.length ? [['you', 'For you']] as [string, string][] : []), ['all', 'All'], ['new', 'Unread'], ['kept', 'Kept']]" @update:filter="pick" />
+        <Button v-if="unread" variant="ghost" @click="readAll"><CheckCheck />Mark all as read</Button>
+      </div>
+      <p v-if="state.ai && !state.on" class="text-muted-foreground">Your AI is switched off, so new items are not looked at. <button type="button" class="underline" @click="goTo('settings')">Open Settings</button></p>
+      <p v-else-if="state.ai && state.waiting" class="text-sm text-muted-foreground">{{ state.waiting }} {{ state.waiting === 1 ? 'item waits' : 'items wait' }} for your AI. It works while {{ state.ai.host }} is idle.</p>
+      <Section :title="now === 'you' ? 'For you' : now === 'kept' ? 'Kept' : now === 'new' ? 'Unread' : 'Everything'">
+        <div v-if="list.length" class="divided"><NewsRow v-for="n in list.slice(0, shown)" :key="n.id" :item="n" :site="names[n.feed]" @read="read(n, $event)" @keep="keep(n, $event)" /></div>
+        <p v-else class="px-2 py-3 text-muted-foreground">{{ search ? 'Nothing found.' : now === 'kept' ? 'Keep an item with its menu, and it stays here.' : 'Nothing new.' }}</p>
+        <Button v-if="list.length > shown" variant="ghost" class="mt-2" @click="shown += 40">Show more</Button>
+      </Section>
+    </template>
+
+    <AppDialog v-if="panel === 'sites' && state" open title="Sites" description="Paste the address of a site. Its feed is found for you." @close="panel = ''">
+      <form class="flex items-start gap-2" novalidate @submit.prevent="add(url)">
+        <Field :data-invalid="!!error || undefined" class="gap-1.5"><FieldLabel for="site" class="sr-only">Address of a site</FieldLabel><Input id="site" v-model="url" type="url" inputmode="url" placeholder="laravel-news.com" autocapitalize="none" autocomplete="off" spellcheck="false" :aria-invalid="!!error || undefined" /><FieldError v-if="error">{{ error }}</FieldError></Field>
+        <Button type="submit" :disabled="!!busy || !url.trim()">{{ busy ? 'Looking…' : 'Add' }}</Button>
+      </form>
+      <div v-if="state.feeds.length" class="divided">
+        <Item v-for="f in state.feeds" :key="f.id" size="sm" class="px-0"><ItemContent class="min-w-0"><ItemTitle class="text-base wrap-anywhere">{{ f.name }}</ItemTitle><ItemDescription class="line-clamp-none wrap-anywhere" :class="f.error && 'text-destructive'">{{ f.error ? `${f.error}. It is tried again every hour.` : f.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') }}</ItemDescription></ItemContent><ItemActions><Button type="button" size="icon" variant="ghost" :aria-label="`Remove ${f.name}`" @click="drop(f.id, f.name)"><X /></Button></ItemActions></Item>
+      </div>
+      <section v-if="ideas.length" class="grid gap-2"><h3 class="font-bold">Ideas</h3><div class="flex flex-wrap gap-2"><Button v-for="i in ideas" :key="i.url" type="button" size="sm" variant="secondary" :disabled="!!busy" :title="i.about" @click="add(i.url)"><Plus />{{ i.name }}</Button></div></section>
+      <template #footer><Button type="button" variant="secondary" @click="panel = ''">Close</Button></template>
+    </AppDialog>
+
+    <AppDialog v-if="panel === 'taste'" open title="What I like" description="Your own AI reads each new item and picks what fits. Only the text of the news goes to that computer." @close="panel = ''">
+      <form id="taste" class="grid gap-5" @submit.prevent="saveTaste">
+        <Field class="gap-1.5"><FieldLabel for="likes">I like to read about</FieldLabel><Textarea id="likes" v-model="likes" rows="3" maxlength="600" placeholder="Laravel, self-hosting, space games, working abroad" /><FieldDescription>In your own words, in English or Indonesian. Personal and work each have their own.</FieldDescription></Field>
+        <ModelSelect id="news-model" :chosen="worker" @choose="worker = $event" />
+        <p class="text-sm text-muted-foreground">Warnings about things you use, such as a security problem in Nextcloud, are found without the AI. What the AI may and may not do is under Settings.</p>
+      </form>
+      <template #footer><Button type="submit" form="taste">Save</Button><Button type="button" variant="secondary" @click="panel = ''">Cancel</Button></template>
+    </AppDialog>
+  </div>
+</template>

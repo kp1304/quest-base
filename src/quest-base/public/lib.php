@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/drives.php';
+require_once __DIR__ . '/news.php';
 
 function out(int $code, mixed $body): never
 {
@@ -146,7 +147,7 @@ function db(): PDO
     // Helpers sign in with a token; only its hash is kept here. Times are Unix seconds.
     $pdo->exec("CREATE TABLE IF NOT EXISTS helpers (host TEXT PRIMARY KEY, token_hash TEXT NOT NULL, models TEXT NOT NULL DEFAULT '[]', seen_at INTEGER NOT NULL DEFAULT 0, scanned_at INTEGER NOT NULL DEFAULT 0)");
     $cols = array_column($pdo->query('PRAGMA table_info(helpers)')->fetchAll(), 'name');
-    foreach (['version', 'paired_at', 'activity_at'] as $c) { // added later, so older installs get them here
+    foreach (['version', 'paired_at', 'activity_at', 'ai_off', 'ai_open'] as $c) { // added later, so older installs get them here
         in_array($c, $cols, true) || $pdo->exec("ALTER TABLE helpers ADD COLUMN $c INTEGER NOT NULL DEFAULT 0");
     }
     $pdo->exec('CREATE TABLE IF NOT EXISTS pair_codes (code_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)');
@@ -180,6 +181,8 @@ function db(): PDO
     $pdo->exec('CREATE INDEX IF NOT EXISTS videos_title ON videos (title)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS activity_slots (day TEXT NOT NULL, host TEXT NOT NULL, slot INTEGER NOT NULL, name INTEGER NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY (day, host, slot, name)) WITHOUT ROWID');
     drive_tables($pdo);
+    news_tables($pdo);
+    $pdo->exec('CREATE TABLE IF NOT EXISTS ai_log (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, host TEXT NOT NULL, model TEXT NOT NULL, kind TEXT NOT NULL, seconds INTEGER NOT NULL, result TEXT NOT NULL)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS contacts (id TEXT PRIMARY KEY, data TEXT NOT NULL)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)');
     return $pdo;

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // The dashboard below the shelves: the main quest, what needs attention, and the other quests.
 import { computed } from 'vue'
+import NewsTop from '@/components/NewsTop.vue'
 import ItemRow from '@/components/ItemRow.vue'
 import QuestCard from '@/components/QuestCard.vue'
 import Section from '@/components/Section.vue'
 import { Button } from '@/components/ui/button'
 import { isDone, LINES } from '@/lib/model'
-import { goTo } from '@/lib/route'
+import { area, goTo } from '@/lib/route'
 import { coming, isHere, quests, services } from '@/lib/store'
 
 const line = (k: string) => quests.value.filter(q => q.line === k && !isDone(q) && isHere(q))
@@ -33,5 +34,6 @@ const SHOW = 4
         <div class="divided"><ItemRow v-for="x in l.list.slice(0, SHOW)" :key="x.id" :item="x" hide-line /></div>
       </Section>
     </div>
+    <NewsTop :key="area" />
   </div>
 </template>

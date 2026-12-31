@@ -4,6 +4,7 @@ import { onMounted, ref, watch } from 'vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PasskeyDialog from '@/components/dialogs/PasskeyDialog.vue'
 import Section from '@/components/Section.vue'
+import AiPanel from '@/components/AiPanel.vue'
 import AppDialog from '@/components/AppDialog.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -54,6 +55,7 @@ const loadBackup = () => { error.value = ''; try { restore(paste.value); paste.v
     </Section>
     <Section title="Personal or work" description="Change what belongs to which side, many things at once."><Button variant="secondary" class="mx-2" @click="goTo('sort')">Sort my things</Button></Section>
     <template v-if="app.mode === 'server'">
+      <AiPanel />
       <Section title="Passkeys" description="Sign in with your fingerprint, face or PIN. Add one on each device you use.">
         <template v-if="canPasskey()" #action><Button size="sm" @click="openDialog('passkey')"><KeyRound />Add a passkey</Button></template>
         <p v-if="!canPasskey()" class="px-2 text-muted-foreground">This browser cannot make passkeys. Open this page over https in a recent browser.</p>

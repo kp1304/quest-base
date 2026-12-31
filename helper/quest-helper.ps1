@@ -7,13 +7,14 @@
 #   files-auto   list every drive you plug in by itself, and your own folder; files-auto-off stops that
 #   files-list, files-off FOLDER   which folders are listed, and stop listing one
 #   health      what the disks here say about their own health
+#   ai-on, ai-off   whether this computer may do AI work for the website; off always wins
 #   uninstall   stop and remove the helper
 # It calls out to your website and opens no ports. It lists Ollama
 # models, passes AI tasks to Ollama on this computer, and sends a scan. After activity-on
 # it also sends app time, and after files-add or files-auto a list of file names and the health of its disks. It cannot run commands for the website. With -Updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys.
 param([Parameter(Position = 0)][string]$Action = 'help', [Parameter(Position = 1)][string]$Folder, [Parameter(Position = 2)][string]$Label, [string]$Url, [string]$Code, [string]$CfId, [string]$CfSecret, [string]$Name, [string]$Updates, [switch]$Ssh)
-$ver = 12
+$ver = 13
 $raw = 'https://raw.githubusercontent.com'
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -27,6 +28,7 @@ $vidDay = Join-Path $dir 'videos-sent'
 $listFile = Join-Path $dir 'files.json'
 $skipFile = Join-Path $dir 'files-skip.json'
 $autoFile = Join-Path $dir 'files-auto'
+$aiOff = Join-Path $dir 'ai-off'
 $healthFile = Join-Path $dir 'health-sent'
 $app = Join-Path $dir 'quest-helper.ps1'
 $cfgFile = Join-Path $dir 'config.json'
@@ -352,10 +354,48 @@ function Update-Folders($c, [switch]$Loud) {
   }
 }
 
-# Has nobody used this computer for 5 minutes, with no Steam game open? Only then is it given
+# What your own AI may do is checked here as well, so this computer stays safe even if the website is
+# taken over. The AI only ever gets text and gives text back: this helper never runs what it says.
+function Get-Refusal([string]$file, [string[]]$models) { # why a task is not passed on, or nothing when it is fine
+  if (Test-Path $aiOff) { return 'AI is switched off on this computer' }
+  if ((Get-Item $file).Length -gt 400000) { return 'This computer refused a task that is too long' }
+  try { $t = [IO.File]::ReadAllText($file) | ConvertFrom-Json } catch { return 'This computer refused a task it could not read' }
+  $odd = @($t.PSObject.Properties | ForEach-Object { $_.Name } | Where-Object { $_ -cnotin 'model', 'stream', 'think', 'keep_alive', 'format', 'options', 'messages' }) + @($t.messages | ForEach-Object { $_.PSObject.Properties } | ForEach-Object { $_.Name } | Where-Object { $_ -cnotin 'role', 'content' })
+  if ($odd.Count) { return 'This computer refused a task that is more than text' }
+  if (-not $t.model -or $t.model -match 'cloud') { return 'This computer refused a model that does not run here' }
+  if ($models -cnotcontains $t.model) { return "The model $($t.model) is not on this computer" }
+  foreach ($k in @(@('num_ctx', 16384), @('num_predict', 4000))) { $n = $t.options.($k[0]); if ("$n" -notmatch '^\d+$' -or [long]$n -le 0 -or [long]$n -gt $k[1]) { return 'This computer refused a task without a limit' } }
+}
+
+# Passes one task to Ollama. Work that can wait stops as soon as you are back.
+function Invoke-Task([string]$in, [string]$out, [string[]]$models, [bool]$rest) {
+  $why = Get-Refusal $in $models
+  if (-not $why) {
+    $web = New-Object Net.WebClient; $web.Headers['Content-Type'] = 'application/json'; $end = (Get-Date).AddSeconds(600)
+    try {
+      $task = $web.UploadDataTaskAsync([Uri]"$ollama/api/chat", 'POST', [IO.File]::ReadAllBytes($in))
+      while (-not ([IAsyncResult]$task).AsyncWaitHandle.WaitOne(2000)) {
+        if ($rest -and -not (Test-Idle)) { $why = 'Stopped, because this computer was needed' } elseif ((Get-Date) -gt $end) { $why = 'Ollama took over 10 minutes' }
+        if ($why) { $web.CancelAsync(); break }
+      }
+      if (-not $why) {
+        if ("$($task.Status)" -eq 'RanToCompletion' -and $task.Result.Length -le 1000000) { [IO.File]::WriteAllBytes($out, $task.Result); return }
+        $why = 'Ollama is not answering on this computer'
+        try { $s = (New-Object IO.StreamReader $task.Exception.InnerException.Response.GetResponseStream()).ReadToEnd(); if ($s -match '^\s*\{') { [IO.File]::WriteAllText($out, $s); return } } catch { }
+      }
+    } catch { $why = 'Ollama is not answering on this computer' } finally { $web.Dispose() }
+  }
+  [IO.File]::WriteAllText($out, (@{ error = $why } | ConvertTo-Json -Compress))
+}
+
+# Can other devices reach Ollama on this computer? Anyone who can may use it, or remove its models.
+function Test-Open { [bool]@(Get-NetTCPConnection -LocalPort 11434 -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -notin '127.0.0.1', '::1' }).Count }
+
+# Has nobody used this computer for 5 minutes, with no Steam game open and on mains power? Only then is it given
 # work that can wait.
 function Test-Idle {
   try {
+    if (@(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Where-Object { $_.BatteryStatus -eq 1 }).Count) { return $false }
     if ([int](Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).RunningAppID) { return $false }
     if (-not ('QuestIdle' -as [type])) {
       Add-Type 'using System; using System.Runtime.InteropServices; public static class QuestIdle {
@@ -405,7 +445,7 @@ function Start-Loop {
   if (-not $c) { throw 'Not connected yet.' }
   $body = Join-Path $dir 'task.tmp'; $answer = Join-Path $dir 'answer.tmp'
   if (Test-Path $sshOn) { Remove-SshList }
-  $last = [datetime]::MinValue; $checked = [datetime]::MinValue; $acted = [datetime]::MinValue; $listed = [datetime]::MinValue; $drives = ''; $wait = 5
+  $last = [datetime]::MinValue; $checked = [datetime]::MinValue; $acted = [datetime]::MinValue; $listed = [datetime]::MinValue; $drives = ''; $wait = 5; $models = @(); $hour = -1; $worked = 0
   while ($true) {
     if (((Get-Date) - $checked).TotalSeconds -ge 1800) {
       $checked = Get-Date
@@ -428,23 +468,24 @@ function Start-Loop {
     try {
       if (((Get-Date) - $last).TotalSeconds -ge 300) {
         $tags = ''
-        try { $tags = (Invoke-WebRequest -UseBasicParsing "$ollama/api/tags" -TimeoutSec 5).Content } catch { }
+        if (-not (Test-Path $aiOff)) { try { $tags = (Invoke-WebRequest -UseBasicParsing "$ollama/api/tags" -TimeoutSec 5).Content } catch { } }
+        $models = @(); try { $models = @(($tags | ConvertFrom-Json).models | ForEach-Object { $_.name }) } catch { }
+        $c.headers['X-Quest-Ai'] = $(if (Test-Path $aiOff) { 'off' } else { 'on' }); $c.headers['X-Quest-Open'] = "$([int](Test-Open))"
         Send-Text $c 'models' $tags
         $last = Get-Date
       }
       # Tasks and answers go through files as raw bytes, so no text gets garbled.
-      $r = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=next" -Headers ($c.headers + @{ 'X-Quest-Idle' = "$([int](Test-Idle))" }) -Body '' -OutFile $body -PassThru -TimeoutSec 60
+      if ($hour -ne (Get-Date).Hour) { $hour = (Get-Date).Hour; $worked = 0 } # 20 minutes an hour at most
+      $free = $worked -lt 1200 -and -not (Test-Path $aiOff) -and (Test-Idle)
+      $r = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=next" -Headers ($c.headers + @{ 'X-Quest-Idle' = "$([int]$free)" }) -Body '' -OutFile $body -PassThru -TimeoutSec 60
       switch ("$($r.Headers['X-Quest-Do'])") {
         'wait' { }
         'scan' { Send-Text $c 'scan' (Get-Scan $c.name) }
         'ask' {
           $job = "$($r.Headers['X-Quest-Job'])"
-          try { Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$ollama/api/chat" -InFile $body -ContentType 'application/json' -OutFile $answer -TimeoutSec 600 }
-          catch {
-            $why = "$($_.ErrorDetails.Message)"
-            if ($why -notmatch '^\s*\{') { $why = '{"error":"Ollama is not answering on this computer, or took over 10 minutes"}' }
-            [IO.File]::WriteAllText($answer, $why)
-          }
+          $rest = "$($r.Headers['X-Quest-Rest'])" -eq '1'; $began = Get-Date
+          Invoke-Task $body $answer $models $rest
+          if ($rest) { $worked += ((Get-Date) - $began).TotalSeconds }
           foreach ($try in 1..3) {
             try { Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=result&job=$job" -Headers $c.headers -InFile $answer -ContentType 'application/json' -TimeoutSec 60 | Out-Null; break }
             catch { Start-Sleep 5 }
@@ -493,6 +534,8 @@ switch ($Action) {
     if ($left) { Write-Folders $left } else { Remove-Item $listFile }
     'It is no longer renewed. The last list stays on the website until you delete it there.'
   }
+  'ai-off' { if (-not (Test-Path $dir)) { throw 'Connect this computer to the website first.' }; Set-Content $aiOff '1'; 'This computer no longer does any AI work for the website, whatever the website asks.' }
+  'ai-on' { Remove-Item $aiOff -ErrorAction SilentlyContinue; 'This computer may do AI work again. Its models show up on the website within 5 minutes.' }
   'uninstall' { Stop-Helper; if (Test-Path $sshOn) { Remove-SshList } Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; 'Removed. Also press Disconnect on the website.' }
   default { Get-Content $PSCommandPath -TotalCount 16 }
 }

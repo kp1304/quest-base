@@ -4,6 +4,7 @@
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/day.php';
+require __DIR__ . '/ai.php';
 require __DIR__ . '/sorter.php';
 require __DIR__ . '/videos.php';
 require __DIR__ . '/nextcloud.php';
@@ -61,28 +62,30 @@ switch ($do) {
         $names = [];
         foreach (is_array($j['models'] ?? null) ? $j['models'] : [] as $m) {
             $n = $m['name'] ?? null;
-            if (is_string($n) && strlen($n) < 200 && !str_contains($n, 'embed')) {
+            if (is_string($n) && strlen($n) < 200 && !str_contains($n, 'embed') && !str_contains($n, 'cloud') && !isset($m['remote_host'])) { // no model that runs at someone else's
                 $names[] = $n;
             }
         }
-        q('UPDATE helpers SET models = ?, seen_at = ?, scanned_at = CASE WHEN version < ? THEN 0 ELSE scanned_at END, version = ? WHERE host = ?', [json_encode(array_slice($names, 0, 100)), time(), $v = (int) ($_SERVER['HTTP_X_QUEST_VERSION'] ?? 1), $v, $host]);
+        q('UPDATE helpers SET models = ?, seen_at = ?, scanned_at = CASE WHEN version < ? THEN 0 ELSE scanned_at END, version = ?, ai_off = ?, ai_open = ? WHERE host = ?', [json_encode(array_slice($names, 0, 100)), time(), $v = (int) ($_SERVER['HTTP_X_QUEST_VERSION'] ?? 1), $v, (int) (($_SERVER['HTTP_X_QUEST_AI'] ?? '') === 'off'), (int) (($_SERVER['HTTP_X_QUEST_OPEN'] ?? '') === '1'), $host]);
         out(200, ['ok' => true]);
 
     case 'next': // waits up to 25 seconds for something to do
         nc_backup_when_due();
+        news_when_due();
         q('UPDATE helpers SET seen_at = ? WHERE host = ?', [time(), $host]);
         // A task whose helper vanished goes back in the queue, three tries at most.
         q("UPDATE jobs SET status = CASE WHEN attempts >= 3 THEN 'error' ELSE 'queued' END, error = 'The computer stopped answering' WHERE status = 'running' AND kind = '' AND started_at < ?", [time() - 660]);
         $idle = ($_SERVER['HTTP_X_QUEST_IDLE'] ?? '') === '1'; // nobody has used it for 5 minutes, and no game runs
         for ($end = time() + 25; ; sleep(1)) {
-            $job = q("UPDATE jobs SET status = 'running', attempts = attempts + 1, started_at = ? WHERE id = (SELECT id FROM jobs WHERE host = ? AND status = 'queued' ORDER BY id LIMIT 1) RETURNING id, request", [time(), $host])[0] ?? null;
+            $job = q("UPDATE jobs SET status = 'running', attempts = attempts + 1, started_at = ? WHERE id = (SELECT id FROM jobs WHERE host = ? AND status = 'queued' ORDER BY id LIMIT 1) RETURNING id, request, kind", [time(), $host])[0] ?? null;
             if (!$job && $idle) {
                 $idle = false;
-                $job = sorter_next($host);
+                $job = news_next($host) ?? sorter_next($host);
             }
             if ($job) {
                 header('X-Quest-Do: ask');
                 header('X-Quest-Job: ' . $job['id']);
+                $job['kind'] === '' || header('X-Quest-Rest: 1'); // stops as soon as you are back
                 header('Content-Type: application/json');
                 header('Cache-Control: no-store');
                 exit($job['request']);
@@ -101,8 +104,11 @@ switch ($do) {
         $j = json_decode((string) file_get_contents('php://input', false, null, 0, 1048576), true);
         $content = $j['message']['content'] ?? null;
         $error = is_string($content) ? null : (is_string($j['error'] ?? null) ? mb_substr($j['error'], 0, 300) : 'Ollama did not answer');
-        if ($sort = q("SELECT id, label FROM jobs WHERE id = ? AND host = ? AND kind = 'sort'", [(int) ($_GET['job'] ?? 0), $host])[0] ?? null) {
-            sorter_result($sort, $error ? null : $content);
+        $job = q("SELECT id, host, model, label, kind, started_at FROM jobs WHERE id = ? AND host = ? AND status = 'running'", [(int) ($_GET['job'] ?? 0), $host])[0] ?? null;
+        $job && ai_note($job, $error ?? '');
+        if ($job && $job['kind'] !== '') {
+            q('DELETE FROM jobs WHERE id = ?', [$job['id']]);
+            $job['kind'] === 'news' ? news_result($job, $error ? null : $content) : sorter_result($job, $error ? null : $content);
             out(200, ['ok' => true]);
         }
         q('UPDATE jobs SET status = ?, content = ?, error = ? WHERE id = ? AND host = ? AND status = ?',

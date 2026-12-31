@@ -4,6 +4,7 @@ declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/passkey.php';
 require __DIR__ . '/day.php';
+require __DIR__ . '/ai.php';
 require __DIR__ . '/sorter.php';
 require __DIR__ . '/videos.php';
 require __DIR__ . '/nextcloud.php';
@@ -39,6 +40,8 @@ day_op($in);
 nc_op($in);
 contacts_op($in);
 drives_op($in);
+ai_op($in);
+news_op($in);
 switch ($in['op'] ?? 'save') {
     case 'logout':
         q('DELETE FROM sessions WHERE token_hash = ?', [$session]);
@@ -87,6 +90,7 @@ switch ($in['op'] ?? 'save') {
 
     case 'status':
         nc_backup_when_due();
+        news_when_due();
         $busy = array_column(q("SELECT DISTINCT host FROM jobs WHERE status = 'running'"), 'host');
         $helpers = array_map(fn ($h) => [
             'host' => $h['host'],
@@ -124,16 +128,11 @@ switch ($in['op'] ?? 'save') {
                 out(422, ['error' => "Needs $k"]);
             }
         }
-        if (!q('SELECT 1 FROM helpers WHERE host = ?', [$in['host']])) {
-            out(422, ['error' => 'That computer is not connected']);
-        }
-        $request = [
-            'model' => $in['model'], 'stream' => false, 'think' => false, 'format' => $in['format'] ?? 'json',
-            'options' => ['temperature' => 0, 'num_ctx' => 16384],
-            'messages' => [['role' => 'user', 'content' => $in['prompt']]],
-        ];
+        ai_on() || out(422, ['error' => 'Your AI is switched off. You can switch it on under Settings']);
+        in_array($in['model'], ai_models($in['host']), true) || out(422, ['error' => 'That model is not on that computer']);
+        q("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('queued', 'running') AND kind = ''")[0]['n'] < 20 || out(422, ['error' => 'Your AI still has 20 tasks to do. Wait for those first']);
         q('INSERT INTO jobs (host, model, label, request) VALUES (?, ?, ?, ?)',
-            [$in['host'], $in['model'], mb_substr($in['label'], 0, 500), json_encode($request, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
+            [$in['host'], $in['model'], mb_substr($in['label'], 0, 500), ai_request($in['model'], $in['prompt'], $in['format'] ?? 'json', 16384, 4000)]);
         out(200, ['ok' => true]);
 
     case 'answer': // shows a finished answer without taking it, so it can be checked first

@@ -3,6 +3,8 @@
 import { computed, onMounted, ref } from 'vue'
 import AppDialog from '@/components/AppDialog.vue'
 import CopyField from '@/components/CopyField.vue'
+import type { Worker } from '@/components/ModelSelect.vue'
+import ModelSelect from '@/components/ModelSelect.vue'
 import StoreLink from '@/components/StoreLink.vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -22,11 +24,10 @@ const system = computed({ get: () => picked.value[host.value] || (/windows/i.tes
 const command = (word: string) => system.value === 'windows' ? `powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\\QuestHelper\\quest-helper.ps1" activity-${word}` : `bash ~/.local/share/quest-helper/quest-helper.sh activity ${word}`
 
 /* sorting window names with your own AI */
-const videos = ref(0), sorter = ref<Sorter>(), models = computed(() => helpers.value.flatMap(h => h.models.map(m => ({ value: `${h.host}|${m}`, name: `${m} on ${h.host}` }))))
+const videos = ref(0), sorter = ref<Sorter>()
 onMounted(() => api({ op: 'day', day: today(), ...bounds(today()) }).then(j => { sorter.value = j.sorter; videos.value = j.videos }, fail))
-const choose = async (v: string, again = false) => {
-  const i = v.indexOf('|')
-  try { sorter.value = await api({ op: 'sorter', host: v.slice(0, Math.max(0, i)), model: i < 0 ? '' : v.slice(i + 1), again }); if (again) say('It starts over the next time that computer is idle.') }
+const choose = async (w: Worker, again = false) => {
+  try { sorter.value = await api({ op: 'sorter', ...w, again }); if (again) say('It starts over the next time that computer is idle.') }
   catch (x) { fail(x) }
 }
 </script>
@@ -59,11 +60,8 @@ const choose = async (v: string, again = false) => {
       <section v-if="sorter" class="grid gap-3 border-t pt-4">
         <h3 class="font-bold">Let your own AI explain the names</h3>
         <p class="text-sm text-muted-foreground">It adds the site, a few words on what it was about, and a group. Names go to that computer only. It works in small batches while nobody has used that computer for 5 minutes and no Steam game is open, and each batch is forgotten afterwards.</p>
-        <div v-if="!models.length" class="grid justify-items-start gap-3"><p>No AI is connected yet. Install Ollama with a model on a connected computer, and it shows up here.</p><StoreLink href="https://ollama.com/download" icon="download" note="Download" store="Ollama" /></div>
-        <template v-else>
-          <Field class="gap-1.5"><FieldLabel for="sorter">Model</FieldLabel><NativeSelect id="sorter" :model-value="sorter.model ? `${sorter.host}|${sorter.model}` : ''" @update:model-value="choose(String($event || ''))"><option value="">Off</option><option v-for="m in models" :key="m.value" :value="m.value">{{ m.name }}</option></NativeSelect></Field>
-          <div v-if="sorter.model" class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm"><span role="status">{{ sorter.done }} names explained, {{ sorter.waiting }} waiting.</span><Button v-if="sorter.done" type="button" size="sm" variant="ghost" @click="choose(`${sorter.host}|${sorter.model}`, true)">Start over</Button></div>
-        </template>
+        <ModelSelect id="sorter" :chosen="sorter" @choose="choose($event)" />
+        <div v-if="sorter.model" class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm"><span role="status">{{ sorter.done }} names explained, {{ sorter.waiting }} waiting.</span><Button v-if="sorter.done" type="button" size="sm" variant="ghost" @click="choose({ host: sorter.host, model: sorter.model }, true)">Start over</Button></div>
       </section>
     </template>
     <template #footer><Button v-if="!helpers.length" type="button" @click="openDialog('computer')">Connect a computer</Button><Button type="button" variant="secondary" @click="closeDialog">Close</Button></template>

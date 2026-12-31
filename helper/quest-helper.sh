@@ -8,13 +8,14 @@
 #   files auto   list every drive you plug in by itself, and your home folder; files auto off stops that
 #   files list | files off FOLDER   which folders are listed, and stop listing one
 #   health      what the disks here say about their own health
+#   ai on|off   whether this computer may do AI work for the website; off always wins
 #   uninstall   stop and remove the helper
 # It calls out to your website and opens no ports. It lists Ollama
 # models, passes AI tasks to Ollama on this computer, and sends a scan. After "activity on"
 # it also sends app time, and after "files add" or "files auto" a list of file names and the health of its disks. It cannot run commands for the website. With --updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys, and for cron
 # jobs it reads the schedule and program name only.
-VER=12
+VER=13
 set -u
 export LC_ALL=C
 OLLAMA=${OLLAMA_URL:-http://127.0.0.1:11434}
@@ -416,10 +417,49 @@ files_off() {
   awk -F'\t' -v d="$dir" '$4!=d' "$conf/files" > "$conf/files.new"; mv "$conf/files.new" "$conf/files"; echo "It is no longer renewed. The last list stays on the website until you delete it there."
 }
 
-# Has nobody used this computer for 5 minutes, with no Steam game open? Only then is it given
+# What your own AI may do is checked here as well, so this computer stays safe even if the website is
+# taken over. The AI only ever gets text and gives text back: this helper never runs what it says.
+ai_refuse() { # prints why a task is not passed on, or nothing when it is fine
+  [ ! -f "$conf/ai-off" ] || { echo "AI is switched off on this computer"; return; }
+  [ "$(wc -c < "$1")" -le 400000 ] || { echo "This computer refused a task that is too long"; return; }
+  # The task without what is inside quotes twice, so only its own field names are left to look at.
+  flat=$(LC_ALL=C tr -d '\r\n' < "$1" | LC_ALL=C sed -E 's#\\/#/#g; s/\\./~/g')
+  keys=$(printf %s "$flat" | LC_ALL=C grep -oE '"[^"]*"[[:space:]]*:' | sort -u)
+  if printf %s "$keys" | LC_ALL=C grep -qvE '^"[a-z_]+"[[:space:]]*:$' || printf %s "$keys" | grep -qE '"(tools|images|raw|template|suffix|context|adapters|files)"'; then echo "This computer refused a task that is more than text"; return; fi
+  m=$(printf %s "$flat" | sed -nE 's/^\{"model":"([^"]+)".*/\1/p')
+  case $m in ''|*cloud*) echo "This computer refused a model that does not run here"; return;; esac
+  tr -d ' \n' < "$work/models" | sed 's#\\/#/#g' | grep -qF "\"name\":\"$m\"" || { echo "The model $m is not on this computer"; return; }
+  for k in num_ctx:16384 num_predict:4000; do n=$(printf %s "$flat" | grep -oE "\"${k%:*}\":[0-9]+" | tail -n 1); n=${n##*:}
+    [ "$(num "${n:-0}")" -gt 0 ] && [ "$n" -le "${k#*:}" ] || { echo "This computer refused a task without a limit"; return; }; done
+}
+
+# Passes one task to Ollama. Work that can wait stops as soon as you are back, and takes 20 minutes an hour at most.
+ask_ollama() {
+  why=$(ai_refuse "$work/body")
+  if [ -z "$why" ]; then
+    curl -sS --max-time 600 --max-filesize 1000000 -H 'Content-Type: application/json' --data-binary @"$work/body" -o "$work/answer" "$OLLAMA/api/chat" 2>/dev/null & cp=$!
+    began=$(date +%s); why="Ollama is not answering on this computer, or took over 10 minutes"
+    if [ "$1" = 1 ]; then while kill -0 "$cp" 2>/dev/null; do sleep 2; idle || { kill "$cp" 2>/dev/null; why="Stopped, because this computer was needed"; }; done; fi
+    wait "$cp" && why=""
+    [ "$1" != 1 ] || worked=$((worked + $(date +%s) - began))
+  fi
+  [ -z "$why" ] || printf '{"error":"%s"}' "$(printf %s "$why" | tr -d '"\\')" > "$work/answer"
+}
+
+# Can other devices reach Ollama on this computer? Anyone who can may use it, or remove its models.
+ai_open() { command -v ss >/dev/null 2>&1 && ss -ltnH 2>/dev/null | awk '$4~/:11434$/&&$4!~/^(127\.|\[::1\])/{f=1} END{exit !f}'; }
+
+on_battery() {
+  if [ "$(uname)" = Darwin ]; then pmset -g batt 2>/dev/null | grep -q 'Battery Power'; return; fi
+  mains=""; for p in /sys/class/power_supply/*/; do [ "$(cat "$p/type" 2>/dev/null)" = Mains ] || continue; [ "$(cat "$p/online" 2>/dev/null)" = 1 ] && return 1; mains=1; done
+  [ -n "$mains" ]
+}
+
+# Has nobody used this computer for 5 minutes, with no Steam game open and on mains power? Only then is it given
 # work that can wait. A server without a desktop always counts as idle.
 idle() {
   pgrep -f 'SteamLaunch AppId=' >/dev/null 2>&1 && return 1
+  on_battery && return 1
   if [ "$(uname)" = Darwin ]; then s=$(ioreg -c IOHIDSystem 2>/dev/null | awk '/HIDIdleTime/{print int($NF/1000000000);exit}'); [ "$(num "${s:-0}")" -ge 300 ]; return; fi
   b=$(curl -fsS --max-time 3 "$WATCH/api/0/buckets/" 2>/dev/null | grep -o '"aw-watcher-afk_[^"]*"' | head -n 1 | tr -d '"')
   if [ -n "$b" ]; then
@@ -430,20 +470,23 @@ idle() {
 
 run() {
   url=$(cat "$conf/url") || exit 1; work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; trap 'exit 0' TERM INT
-  last=0; upd=0; act=0; lists=0; drives_=""; fpid=""; wait=5
+  worked=0; hour=0; last=0; upd=0; act=0; lists=0; drives_=""; fpid=""; wait=5
   [ ! -f "$conf/ssh" ] || { ssh_remove; rm -f "$conf/ssh"; }
   while :; do
     now=$(date +%s)
     if [ $((now - upd)) -ge 1800 ]; then upd=$now; self_update; fi
     if [ -f "$conf/activity" ] && [ $((now - act)) -ge 600 ]; then act=$now; send_activity && send_videos; fi
     if [ $((now - last)) -ge 300 ]; then
-      curl -fsS --max-time 5 "$OLLAMA/api/tags" > "$work/models" 2>/dev/null || : > "$work/models"
-      call -o /dev/null --data-binary @"$work/models" "$url/agent.php?do=models" 2>/dev/null && last=$now
+      ai=on; [ ! -f "$conf/ai-off" ] || ai=off
+      { [ $ai = on ] && curl -fsS --max-time 5 "$OLLAMA/api/tags" > "$work/models" 2>/dev/null; } || : > "$work/models"
+      ai_open && open=1 || open=0
+      call -o /dev/null -H "X-Quest-Ai: $ai" -H "X-Quest-Open: $open" --data-binary @"$work/models" "$url/agent.php?do=models" 2>/dev/null && last=$now
     fi
     if [ -s "$conf/files" ] || [ -f "$conf/files-auto" ]; then here=$(mounted); else here=$drives_; lists=$now; fi
     # At once when a drive is plugged in or out, and otherwise every 5 minutes.
     [ "$here" = "$drives_" ] && [ $((now - lists)) -lt 300 ] || { lists=$now; drives_=$here; files_now; { [ -n "$fpid" ] && kill -0 "$fpid" 2>/dev/null; } || { files_due & fpid=$!; }; }
-    idle && rest=1 || rest=0
+    [ "$hour" = $((now / 3600)) ] || { hour=$((now / 3600)); worked=0; }
+    [ $worked -lt 1200 ] && [ ! -f "$conf/ai-off" ] && idle && rest=1 || rest=0
     code=$(call -o "$work/body" -D "$work/head" -w '%{http_code}' -H "X-Quest-Idle: $rest" -X POST -d '' "$url/agent.php?do=next" 2>/dev/null)
     get() { tr -d '\r' < "$work/head" | awk -F': *' -v k="$1" 'tolower($1)==k{print $2;exit}'; }
     if [ "$code" = 401 ]; then echo "The website disconnected this computer."; exit 0; fi
@@ -451,7 +494,7 @@ run() {
       '200 wait') wait=5;;
       '200 scan') wait=5; scan > "$work/scan"; call -o /dev/null -H 'Content-Type: application/json' --data-binary @"$work/scan" "$url/agent.php?do=scan";;
       '200 ask') wait=5; job=$(get x-quest-job)
-        curl -sS --max-time 600 -H 'Content-Type: application/json' --data-binary @"$work/body" -o "$work/answer" "$OLLAMA/api/chat" 2>/dev/null || printf '{"error":"Ollama is not answering on this computer, or took over 10 minutes"}' > "$work/answer"
+        ask_ollama "$(get x-quest-rest)"
         for i in 1 2 3; do call -f -o /dev/null --data-binary @"$work/answer" "$url/agent.php?do=result&job=$job" && break; sleep 5; done;;
       *) echo "No good answer from $url (code ${code:-none}). Trying again in ${wait}s."; sleep "$wait" & wait $!; wait=$((wait < 60 ? wait * 2 : 60));;
     esac
@@ -476,6 +519,11 @@ case ${1:-} in
           *) echo "The website did not take it yet. The helper keeps trying.";; esac;;
       off) rm -f "$conf/activity" "$conf/activity-sent" "$conf/videos-sent"; echo "App time is no longer sent. What was sent stays on the website.";;
       *) echo "Use: activity on, activity titles, or activity off"; exit 1;; esac;;
+  ai) [ -d "$conf" ] || { echo "Connect this computer to the website first."; exit 1; }
+    case ${2:-} in
+      off) : > "$conf/ai-off"; echo "This computer no longer does any AI work for the website, whatever the website asks.";;
+      on) rm -f "$conf/ai-off"; echo "This computer may do AI work again. Its models show up on the website within 5 minutes.";;
+      *) [ -f "$conf/ai-off" ] && echo "AI work is off on this computer." || echo "AI work is on for this computer."; ai_open && echo "Other devices can reach Ollama here. To close that, remove OLLAMA_HOST from its settings and start it again."; echo "Use: ai on, or ai off";; esac;;
   health) health_all | awk -F'\t' 'BEGIN{print "state, degrees, hours, damaged sectors, wear, disk"} {print $2", "$3", "$4", "$5", "$6", "$7;n++} END{if(!n)print "No disk here says anything about its health."}';;
   uninstall) [ ! -f "$conf/ssh" ] || ssh_remove; stop; rm -rf "$conf" "$(dirname "$app")"; rm -f "$unit" "$plist"; echo "Removed. Also press Disconnect on the website.";;
   files) [ -r "$conf/curl" ] || { echo "Connect this computer to the website first."; exit 1; }
@@ -486,5 +534,5 @@ case ${1:-} in
         else touch "$conf/files-auto"; files_now; echo "From now on every drive you plug in here is listed by itself. This first time can take a few minutes."; files_find loud; rm -f "$conf/health-sent"; files_due; echo "Done. It is on the website under Drives."; fi;;
       list) [ -s "$conf/files" ] && cut -f4 "$conf/files" || echo "No folder is listed yet.";;
       *) echo "Use: files auto, files add FOLDER [NAME], files list, or files off FOLDER"; exit 1;; esac;;
-  *) sed -n '2,16p' "$src";;
+  *) sed -n '2,17p' "$src";;
 esac

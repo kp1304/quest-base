@@ -118,9 +118,7 @@ function day_op(array $in): void
             ]);
 
         case 'sorter': // which computer and model may sort window names; empty turns it off
-            $s = ['host' => (string) ($in['host'] ?? ''), 'model' => (string) ($in['model'] ?? '')];
-            $s['host'] === '' || q('SELECT 1 FROM helpers WHERE host = ?', [$s['host']]) || out(422, ['error' => 'That computer is not connected']);
-            q("INSERT INTO settings VALUES ('sorter', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value", [json_encode($s)]);
+            ai_choose('sorter', $in);
             if (($in['again'] ?? false) === true) {
                 q("UPDATE activity_names SET site = '', about = '', grp = '', tries = 0");
             }

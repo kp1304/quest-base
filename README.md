@@ -91,9 +91,33 @@ Where you were and what your computers were used for, one day at a time. It is a
 - Apps go by a readable name, such as Terminal for `org.gnome.Ptyxis`, and the same app counts as one across computers. Open it to give it your own name.
 - A browser shows the sites that were open in it, read from the window names. No browser extension is needed for that.
 - YouTube channel names need [ActivityWatch's browser extension](https://github.com/ActivityWatch/aw-watcher-web) in each browser. The helper then sends YouTube addresses, no others, and none from private windows. This server keeps the video's code and asks YouTube once who made it.
-- **Let your own AI explain the names**, under **App time**, adds a few words on what each window was about. Pick a model on one of your computers. It gets 20 names at a time, only while that computer has been idle for 5 minutes with no Steam game open. Each batch is a new conversation and is deleted when it is done. Your own choice of group always wins.
+- **Let your own AI explain the names**, under **App time**, adds a few words on what each window was about. Pick a model on one of your computers. It gets 20 names at a time, only while that computer is idle. Each batch is a new conversation and is deleted when it is done. Your own choice of group always wins.
 - Names of private browser windows are not kept. Other window names can still be personal, such as the subject of a mail.
 - iPhones do not let any app read their screen time, so only computers are counted.
+
+### News
+
+Open **News** and pick a few sites, or paste the address of any site with a feed. Your server looks at them once an hour and keeps items for three weeks, or for as long as you keep them. Personal and work each have their own sites.
+
+- Something about a product in your own gear or services gets a label, and a security problem gets a warning. That is done by comparing words, not by the AI.
+- Under **What I like** you write what you want to read about and pick a model. Your AI then adds one sentence to each item and picks what fits. The best four show up on the dashboard.
+- The server only fetches public addresses. A feed can never make it open something inside your own network.
+
+### What your AI may do
+
+Everything the AI does goes through `public/ai.php`, and the helper on the computer checks it again in `ai_refuse` (`Get-Refusal` on Windows). So a computer stays safe even if the website is taken over.
+
+- The AI gets text and gives text back. It has no tools, no internet and no files, and nothing ever runs what it says.
+- What you type becomes entries that you check before they are saved. Background work only fills in a sentence, a group or a score. A sentence with a link, a command or markup in it is thrown away.
+- Private keys, and what looks like a password or token, are taken out before it reads anything.
+- Models that run at another company are refused, and so is a task without a limit on its length.
+- Background work waits until nobody has used that computer for 5 minutes, stops as soon as you are back, and takes 20 minutes an hour at most. Not on battery, and not during a Steam game.
+- **Settings**, **Your AI** has the off switch and a list of what it did. To block it on one computer, whatever the website says:
+
+      bash ~/.local/share/quest-helper/quest-helper.sh ai off
+      powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\QuestHelper\quest-helper.ps1" ai-off
+
+Do you use other AI programs that can act by themselves, such as a coding agent? These rules do not cover those.
 
 ### Files, from your Nextcloud
 
