@@ -283,7 +283,7 @@ Android: Chrome's menu, then **Add to Home screen** or **Install app**. iPhone: 
 
 ## Updates
 
-If you turned them on, the server looks at GitHub every 30 minutes for a higher number in `VERSION`. It saves a copy of the program and the data first, installs, and goes back to the old version if the new one does not start. Helpers connected after that do the same for `helper/VERSION`.
+If you turned them on, the server looks at GitHub every 30 minutes for a higher number in `VERSION`. It saves a copy of the program and the data first, installs, and goes back to the old version if the new one does not start. Helpers connected after that do the same for `helper/VERSION`. A page that is still open in a browser notices the new version within half a minute and reloads by itself. When you are in the middle of something, it shows a **Reload** button instead.
 
     sudo systemctl start quest-update           # look for an update now
     sudo journalctl -u quest-update -n 30       # what happened
