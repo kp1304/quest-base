@@ -7,6 +7,7 @@ import { toast } from 'vue-sonner'
 import { prompt, readAnswer, SCHEMA, toEdits } from './ai'
 import { api } from './api'
 import { addMonths, areaOf, AREAS, clean, dateOf, endOf, endText, finish, hash, isAuto, isDone, isTermed, LINES, nudgeOf, PUB, SERVICE_KINDS, SIDED, stateOf, today, TYPES, when } from './model'
+import { followNextcloud } from './contacts'
 import { canPasskey } from './passkeys'
 import { rememberPhone } from './phone'
 import { keepPush } from './push'
@@ -25,7 +26,7 @@ export const app = reactive({
   signedOut: false, hasPasskeys: false, passkeys: -1,
   items: {} as Items, helpers: [] as Helper[], phones: [] as { host: string, seen: number }[], sick: [] as { id: string, name: string, state: string }[], standby: null as null | { good: number, error: string }, jobs: [] as Job[],
   review: null as { id: number, label: string, message: string, entries: Entry[] } | null,
-  models: [] as ModelGroup[], model: '', noModel: 'No AI computer connected', busy: false,
+  models: [] as ModelGroup[], model: '', noModel: 'No AI computer connected', busy: false, followed: 0,
 })
 let db: any = null, sample: any = null, pend = 0, rev = 0, late: Items | null = null, chain: Promise<any> = Promise.resolve(), asking = false, joining = 0, undo: Edit[] | null = null
 
@@ -234,6 +235,9 @@ export const cancelJob = (id: number) => {
   else api({ op: 'cancel', id }).then(sync).catch(fail)
 }
 
+/** The daily look at Nextcloud. When it does not work, the Contacts page says so. */
+const followContacts = async (sides: string[]) => { for (const s of sides) await followNextcloud(s, true).then(did => { if (did) app.followed++ }, () => { app.followed++ }) }
+
 /* connected computers */
 export const waitForComputer = (since: number) => { joining = since }
 export const sync = async () => {
@@ -249,6 +253,7 @@ export const sync = async () => {
       try { done = sessionStorage.getItem('v') === String(j.version); sessionStorage.setItem('v', j.version) } catch {}
       if (!done) return location.reload()
     }
+    if (j.contacts_due?.length) followContacts(j.contacts_due)
     if (joining) {
       const h = app.helpers.find(x => x.online && x.paired >= joining)
       if (h) { joining = 0; if (ui.dialog === 'computer') closeDialog(); say(`${h.host} is connected. Its first scan is on the way.`) }

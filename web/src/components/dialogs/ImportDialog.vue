@@ -4,18 +4,19 @@ import { Cloud, FileUp, Loader2 } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import AppDialog from '@/components/AppDialog.vue'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { api } from '@/lib/api'
-import type { Contacts } from '@/lib/contacts'
+import type { Contacts, Follow } from '@/lib/contacts'
 import { decode, findGroups, plan, readContacts } from '@/lib/contacts'
 import { AREAS, uid } from '@/lib/model'
 import { area } from '@/lib/route'
 import { gear } from '@/lib/store'
 import { closeDialog } from '@/lib/ui'
 
-const props = defineProps<{ contacts: Contacts, save: (save: Contacts, drop: string[], message: string) => Promise<boolean> }>()
-const emit = defineEmits<{ done: [] }>()
+const props = defineProps<{ contacts: Contacts, follow?: Follow, readNow: () => Promise<void>, save: (save: Contacts, drop: string[], message: string) => Promise<boolean> }>()
+const emit = defineEmits<{ done: [], follow: [on: boolean] }>()
 const source = ref(''), error = ref(''), busy = ref(false), cloud = ref(false), picker = ref<HTMLInputElement>()
 const known = computed(() => [...new Set([...gear.value.filter(g => g.kind === 'phone').map(g => g.name), ...Object.values(props.contacts).flatMap(c => c.sources), 'Gmail', 'Outlook'])])
 onMounted(() => api({ op: 'nc' }).then(c => { cloud.value = !!c.base }, () => {}))
@@ -40,8 +41,12 @@ const read = (e: Event) => { const i = e.target as HTMLInputElement, l = [...i.f
     <input ref="picker" type="file" multiple accept=".vcf,.vcard,.csv,text/vcard,text/x-vcard,text/csv" class="hidden" aria-label="Contacts file" @change="read">
     <div class="flex flex-wrap gap-2">
       <Button type="button" :disabled="busy" @click="choose"><component :is="busy ? Loader2 : FileUp" :class="busy && 'animate-spin'" />Choose the file</Button>
-      <Button v-if="cloud" type="button" variant="secondary" :disabled="busy" @click="run(async () => take([(await api({ op: 'contacts_nc' })).text], 'Nextcloud'))"><Cloud />Get them from Nextcloud</Button>
+      <Button v-if="cloud && !follow?.can" type="button" variant="secondary" :disabled="busy" @click="run(async () => take([(await api({ op: 'contacts_nc' })).text], 'Nextcloud'))"><Cloud />Get them from Nextcloud</Button>
     </div>
+    <section v-if="follow?.can" class="grid gap-3 border-t pt-4">
+      <label class="flex items-start gap-3"><Checkbox :model-value="follow.on" class="mt-1" @update:model-value="emit('follow', !!$event)" /><span class="min-w-0">Read Nextcloud every day<span class="block text-sm text-muted-foreground">New and changed contacts come in by themselves. Nothing changes in Nextcloud, and nobody is removed here without asking you.</span></span></label>
+      <Button type="button" variant="secondary" class="w-fit" :disabled="busy" @click="run(async () => { await readNow(); closeDialog() })"><component :is="busy ? Loader2 : Cloud" :class="busy && 'animate-spin'" />Read Nextcloud now</Button>
+    </section>
     <section class="grid gap-3 border-t pt-4 text-sm">
       <h3 class="text-base font-bold">How to get the file</h3>
       <p><b>iPhone:</b> Contacts app, <b>Lists</b> at the top left, hold your finger on <b>All Contacts</b>, then <b>Export</b>. Save it to Files.</p>
