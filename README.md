@@ -74,7 +74,7 @@ An iPhone can also report its model and iOS version every day. Open the phone in
 
 Where you were and what your computers were used for, one day at a time. It is all kept in this server's own database, for good, until you delete it.
 
-**Places** come from [OwnTracks](https://owntracks.org), a free app for iPhone and Android. Press **Phones** on that page, add the phone, and paste the address it gives you into the app with its mode on **HTTP**. It then reports after you moved about 500 m, at most once every 5 minutes. A phone's address can only add places. **Pause** stops saving them.
+**Places** come from [OwnTracks](https://owntracks.org), a free app for iPhone and Android. Press **Phones** on that page, choose a phone from your Gear, and paste the address it gives you into the app with its mode on **HTTP**. It then reports after you moved about 500 m, at most once every 5 minutes. A phone's address can only add places. **Pause** stops saving them.
 
 - A stay lasts until the first report from somewhere else, so the end can be a few minutes off.
 - Name a place once, and every visit gets that name.

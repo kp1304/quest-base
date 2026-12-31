@@ -60,7 +60,8 @@ function activity(string $host): never
 
 function trackers(): array
 {
-    return q('SELECT t.id, t.name, t.paused, t.seen_at AS seen, t.token_hash <> \'\' AS linked, (SELECT COUNT(*) FROM places p WHERE p.device = t.id) AS points FROM trackers t ORDER BY t.name');
+    // A phone from Gear goes by the name it has there now.
+    return q('SELECT t.id, COALESCE(json_extract(i.data, \'$.name\'), t.name) AS name, CASE WHEN i.id IS NULL THEN \'\' ELSE t.asset END AS asset, t.paused, t.seen_at AS seen, t.token_hash <> \'\' AS linked, (SELECT COUNT(*) FROM places p WHERE p.device = t.id) AS points FROM trackers t LEFT JOIN items i ON i.id = t.asset ORDER BY 2');
 }
 
 /** Everything the page asks about this. Returns only when the question was not for here. */
@@ -92,12 +93,21 @@ function day_op(array $in): void
 
         case 'track_key': // a new address for one phone; its old one stops working
             $key = bin2hex(random_bytes(24));
-            $name = mb_substr(trim((string) ($in['name'] ?? '')), 0, 60);
+            // A phone from Gear. If it reported before, it goes on where it was.
+            $gear = q("SELECT id, json_extract(data, '$.name') AS name FROM items WHERE id = ? AND json_extract(data, '$.t') = 'asset' AND json_extract(data, '$.kind') = 'phone'", [(string) ($in['asset'] ?? '')])[0] ?? null;
+            if ($gear) {
+                $id = q('SELECT id FROM trackers WHERE asset = ?', [$gear['id']])[0]['id'] ?? '';
+            }
             if (!q('UPDATE trackers SET token_hash = ? WHERE id = ? RETURNING 1', [hash('sha256', $key), $id])) {
-                $name !== '' || out(422, ['error' => 'Give the phone a name']);
-                q('INSERT INTO trackers (id, name, token_hash, created_at) VALUES (?, ?, ?, ?)', [$id = 't' . bin2hex(random_bytes(5)), $name, hash('sha256', $key), time()]);
+                $gear || out(422, ['error' => 'Choose a phone from Gear']);
+                q('INSERT INTO trackers (id, name, token_hash, created_at, asset) VALUES (?, ?, ?, ?, ?)', [$id = 't' . bin2hex(random_bytes(5)), $gear['name'], hash('sha256', $key), time(), $gear['id']]);
             }
             out(200, ['id' => $id, 'key' => $key, 'trackers' => trackers()]);
+
+        case 'track_link': // one that was added by name before belongs to this phone in Gear
+            $asset = (string) ($in['asset'] ?? '');
+            q('UPDATE trackers SET asset = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM trackers WHERE asset = ?)', [$asset, $id, $asset]);
+            out(200, trackers());
 
         case 'track_pause':
             q('UPDATE trackers SET paused = ? WHERE id = ?', [(int) (($in['on'] ?? false) === true), $id]);
@@ -119,7 +129,7 @@ function day_op(array $in): void
 
         case 'places_csv':
             $rows = ["phone,time_utc,latitude,longitude,accuracy_m,battery"];
-            foreach (q('SELECT t.name, p.* FROM places p LEFT JOIN trackers t ON t.id = p.device ORDER BY p.at') as $p) {
+            foreach (q('SELECT COALESCE(json_extract(i.data, \'$.name\'), t.name) AS name, p.* FROM places p LEFT JOIN trackers t ON t.id = p.device LEFT JOIN items i ON i.id = t.asset ORDER BY p.at') as $p) {
                 // A leading quote stops spreadsheets from running a name as a formula.
                 $name = preg_replace('/\A([=+\-@])/', "'$1", (string) $p['name']);
                 $rows[] = '"' . str_replace('"', '""', $name) . '",' . gmdate('Y-m-d\TH:i:s\Z', $p['at']) . ",{$p['lat']},{$p['lon']},{$p['acc']},{$p['batt']}";

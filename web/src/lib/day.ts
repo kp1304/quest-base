@@ -2,7 +2,7 @@
 import type { Row } from './model'
 
 export interface Point { device: string, at: number, lat: number, lon: number, acc: number | null, batt: number | null }
-export interface Tracker { id: string, name: string, paused: number, seen: number, linked: number, points: number }
+export interface Tracker { id: string, name: string, asset: string, paused: number, seen: number, linked: number, points: number }
 export interface AppTime { host: string, app: string, title: string, seconds: number }
 export interface Day { points: Point[], trackers: Tracker[], apps: AppTime[], days: { day: string, app: string, title: string, seconds: number }[], hosts: { host: string, seen: number }[] }
 export interface Stay { device: string, lat: number, lon: number, from: number, to: number, open: boolean, points: number }

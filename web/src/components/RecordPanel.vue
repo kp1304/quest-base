@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The only place where an item is added, viewed or edited. Which one it is comes from the address.
-import { Check, Copy, Link, Pencil, RefreshCw, RotateCcw, Smartphone, Trash2 } from '@lucide/vue'
+import { Check, Copy, Link, MapPin, Pencil, RefreshCw, RotateCcw, Smartphone, Trash2 } from '@lucide/vue'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import Art from '@/components/Art.vue'
 import DataField from '@/components/DataField.vue'
@@ -156,6 +156,7 @@ const reload = (key: string, x: any) => { setField(draft.value, key, x); if (err
             </template>
             <Button v-if="helper && helper.version >= HELPER_VERSION" type="button" variant="secondary" @click="rescan"><RefreshCw />Scan now</Button>
             <Button v-else-if="helper" type="button" variant="secondary" @click="openDialog('computer')">Update helper</Button>
+            <Button v-if="app.mode === 'server' && v.kind === 'phone'" type="button" variant="secondary" @click="openDialog('track')"><MapPin />Location</Button>
             <Button v-if="app.mode === 'server' && v.kind === 'phone' && !/android/i.test(v.spec?.os || '')" type="button" variant="secondary" @click="openDialog('daily', route.id)"><Smartphone />Daily iPhone updates</Button>
           </template>
         </SheetFooter>
