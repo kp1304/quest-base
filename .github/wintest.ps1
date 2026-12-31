@@ -4,7 +4,7 @@ if(-not (Get-Service sshd -ErrorAction SilentlyContinue)){ Add-WindowsCapability
 Start-Service sshd; "PS $($PSVersionTable.PSVersion)"; whoami
 $env:PATH="$env:SystemRoot\System32\OpenSSH;$env:PATH"
 $pw='Aa1!'+[guid]::NewGuid().ToString('N').Substring(0,9)
-New-LocalUser plain -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null; Add-LocalGroupMember Users plain -ErrorAction SilentlyContinue
+New-LocalUser plain -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null; Add-LocalGroupMember "OpenSSH Users" plain
 $cred=New-Object pscredential 'plain',(ConvertTo-SecureString $pw -AsPlainText -Force)
 Start-Process cmd '/c exit' -Credential $cred -WorkingDirectory C:\ -LoadUserProfile -Wait
 $pdir='C:\Users\plain\.ssh'; New-Item -ItemType Directory -Force $pdir | Out-Null
