@@ -4,6 +4,7 @@
 declare(strict_types=1);
 
 const NEWS_EVERY = 3600;      // look at a site at most once an hour
+const NEWS_AGAIN = 900;       // but a quarter of an hour after it did not work
 const NEWS_KEEP = 21 * 86400; // then an item goes, unless you keep it
 const NEWS_BATCH = 8;
 
@@ -59,6 +60,9 @@ function web_get(string $url): array
         $body = (string) stream_get_contents($h, 3145728);
         fclose($h);
         $status === 200 || throw new RuntimeException("$host answered $status");
+        if (str_starts_with($body, "\x1f\x8b")) { // some sites compress without being asked
+            $body = (string) @gzdecode($body, 8388608);
+        }
         return [$body, $url];
     }
     throw new RuntimeException('That address keeps sending on to another one');
@@ -78,6 +82,10 @@ function web_join(string $base, string $to): string
 /** RSS and Atom, read as plain text: nothing in a feed can make this server open anything. */
 function feed_read(string $xml, string $url): ?array
 {
+    ini_set('pcre.backtrack_limit', '20000000'); // one very long item must not lose the whole list
+    if (preg_match('~\A(\xFF\xFE|\xFE\xFF)~', $xml)) {
+        $xml = (string) preg_replace('~\A([^>]*encoding=["\'])[\w-]+~i', '$1utf-8', mb_convert_encoding($xml, 'UTF-8', 'UTF-16'));
+    }
     if (!preg_match('~<(rss|feed|rdf:RDF)[\s>]~i', substr($xml, 0, 4000))) {
         return null;
     }
@@ -105,16 +113,27 @@ function feed_read(string $xml, string $url): ?array
                 }
             }
         }
-        $link = $link === '' ? '' : web_join($url, $link);
+        if ($link === '' && !preg_match('~<guid\b[^>]*isPermaLink=["\']false~i', $e) && preg_match('~\Ahttps?://~i', $id = $plain($raw($e, 'guid'), 1000))) {
+            $link = $id; // RSS allows this in place of a link
+        }
+        $link = $link === '' ? '' : str_replace(' ', '%20', web_join($url, $link));
         $title = $plain($raw($e, 'title'), 300);
         if ($title === '' || !preg_match('~\Ahttps?://[^\s"<>]+\z~i', $link)) {
             continue;
         }
         $text = $plain($raw($e, 'description') ?: $raw($e, 'summary') ?: $raw($e, 'content:encoded') ?: $raw($e, 'content'), 1200);
-        $at = strtotime($plain($raw($e, 'pubDate') ?: $raw($e, 'published') ?: $raw($e, 'updated') ?: $raw($e, 'dc:date'), 60)) ?: time();
+        $at = feed_time($plain($raw($e, 'pubDate') ?: $raw($e, 'published') ?: $raw($e, 'updated') ?: $raw($e, 'dc:date'), 60)) ?: time();
         $list[] = ['guid' => hash('sha256', $plain($raw($e, 'guid') ?: $raw($e, 'id'), 1000) ?: $link), 'title' => $title, 'link' => $link, 'text' => $text === $title ? '' : $text, 'at' => min($at, time())];
     }
     return ['name' => $plain($raw((string) preg_replace('~<(item|entry|image)[\s>].*~is', '', $xml), 'title'), 60) ?: (string) parse_url($url, PHP_URL_HOST), 'list' => $list];
+}
+
+/** The name of the day is left out, because a wrong one moves the date. Indonesian months are read too. */
+function feed_time(string $s): int
+{
+    $s = (string) preg_replace('~\A\s*\p{L}+,\s*~u', '', $s);
+    $s = (string) preg_replace(['~\bMei\b~i', '~\bAgu(stus|st)?\b~i', '~\bOkt(ober)?\b~i', '~\bDes(ember)?\b~i', '~\bJanuari\b~i', '~\bFebruari\b~i', '~\bMaret\b~i', '~\bJuni\b~i', '~\bJuli\b~i'], ['May', 'Aug', 'Oct', 'Dec', 'Jan', 'Feb', 'Mar', 'Jun', 'Jul'], $s);
+    return (int) strtotime($s);
 }
 
 /** Finds the feed of a site: the address itself, or the one its page names. */
@@ -128,7 +147,7 @@ function feed_find(string $url): array
     }
     preg_match_all('~<link\b[^>]*>~i', substr($body, 0, 500000), $m);
     foreach ($m[0] as $l) {
-        if (preg_match('~type=["\']application/(rss|atom)\+xml~i', $l) && preg_match('~href=["\']([^"\']+)~i', $l, $x)) {
+        if (preg_match('~type=["\']?application/(rss|atom)\+xml~i', $l) && preg_match('~href=(?|"([^"]+)|\'([^\']+)|([^\s"\'>]+))~i', $l, $x)) {
             [$body, $at] = web_get(web_join($at, html_entity_decode($x[1], ENT_QUOTES | ENT_HTML5, 'UTF-8')));
             if ($f = feed_read($body, $at)) {
                 return $f + ['url' => $at];
@@ -151,18 +170,22 @@ function feed_store(int $feed, array $list): void
 }
 
 /** Looks at the sites that are due. Each is claimed first, so two requests never fetch the same one. */
-function news_fetch(int $max = 6): void
+function news_fetch(int $max = 6, int $every = NEWS_EVERY): void
 {
+    $end = time() + 40; // the page waits for this, so the rest comes next time
     q('DELETE FROM news WHERE kept = 0 AND at < ?', [time() - NEWS_KEEP]);
-    foreach (q('SELECT id, url FROM feeds WHERE tried_at < ? ORDER BY tried_at LIMIT ' . $max, [time() - NEWS_EVERY]) as $f) {
-        if (!q('UPDATE feeds SET tried_at = ? WHERE id = ? AND tried_at < ? RETURNING 1', [time(), $f['id'], time() - NEWS_EVERY])) {
+    foreach (q('SELECT id, url FROM feeds WHERE tried_at < ? ORDER BY tried_at LIMIT ' . $max, [time() - $every]) as $f) {
+        if (time() > $end) {
+            return;
+        }
+        if (!q('UPDATE feeds SET tried_at = ? WHERE id = ? AND tried_at < ? RETURNING 1', [time(), $f['id'], time() - $every])) {
             continue;
         }
         try {
             [$body, $at] = web_get($f['url']);
             feed_store($f['id'], (feed_read($body, $at) ?? throw new RuntimeException('That address is no longer a news feed'))['list']);
         } catch (RuntimeException $x) {
-            q('UPDATE feeds SET error = ? WHERE id = ?', [mb_substr($x->getMessage(), 0, 200), $f['id']]);
+            q('UPDATE feeds SET error = ?, tried_at = ? WHERE id = ?', [mb_substr($x->getMessage(), 0, 200), time() - NEWS_EVERY + NEWS_AGAIN, $f['id']]);
         }
     }
 }
@@ -179,8 +202,9 @@ function news_when_due(): void
 function news_state(string $side): array
 {
     return [
-        'feeds' => q('SELECT id, url, name, ok_at, error FROM feeds WHERE side = ? ORDER BY name COLLATE NOCASE', [$side]),
-        'items' => q('SELECT n.id, n.feed, n.title, n.link, n.at, n.score, n.read, n.kept, n.about, substr(n.text, 1, 400) AS text FROM news n JOIN feeds f ON f.id = n.feed WHERE f.side = ? ORDER BY n.at DESC LIMIT 600', [$side]),
+        'feeds' => q('SELECT id, url, name, ok_at, error, EXISTS (SELECT 1 FROM news WHERE feed = feeds.id) AS has FROM feeds WHERE side = ? ORDER BY name COLLATE NOCASE', [$side]),
+        // What you kept comes first, then every site in turns, so a busy site cannot push out a quiet one.
+        'items' => q('SELECT * FROM (SELECT n.id, n.feed, n.title, n.link, n.at, n.score, n.read, n.kept, n.about, substr(n.text, 1, 400) AS text FROM news n JOIN feeds f ON f.id = n.feed WHERE f.side = ? ORDER BY n.kept DESC, ROW_NUMBER() OVER (PARTITION BY n.feed ORDER BY n.at DESC, n.id DESC), n.at DESC LIMIT 600) ORDER BY at DESC, id DESC', [$side]),
         'likes' => (string) setting("news_likes_$side"), 'ai' => ai_worker('news_ai'), 'on' => ai_on(),
         'waiting' => (int) q('SELECT COUNT(*) AS n FROM news n JOIN feeds f ON f.id = n.feed WHERE f.side = ? AND n.score < 0 AND n.tries < 3 AND n.at > ?', [$side, time() - 5 * 86400])[0]['n'],
     ];
@@ -227,7 +251,7 @@ function news_op(array $in): void
     $id = is_int($in['id'] ?? null) ? $in['id'] : 0;
     switch ($in['op'] ?? '') {
         case 'news':
-            ($in['fresh'] ?? false) === true && news_fetch();
+            ($in['fresh'] ?? false) === true && (($in['now'] ?? false) === true ? news_fetch(60, 60) : news_fetch());
             out(200, news_state($side));
 
         case 'feed_add':

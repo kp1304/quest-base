@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import type { Worker } from '@/components/ModelSelect.vue'
 import { gear, isHere, services } from './store'
 
-export interface Feed { id: number, url: string, name: string, ok_at: number, error: string }
+export interface Feed { id: number, url: string, name: string, ok_at: number, error: string, has: number }
 export interface News { id: number, feed: number, title: string, link: string, at: number, score: number, read: number, kept: number, about: string, text: string }
 export interface NewsState { feeds: Feed[], items: News[], likes: string, ai: Worker | null, on: boolean, waiting: number }
 
