@@ -126,6 +126,8 @@ On **Files**, press **Add a place**. For a Synology it shows the two steps to do
 
 Open **News** and pick a few sites, or paste the address of any site with a feed. Your server looks at them once an hour and keeps items for three weeks, or for as long as you keep them. Personal and work each have their own sites.
 
+- **Look now** does not wait for the hour. A site that did not answer is named on the page and tried again after 15 minutes.
+- Every site gets its turn in the list, so one with a lot of news does not push out a weekly one.
 - Something about a product in your own gear or services gets a label, and a security problem gets a warning. That is done by comparing words, not by the AI.
 - Under **What I like** you write what you want to read about and pick a model. Your AI then adds one sentence to each item and picks what fits. The best four show up on the dashboard.
 - The server only fetches public addresses. A feed can never make it open something inside your own network.
