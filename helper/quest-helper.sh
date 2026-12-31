@@ -280,7 +280,7 @@ ssh_run() { # KEY HOST COMMAND
 ssh_with() { ssh_run "$1" "$2" "echo $(printf %s "$3" | base64 | tr -d '\n') | base64 -d | sh"; } # KEY HOST SCRIPT
 ssh_win() { # KEY HOST SCRIPT: the same for Windows, which has no sh. This way of passing it on needs no quotes.
   # Two bytes per letter: fold puts a line end after each one, and that becomes the zero.
-  code=$(printf '%s\n' "\$ProgressPreference='SilentlyContinue';$3" | tr '\n' '\r' | fold -b -w1 | tr '\n' '\0' | base64 | tr -d '\n')
+  code=$({ printf %s "\$ProgressPreference='SilentlyContinue';$3" | tr '\n' '\r' | fold -b -w1; echo; } | tr '\n' '\0' | base64 | tr -d '\n')
   ssh_run "$1" "$2" "powershell.exe -NoProfile -NonInteractive -EncodedCommand $code" | tr -d '\r'
 }
 OPENS='echo quest-opens'
