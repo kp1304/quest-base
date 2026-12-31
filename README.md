@@ -76,7 +76,7 @@ An iPhone can also report its model and iOS version every day. Open the phone in
 
 ### My day
 
-Where you were and what your computers were used for, one day at a time. It is all kept in this server's own database, for good, until you delete it.
+Where you were and what your computers were used for, with a calendar to go back to any day. It is all kept in this server's own database, for good, until you delete it.
 
 **Places** come from [OwnTracks](https://owntracks.org), a free app for iPhone and Android. Press **Phones** on that page, choose a phone from your Gear, and paste the address it gives you into the app with its mode on **HTTP**. It then reports after you moved about 500 m, at most once every 5 minutes. A phone's address can only add places. **Pause** stops saving them.
 
@@ -90,6 +90,7 @@ Where you were and what your computers were used for, one day at a time. It is a
     powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\QuestHelper\quest-helper.ps1" activity-titles
 
 - Apps and windows are sorted into work, learning and so on by themselves. Open an app in the list to change that, for the whole app or one window.
+- In the calendar, the bar in each day runs from midnight to midnight, in the colours of what each hour was mostly for. A pin means a phone reported a place. Under the title it says how far back your record goes.
 - The clock shows a day from midnight at the top: work, games and fun, or chat and browsing. The inner ring is where your phone was. “Away in between” is the time you were not at a computer between the first and the last use.
 - “Usual” is the average of the other days in the last two weeks.
 - Apps go by a readable name, such as Terminal for `org.gnome.Ptyxis`, and the same app counts as one across computers. Open it to give it your own name.

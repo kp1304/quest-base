@@ -111,10 +111,34 @@ function day_op(array $in): void
                 'apps' => with_channels(q('SELECT a.host, a.app, a.title, a.seconds, n.site, n.about, n.grp FROM activity a LEFT JOIN activity_names n ON n.app = a.app AND n.title = a.title WHERE a.day = ? ORDER BY a.seconds DESC', [$day])),
                 'days' => q('SELECT a.day, a.host, a.app, a.title, SUM(a.seconds) AS seconds, n.site, n.grp FROM activity a LEFT JOIN activity_names n ON n.app = a.app AND n.title = a.title WHERE a.day > date(?, \'-14 days\') AND a.day <= ? GROUP BY a.day, a.host, a.app, a.title', [$day, $day]),
                 'slots' => q('SELECT s.host, s.slot, n.app, n.title, n.site, n.grp, s.seconds FROM activity_slots s JOIN activity_names n ON n.id = s.name WHERE s.day = ? ORDER BY s.slot, s.seconds DESC', [$day]),
-                'hours' => q('SELECT day, host, slot / 4 AS hour, SUM(seconds) AS seconds FROM activity_slots WHERE day > date(?, \'-14 days\') AND day <= ? GROUP BY day, host, slot / 4', [$day, $day]),
                 'videos' => (int) q('SELECT COUNT(*) AS n FROM videos')[0]['n'],
                 'sorter' => sorter_state(),
                 'hosts' => q('SELECT host, activity_at AS seen FROM helpers ORDER BY host'),
+            ]);
+
+        case 'month': // a few weeks at a glance, for the calendar. `starts` is when each day begins where you are, and when the last one ends.
+            $day = (string) ($in['day'] ?? '');
+            $starts = is_array($in['starts'] ?? null) ? array_values(array_filter($in['starts'], 'is_int')) : [];
+            $n = count($starts) - 1;
+            preg_match('/\A\d{4}-\d\d-\d\d\z/', $day) && $n >= 1 && $n <= 42 || out(422, ['error' => 'Needs a month']);
+            $days = array_map(fn ($i) => date('Y-m-d', strtotime("$day 12:00 +$i days")), range(0, $n - 1));
+            $phones = [];
+            foreach ($days as $i => $d) {
+                foreach (q('SELECT t.id FROM trackers t WHERE EXISTS (SELECT 1 FROM places p WHERE p.device = t.id AND p.at >= ? AND p.at < ?)', [$starts[$i], $starts[$i + 1]]) as $t) {
+                    $phones[] = ['day' => $d, 'device' => $t['id']];
+                }
+            }
+            $range = [$days[0], $days[$n - 1]];
+            out(200, [
+                'days' => q('SELECT day, host, SUM(seconds) AS seconds FROM activity WHERE day >= ? AND day <= ? GROUP BY day, host', $range),
+                // Each name once, because the same window comes back in many hours.
+                'names' => q('SELECT id, app, title, site, grp FROM activity_names WHERE id IN (SELECT name FROM activity_slots WHERE day >= ? AND day <= ?)', $range),
+                'hours' => array_map(array_values(...), q('SELECT day, host, slot / 4 AS hour, name, SUM(seconds) AS seconds FROM activity_slots WHERE day >= ? AND day <= ? GROUP BY day, host, slot / 4, name', $range)),
+                'phones' => $phones,
+                'first' => [
+                    'hosts' => q('SELECT host, MIN(day) AS day FROM activity GROUP BY host'),
+                    'devices' => q('SELECT t.id AS device, (SELECT MIN(at) FROM places p WHERE p.device = t.id) AS at FROM trackers t'),
+                ],
             ]);
 
         case 'sorter': // which computer and model may sort window names; empty turns it off

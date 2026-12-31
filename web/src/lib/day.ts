@@ -8,7 +8,7 @@ export interface AppTime { host: string, app: string, title: string, seconds: nu
 export type Window = Pick<AppTime, 'app' | 'title' | 'seconds' | 'site' | 'grp'>
 export interface Sorter { host: string, model: string, done: number, waiting: number }
 export interface Slot extends AppTime { slot: number }
-export interface Day { points: Point[], trackers: Tracker[], apps: AppTime[], videos: number, sorter: Sorter, days: (Window & { day: string })[], slots: Slot[], hours: { day: string, host: string, hour: number, seconds: number }[], hosts: { host: string, seen: number }[] }
+export interface Day { points: Point[], trackers: Tracker[], apps: AppTime[], videos: number, sorter: Sorter, days: (Window & { day: string })[], slots: Slot[], hosts: { host: string, seen: number }[] }
 export interface Stay { device: string, lat: number, lon: number, from: number, to: number, open: boolean, points: number }
 
 /** Metres between two points. */
@@ -41,6 +41,32 @@ export const placeAt = (at: { lat: number, lon: number }, places: Row[]) => plac
 
 export const hm = (unix: number) => new Date(unix * 1000).toTimeString().slice(0, 5)
 export const span = (s: number) => { const m = Math.round(s / 60), h = Math.floor(m / 60); return h ? m % 60 ? `${h} h ${m % 60} min` : `${h} h` : `${Math.max(1, m)} min` }
+
+/* the calendar */
+/** What the server says about a month. An hour is [day, host, hour, name, seconds]. */
+export interface Month {
+  days: { day: string, host: string, seconds: number }[], names: (Omit<Window, 'seconds'> & { id: number })[], hours: [string, string, number, number, number][]
+  phones: { day: string, device: string }[], first: { hosts: { host: string, day: string }[], devices: { device: string, at: number | null }[] }
+}
+export interface Cell { day: string, seconds: number, hours: ({ kind: string, seconds: number } | null)[], out: boolean }
+/** Every day of a month such as 2026-12. */
+export const daysIn = (month: string) => { const [y, m] = month.split('-').map(Number); return Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`) }
+export const moveMonth = (month: string, n: number) => { const [y, m] = month.split('-').map(Number), x = new Date(y, m - 1 + n, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}` }
+/** One square per day: how long, what each hour was mostly for, and if a phone reported a place. */
+export const cells = (month: string, m: Month | undefined, hosts: (host: string) => boolean, devices: string[], rules: Row[]): Cell[] => {
+  const kinds = new Map(m?.names.map(n => [n.id, kindOf(groupOf(n, rules))])), sums = new Map<string, Record<string, number>[]>()
+  for (const [day, host, hour, name, s] of m?.hours || []) {
+    if (!hosts(host)) continue
+    if (!sums.has(day)) sums.set(day, Array.from({ length: 24 }, () => ({})))
+    const h = sums.get(day)![hour], k = kinds.get(name) || 'rest'
+    h[k] = (h[k] || 0) + s
+  }
+  return daysIn(month).map(day => ({
+    day, seconds: (m?.days || []).filter(x => x.day === day && hosts(x.host)).reduce((n, x) => n + x.seconds, 0),
+    hours: (sums.get(day) || []).map(h => { const l = biggest(h); return l.length ? { kind: l[0][0], seconds: Math.min(3600, l.reduce((n, x) => n + x[1], 0)) } : null }),
+    out: !!m?.phones.some(p => p.day === day && devices.includes(p.device)),
+  }))
+}
 
 /* what the time was for */
 export const GROUPS: Record<string, { name: string, colour: string }> = {
