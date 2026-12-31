@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { KeyRound, LogOut, Monitor, Pencil, Smartphone } from '@lucide/vue'
+import { Check, KeyRound, LogOut, Monitor, Pencil, Smartphone } from '@lucide/vue'
 import { onMounted, ref, watch } from 'vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PasskeyDialog from '@/components/dialogs/PasskeyDialog.vue'
@@ -12,13 +12,12 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle }
 import { Input } from '@/components/ui/input'
 import { api } from '@/lib/api'
 import { Textarea } from '@/components/ui/textarea'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { clock, dayOf } from '@/lib/model'
 import type { PasskeyList } from '@/lib/passkeys'
 import { canPasskey, listPasskeys, removePasskey } from '@/lib/passkeys'
 import { goTo } from '@/lib/route'
 import { app, backup, fail, restore, say, signOut } from '@/lib/store'
-import { confirm, openDialog, setSkin, skin, ui } from '@/lib/ui'
+import { confirm, openDialog, setSkin, skin, THEMES, ui } from '@/lib/ui'
 
 const version = __APP_VERSION__
 const keys = ref<PasskeyList['passkeys']>([])
@@ -46,9 +45,12 @@ const loadBackup = () => { error.value = ''; try { restore(paste.value); paste.v
     <PageHeader title="Settings" />
     <div class="fluid-grid gap-5 [--min:26rem]">
     <Section title="Theme">
-      <ToggleGroup type="single" variant="outline" :spacing="1" aria-label="Theme" class="px-2" :model-value="skin" @update:model-value="$event && setSkin(String($event))">
-        <ToggleGroupItem v-for="[v, l] in [['neon', 'Neon'], ['original', 'Original']]" :key="v" :value="v" class="h-10 px-4 data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground pointer-coarse:h-11">{{ l }}</ToggleGroupItem>
-      </ToggleGroup>
+      <div role="radiogroup" aria-label="Theme" class="fluid-grid gap-3 px-2 [--min:9.5rem]">
+        <button v-for="t in THEMES" :key="t.id" type="button" role="radio" :aria-checked="skin === t.id" :data-skin="t.id" class="grid gap-2 rounded-lg border-2 border-border bg-background p-2 text-left text-foreground outline-none hover:border-ring focus-visible:ring-3 focus-visible:ring-ring aria-checked:border-primary" @click="setSkin(t.id)">
+          <span class="flex h-12 overflow-hidden rounded-md" aria-hidden="true"><span class="w-1/4" :style="{ background: t.bar }" /><span class="flex flex-1 items-end gap-1.5 bg-hero p-1.5"><i class="h-4 flex-1 rounded-sm bg-card" /><i class="h-4 flex-1 rounded-sm bg-primary" /></span></span>
+          <span class="px-1 text-sm"><b class="flex items-center gap-1.5">{{ t.name }}<Check v-if="skin === t.id" class="size-4" /></b>{{ t.about }}</span>
+        </button>
+      </div>
     </Section>
     <Section title="Personal or work" description="Change what belongs to which side, many things at once."><Button variant="secondary" class="mx-2" @click="goTo('sort')">Sort my things</Button></Section>
     <template v-if="app.mode === 'server'">

@@ -3,11 +3,11 @@
 @import "@fontsource/comic-relief/latin-400.css";
 @import "@fontsource/comic-relief/latin-700.css";
 
-/* "dark:" in the shadcn components means the neon theme */
-@custom-variant dark (&:is([data-skin=neon] *));
+/* "dark:" in the shadcn components means any of the dark themes; see THEMES in lib/ui.ts */
+@custom-variant dark (&:is([data-tone=dark] *));
 
 /* Every colour in the app is one of these names. A new theme is a new block like the two below. */
-:root {
+:root, [data-skin=original] {
   --radius: .65rem;
   --background: #ffe9d6; --foreground: #10282b;
   --card: #fffaf5; --card-foreground: #10282b;
@@ -18,7 +18,7 @@
   --accent: #dcebea; --accent-foreground: #10282b;
   --destructive: #a8230c; --success: #0b6b60; --warning: #7d5400;
   --border: #e3cfbd; --input: #8aa09f; --ring: #0c7a72;
-  --sidebar: #0c3035; --sidebar-foreground: #eef6f5; --sidebar-accent: #1c4c52; --sidebar-border: #1f5158;
+  --side: #0c3035; --sidebar-foreground: #eef6f5; --side-accent: #1c4c52; --side-border: #1f5158; --side-work: #2f2a7a;
   --shelf: #8d4a2c; --spot-from: #ffe3cb; --spot-to: #ffd2ad; --hero-from: #ffe3cb; --hero-to: #ffd2ad;
   --quest-from: #3d1f3b; --quest-to: #4a2647; --quest-foreground: #fff4ee;
   /* charts, in an order that was checked for colour blindness on this card colour */
@@ -26,6 +26,7 @@
 }
 [data-skin=neon] {
   color-scheme: dark;
+  --ink-1: #35dcff; --ink-2: #ff4d9d; --ink-3: #6f8cff; --ink-4: #ffe14d; --ink-5: #3df0b4; --ink-6: #a79df0; --ink-7: #0c0919; --ink-8: #2c2466; --ink-9: #120d2b;
   --background: #221c3d; --foreground: #e5e0f2;
   --card: #2e2751; --card-foreground: #e5e0f2;
   --popover: #272047; --popover-foreground: #e5e0f2;
@@ -35,15 +36,99 @@
   --accent: #453c70; --accent-foreground: #e5e0f2;
   --destructive: #ff94a8; --success: #80d1b0; --warning: #e8cd80;
   --border: #443b6d; --input: #7269a6; --ring: #72c5da;
-  --sidebar: #1b1632; --sidebar-foreground: #e5e0f2; --sidebar-accent: #393061; --sidebar-border: #332b59;
+  --side: #1b1632; --sidebar-foreground: #e5e0f2; --side-accent: #393061; --side-border: #332b59; --side-work: #0c4a5e;
   --shelf: #72c5da; --spot-from: #3b3069; --spot-to: #4f3767; --hero-from: #231c42; --hero-to: #443270;
   --quest-from: #4c2f5d; --quest-to: #352c60; --quest-foreground: #e5e0f2;
   --viz-1: #338ced; --viz-2: #e76624; --viz-3: #00a888; --viz-4: #d28e05; --viz-5: #e24d8b; --viz-6: #0aac23; --viz-7: #9887ef; --viz-8: #8f86ad;
 }
 
-/* the menu has its own colour while you are on the work side */
-[data-area=work] { --sidebar: #1f2b52; --sidebar-accent: #33437a; --sidebar-border: #35447a; }
-[data-area=work][data-skin=neon] { --sidebar: #10293a; --sidebar-accent: #1d4560; --sidebar-border: #1f4358; }
+[data-skin=winter-night] {
+  color-scheme: dark;
+  --background: #0f1c2e; --foreground: #e3eefb;
+  --card: #182a41; --card-foreground: #e3eefb;
+  --popover: #15253a; --popover-foreground: #e3eefb;
+  --primary: #8fd0ff; --primary-foreground: #06192b;
+  --secondary: #274262; --secondary-foreground: #e3eefb;
+  --muted: #1e3450; --muted-foreground: #a9c1db;
+  --accent: #274262; --accent-foreground: #e3eefb;
+  --destructive: #ff9aa8; --success: #8be0c0; --warning: #f0d48a;
+  --border: #2b4564; --input: #5f83a8; --ring: #a8dcff;
+  --side: #0a1524; --sidebar-foreground: #e3eefb; --side-accent: #1c3350; --side-border: #1a2f49; --side-work: #4a3a9a;
+  --shelf: #a8dcff; --spot-from: #1f3b5c; --spot-to: #2c5277; --hero-from: #0d1a2d; --hero-to: #27476d;
+  --quest-from: #1e3f63; --quest-to: #2b3768; --quest-foreground: #eaf4ff;
+  --viz-1: #338ced; --viz-2: #e76624; --viz-3: #00a888; --viz-4: #d28e05; --viz-5: #e24d8b; --viz-6: #0aac23; --viz-7: #9887ef; --viz-8: #8f86ad;
+  --ink-1: #a8dcff; --ink-2: #ffffff; --ink-3: #7fb4e6; --ink-4: #ffe9a8; --ink-5: #9ff0d8; --ink-6: #b9c9f0; --ink-7: #081221; --ink-8: #24476e; --ink-9: #0c1a2c;
+}
+[data-skin=winter-morning] {
+  color-scheme: light;
+  --background: #eaf2f9; --foreground: #12293d;
+  --card: #fbfdff; --card-foreground: #12293d;
+  --popover: #fbfdff; --popover-foreground: #12293d;
+  --primary: #1f6cad; --primary-foreground: #ffffff;
+  --secondary: #d6e6f3; --secondary-foreground: #12293d;
+  --muted: #e1ecf5; --muted-foreground: #47617a;
+  --accent: #d6e6f3; --accent-foreground: #12293d;
+  --destructive: #a81f35; --success: #0b6b55; --warning: #7a5600;
+  --border: #c5d7e6; --input: #7f9ab3; --ring: #1f6cad;
+  --side: #17364f; --sidebar-foreground: #eef6fd; --side-accent: #27516f; --side-border: #2a5473; --side-work: #4a2f86;
+  --shelf: #6f93ae; --spot-from: #dcebf7; --spot-to: #bfdaee; --hero-from: #cfe4f5; --hero-to: #eef6fc;
+  --quest-from: #1b4468; --quest-to: #2c5f86; --quest-foreground: #f2f9ff;
+  --viz-1: #257de0; --viz-2: #f47230; --viz-3: #00b894; --viz-4: #f2a600; --viz-5: #ee7fac; --viz-6: #008a17; --viz-7: #6a4ce2; --viz-8: #7d8a8c;
+}
+[data-skin=forest] {
+  color-scheme: dark;
+  --background: #14221b; --foreground: #e6efe4;
+  --card: #1d3026; --card-foreground: #e6efe4;
+  --popover: #192a21; --popover-foreground: #e6efe4;
+  --primary: #a5d46a; --primary-foreground: #12200a;
+  --secondary: #2f4b3a; --secondary-foreground: #e6efe4;
+  --muted: #263d30; --muted-foreground: #adc4b0;
+  --accent: #2f4b3a; --accent-foreground: #e6efe4;
+  --destructive: #ff9f93; --success: #86dba3; --warning: #f0cf7d;
+  --border: #33503f; --input: #6d9079; --ring: #c3e48d;
+  --side: #0e1a14; --sidebar-foreground: #e6efe4; --side-accent: #223a2c; --side-border: #1e3428; --side-work: #1f4a86;
+  --shelf: #c79a5b; --spot-from: #264232; --spot-to: #3a5a3b; --hero-from: #12241b; --hero-to: #2f5540;
+  --quest-from: #2c4f33; --quest-to: #3f4a24; --quest-foreground: #f0f7ea;
+  --viz-1: #338ced; --viz-2: #e76624; --viz-3: #00a888; --viz-4: #d28e05; --viz-5: #e24d8b; --viz-6: #0aac23; --viz-7: #9887ef; --viz-8: #8f86ad;
+  --ink-1: #a5d46a; --ink-2: #f0b45c; --ink-3: #6fc3a0; --ink-4: #ffe07a; --ink-5: #86e0a0; --ink-6: #c3d3b4; --ink-7: #0a140e; --ink-8: #2c5238; --ink-9: #101d15;
+}
+[data-skin=sakura] {
+  color-scheme: light;
+  --background: #fdeef2; --foreground: #3a1d2b;
+  --card: #fffafb; --card-foreground: #3a1d2b;
+  --popover: #fffafb; --popover-foreground: #3a1d2b;
+  --primary: #bd3267; --primary-foreground: #ffffff;
+  --secondary: #f7dbe4; --secondary-foreground: #3a1d2b;
+  --muted: #f9e4ea; --muted-foreground: #704a5a;
+  --accent: #f7dbe4; --accent-foreground: #3a1d2b;
+  --destructive: #a31230; --success: #1e6a47; --warning: #7c5300;
+  --border: #efcbd6; --input: #b98a9a; --ring: #bd3267;
+  --side: #4b2138; --sidebar-foreground: #fff0f5; --side-accent: #6b3450; --side-border: #6b3450; --side-work: #24407e;
+  --shelf: #a8654f; --spot-from: #ffe0ea; --spot-to: #fbc6d6; --hero-from: #ffdbe6; --hero-to: #fff0f4;
+  --quest-from: #6b2a4c; --quest-to: #8a3a5c; --quest-foreground: #fff3f7;
+  --viz-1: #257de0; --viz-2: #f47230; --viz-3: #00b894; --viz-4: #f2a600; --viz-5: #ee7fac; --viz-6: #008a17; --viz-7: #6a4ce2; --viz-8: #7d8a8c;
+}
+[data-skin=batik] {
+  color-scheme: dark;
+  --background: #231812; --foreground: #f6e9d7;
+  --card: #33241a; --card-foreground: #f6e9d7;
+  --popover: #2d2017; --popover-foreground: #f6e9d7;
+  --primary: #e8a54b; --primary-foreground: #241304;
+  --secondary: #553a26; --secondary-foreground: #f6e9d7;
+  --muted: #432e20; --muted-foreground: #d3b896;
+  --accent: #553a26; --accent-foreground: #f6e9d7;
+  --destructive: #ff9d85; --success: #9bd3a0; --warning: #f2cf72;
+  --border: #5a3f2a; --input: #93714e; --ring: #f4c274;
+  --side: #190f0a; --sidebar-foreground: #f6e9d7; --side-accent: #3f2a1b; --side-border: #3a2718; --side-work: #24508a;
+  --shelf: #d98a3d; --spot-from: #4a3120; --spot-to: #6b4423; --hero-from: #2a1b12; --hero-to: #6a4422;
+  --quest-from: #4f3018; --quest-to: #243a5a; --quest-foreground: #fbf0e0;
+  --viz-1: #338ced; --viz-2: #e76624; --viz-3: #00a888; --viz-4: #d28e05; --viz-5: #e24d8b; --viz-6: #0aac23; --viz-7: #9887ef; --viz-8: #8f86ad;
+  --ink-1: #f0b45c; --ink-2: #e8743b; --ink-3: #7fb0e0; --ink-4: #ffe07a; --ink-5: #a8d890; --ink-6: #d8c0a0; --ink-7: #140b06; --ink-8: #6b4424; --ink-9: #20130b;
+}
+
+/* the menu takes on another colour while you are on the work side */
+:root { --sidebar: var(--side); --sidebar-accent: var(--side-accent); --sidebar-border: var(--side-border); }
+[data-area=work] { --sidebar: color-mix(in oklab, var(--side) 62%, var(--side-work)); --sidebar-accent: color-mix(in oklab, var(--side-accent) 62%, var(--side-work)); --sidebar-border: var(--sidebar-accent); }
 
 @theme inline {
   --font-sans: "Comic Relief", "Comic Sans MS", "Comic Sans", cursive;
@@ -68,14 +153,14 @@
   h1, h2, h3 { text-wrap: balance; }
 }
 
-/* the drawings: full-strength colours, on purpose, in both page brightnesses */
-.neon-art .b { fill: url(#neon-body); stroke: #35dcff; stroke-width: 2.6 }
-.neon-art .q { fill: url(#neon-body); stroke: #ff4d9d; stroke-width: 2.6 }
-.neon-art .g { fill: url(#neon-glass); stroke: #6f8cff; stroke-width: 1.6 }
-.neon-art .c { fill: #35dcff } .neon-art .p { fill: #ff4d9d } .neon-art .y { fill: #ffe14d } .neon-art .e { fill: #3df0b4 } .neon-art .s { fill: #a79df0 } .neon-art .d { fill: #0c0919 }
-.neon-art .l { fill: none; stroke: #35dcff; stroke-width: 2.4; stroke-linecap: round }
-.neon-art .m { fill: none; stroke: #ff4d9d; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round }
-.neon-art .w { fill: none; stroke: #a79df0; stroke-width: 2; stroke-linecap: round }
+/* the drawings: full-strength colours, on purpose, for the dark themes */
+.line-art .b { fill: url(#neon-body); stroke: var(--ink-1); stroke-width: 2.6 }
+.line-art .q { fill: url(#neon-body); stroke: var(--ink-2); stroke-width: 2.6 }
+.line-art .g { fill: url(#neon-glass); stroke: var(--ink-3); stroke-width: 1.6 }
+.line-art .c { fill: var(--ink-1) } .line-art .p { fill: var(--ink-2) } .line-art .y { fill: var(--ink-4) } .line-art .e { fill: var(--ink-5) } .line-art .s { fill: var(--ink-6) } .line-art .d { fill: var(--ink-7) }
+.line-art .l { fill: none; stroke: var(--ink-1); stroke-width: 2.4; stroke-linecap: round }
+.line-art .m { fill: none; stroke: var(--ink-2); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round }
+.line-art .w { fill: none; stroke: var(--ink-6); stroke-width: 2; stroke-linecap: round }
 
 /* a list of rows with a thin line between them */
 @utility divided { & > :not(:first-child) { border-top-color: var(--border); border-top-left-radius: 0; border-top-right-radius: 0; } }
@@ -93,4 +178,7 @@
 [data-sonner-toaster] [data-sonner-toast][data-styled=true] [data-close-button] { left: auto; right: .35rem; top: .35rem; transform: none; width: 2.5rem; height: 2.5rem; border: 0; background: none; color: inherit; }
 [data-sonner-toaster] [data-sonner-toast][data-styled=true] [data-close-button]:hover { background: var(--accent); }
 [data-sonner-toast] [data-description] { white-space: pre-line; }
+/* snow and petals on the dashboard */
+@keyframes drift { from { transform: translate(0, -14px); } to { transform: translate(var(--sway, 12px), 220px); } }
+.drift { animation: drift var(--time, 14s) linear infinite; animation-delay: var(--wait, 0s); }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

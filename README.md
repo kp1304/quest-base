@@ -193,7 +193,7 @@ The website is a Vue app in `web/`, built from shadcn-vue parts. The server only
     npm run storybook           # every component, in both themes, at http://localhost:6006
     bash ../src/build.sh        # builds quest-install.sh
 
-- `src/theme.css` holds every colour, once per theme. Components use the names, never a colour of their own.
+- `src/theme.css` holds every colour, once per theme. A new theme is one block there, one line in `THEMES` in `src/lib/ui.ts` and, if it is a light one, its name in the script in `index.html`. Components use the names, never a colour of their own.
 - `src/components/ui` are the shadcn-vue parts. House sizes and variants are set there.
 - `src/components` are the parts of this app, made from those. Look in Storybook before making a new one.
 - `src/lib/fields.ts` lists the fields of each kind of item. Adding, viewing and editing are all `RecordPanel.vue`, so a new field goes there once.

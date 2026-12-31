@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { ToasterProps } from "vue-sonner"
-import { skin } from "@/lib/ui"
+import { dark } from "@/lib/ui"
 import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon, XIcon } from "@lucide/vue"
 import { cn } from "@/lib/utils"
 import { Toaster as Sonner } from "vue-sonner"
@@ -19,7 +19,7 @@ const props = defineProps<ToasterProps>()
       '--normal-border': 'var(--border)',
       '--border-radius': 'var(--radius)',
     }"
-    :theme="skin === 'neon' ? 'dark' : 'light'"
+    :theme="dark ? 'dark' : 'light'"
   >
     <template #success-icon>
       <CircleCheckIcon class="size-4" />
