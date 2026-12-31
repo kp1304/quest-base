@@ -4,6 +4,24 @@ declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/nextcloud.php';
 
+/** Always a download: a page or script from your files must never run as part of this site. */
+function send_file(int $status, array $got, $h, string $name): never
+{
+    set_time_limit(0);
+    http_response_code($status);
+    header('Content-Type: application/octet-stream');
+    header("Content-Disposition: attachment; filename*=UTF-8''$name");
+    header('Cache-Control: no-store');
+    foreach (['content-length' => 'Content-Length', 'content-range' => 'Content-Range', 'accept-ranges' => 'Accept-Ranges'] as $k => $title) {
+        isset($got[$k]) && header("$title: {$got[$k]}");
+    }
+    while (!feof($h) && !connection_aborted()) {
+        echo fread($h, 262144);
+        flush();
+    }
+    exit;
+}
+
 need_login();
 nc_side(is_string($_GET['side'] ?? null) ? $_GET['side'] : '');
 $get = fn (string $k) => is_string($_GET[$k] ?? null) ? $_GET[$k] : '';
@@ -12,6 +30,13 @@ $path !== '' || out(422, ['error' => 'Choose a file']);
 
 try {
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+        if (($cloud = (int) $get('cloud')) > 0) {
+            $range = (string) ($_SERVER['HTTP_RANGE'] ?? '');
+            $c = cloud_need($cloud);
+            [$status, $got, $h] = cloud_send($c, 'GET', $path, preg_match('~\Abytes=[\d,\- ]+\z~', $range) ? ["Range: $range"] : []);
+            cloud_ok($c, $status);
+            send_file($status, $got, $h, basename($path));
+        }
         if ($get('thumb') === '1') { // a small picture of it, made by Nextcloud
             $a = nc_need();
             [$status, $got, $h] = nc_send('GET', "{$a['base']}/index.php/core/preview.png?file=" . rawurlencode(rawurldecode(nc_in($a, $path))) . '&x=256&y=256&a=1',
@@ -30,20 +55,7 @@ try {
         [$status, $got, $h] = nc_dav(nc_need(), 'GET', $path . ($folder ? '/' : ''), $folder ? ['Accept: application/zip'] : (preg_match('~\Abytes=[\d,\- ]+\z~', $range) ? ["Range: $range"] : []));
         nc_ok($status, 'open that file');
         $folder && !str_contains((string) ($got['content-type'] ?? ''), 'zip') && out(502, ['error' => 'Your Nextcloud is too old to pack a folder. Open it in Nextcloud and download it there']);
-        set_time_limit(0);
-        http_response_code($status);
-        // Always a download: a page or script from your files must never run as part of this site.
-        header('Content-Type: application/octet-stream');
-        header("Content-Disposition: attachment; filename*=UTF-8''" . basename($path) . ($folder ? '.zip' : ''));
-        header('Cache-Control: no-store');
-        foreach (['content-length' => 'Content-Length', 'content-range' => 'Content-Range', 'accept-ranges' => 'Accept-Ranges'] as $k => $name) {
-            isset($got[$k]) && header("$name: {$got[$k]}");
-        }
-        while (!feof($h) && !connection_aborted()) {
-            echo fread($h, 262144);
-            flush();
-        }
-        exit;
+        send_file($status, $got, $h, basename($path) . ($folder ? '.zip' : ''));
     }
     // Other websites cannot send this header, so they cannot act with your login.
     if ($_SERVER['REQUEST_METHOD'] !== 'PUT' || ($_SERVER['HTTP_X_QUEST'] ?? '') !== '1') {

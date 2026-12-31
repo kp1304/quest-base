@@ -8,7 +8,8 @@ const PIECE = 8 * 1024 * 1024
 
 export const join = (dir: string, name: string) => `${dir}/${name}`
 export const sizeText = (n: number) => n < 1000 ? `${n} B` : n < 1e6 ? `${(n / 1e3).toFixed(0)} KB` : n < 1e9 ? `${(n / 1e6).toFixed(1)} MB` : `${(n / 1e9).toFixed(2)} GB`
-export const downloadUrl = (path: string, folder = false) => `${SERVER}/files.php?side=${area.value}&path=${encodeURIComponent(path)}` + (folder ? '&folder=1' : '')
+export interface Place { id: number, name: string, url: string, login: string, own: number }
+export const downloadUrl = (path: string, folder = false, place = 0) => `${SERVER}/files.php?side=${area.value}&path=${encodeURIComponent(path)}` + (folder ? '&folder=1' : '') + (place ? `&cloud=${place}` : '')
 export const thumbUrl = (path: string, at: number) => `${SERVER}/files.php?side=${area.value}&path=${encodeURIComponent(path)}&thumb=1&v=${at}`
 /** What a file is, from the end of its name. Also used for the lists of your drives. */
 export const TYPES: Record<string, string[]> = {

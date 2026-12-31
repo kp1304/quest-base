@@ -99,6 +99,14 @@ Where you were and what your computers were used for, one day at a time. It is a
 - Names of private browser windows are not kept. Other window names can still be personal, such as the subject of a mail.
 - iPhones do not let any app read their screen time, so only computers are counted.
 
+### Files on a Synology, or another cloud
+
+On **Files**, press **Add a Synology**. It shows the two steps to do on the NAS: turn on WebDAV Server, and make a user that can only read. Quest base can look and download, nothing else: `public/clouds.php` has no code that writes. The password is kept encrypted and left out of the daily copy.
+
+- A NAS usually has a certificate it made itself. Quest base remembers the one it saw when you connected, and refuses any other. This is only allowed inside your own network.
+- If the NAS gets a new certificate, disconnect it here and add it again.
+- Personal and work each have their own places.
+
 ### News
 
 Open **News** and pick a few sites, or paste the address of any site with a feed. Your server looks at them once an hour and keeps items for three weeks, or for as long as you keep them. Personal and work each have their own sites.

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // Your Nextcloud files, laid out with folders on top and files below.
-import { ArrowDown, ArrowUp, Download, Eye, EyeOff, Folder, FolderInput, FolderPlus, FolderUp, LayoutGrid, List, Pencil, Search as SearchIcon, Settings2, Trash2, Upload, X } from '@lucide/vue'
+import { ArrowDown, ArrowUp, Download, Eye, EyeOff, Folder, FolderInput, FolderPlus, FolderUp, LayoutGrid, List, Pencil, Plus, Search as SearchIcon, Settings2, Trash2, Upload, X } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import AppDialog from '@/components/AppDialog.vue'
+import CloudPlace from '@/components/CloudPlace.vue'
+import AddCloudDialog from '@/components/dialogs/AddCloudDialog.vue'
 import CloudDialog from '@/components/dialogs/CloudDialog.vue'
 import MoveDialog from '@/components/dialogs/MoveDialog.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -18,7 +20,8 @@ import { Input } from '@/components/ui/input'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { NativeSelect } from '@/components/ui/native-select'
 import { api } from '@/lib/api'
-import type { Cloud, Entry } from '@/lib/files'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import type { Cloud, Entry, Place } from '@/lib/files'
 import { byName, downloadUrl, join, list, sizeText, thumbUrl, upload } from '@/lib/files'
 import { clock, dayOf } from '@/lib/model'
 import { area } from '@/lib/route'
@@ -27,6 +30,12 @@ import { confirm, openDialog, ui } from '@/lib/ui'
 
 const cloud = ref<Cloud>(), dir = ref(''), entries = ref<Entry[]>(), search = ref(''), problem = ref('')
 const crumbs = computed(() => dir.value.split('/').filter(Boolean).map((name, i, a) => ({ name, path: '/' + a.slice(0, i + 1).join('/') })))
+/* other places with files, next to Nextcloud */
+const places = ref<Place[]>([]), chosen = ref(0), adding = ref(false)
+const place = computed(() => places.value.find(p => p.id === chosen.value))
+onMounted(() => { if (app.mode === 'server') api({ op: 'clouds' }).then(l => { places.value = l }, fail) })
+const added = (r: { id: number, clouds: Place[] }) => { places.value = r.clouds; chosen.value = r.id; adding.value = false }
+const forget = async (p: Place) => { if (await confirm({ title: `Disconnect ${p.name}?`, text: 'Quest base forgets its login. The files there stay.', yes: 'Disconnect', danger: true })) api({ op: 'cloud_off', id: p.id }).then(l => { places.value = l; chosen.value = 0 }, fail) }
 /* how it looks, kept on this device */
 const kept = (key: string, first: string) => {
   const v = ref(first)
@@ -119,18 +128,25 @@ const remove = async (e: Entry) => {
 </script>
 
 <template>
-  <div class="grid gap-5" @dragover.prevent="over = !!cloud?.base" @dragleave.self="over = false" @drop.prevent="over = false; cloud?.base && add([...$event.dataTransfer?.files || []])">
-    <PageHeader title="Files" :description="cloud?.base ? `${cloud.root ? `The folder ${cloud.root} in your` : 'Your'} Nextcloud at ${cloud.base.replace(/^https?:\/\//, '')}` : ''">
-      <template v-if="cloud?.base">
+  <div class="grid gap-5" @dragover.prevent="over = !!cloud?.base && !place" @dragleave.self="over = false" @drop.prevent="over = false; cloud?.base && !place && add([...$event.dataTransfer?.files || []])">
+    <PageHeader title="Files" :description="place ? place.url.replace(/^https?:\/\//, '') : cloud?.base ? `${cloud.root ? `The folder ${cloud.root} in your` : 'Your'} Nextcloud at ${cloud.base.replace(/^https?:\/\//, '')}` : ''">
+      <template v-if="cloud?.base && !place">
         <Button @click="picker?.click()"><Upload />Upload files</Button>
         <Button variant="secondary" class="max-md:hidden" @click="folderPicker?.click()"><FolderUp />Upload folder</Button>
         <Button variant="secondary" @click="ask()"><FolderPlus />New folder</Button>
         <Button variant="ghost" size="icon" class="max-sm:flex-none!" aria-label="Nextcloud settings" title="Nextcloud settings" @click="openDialog('cloud')"><Settings2 /></Button>
       </template>
     </PageHeader>
+    <div v-if="app.mode === 'server' && cloud" class="flex flex-wrap items-center gap-2">
+      <ToggleGroup v-if="places.length" type="single" variant="outline" aria-label="Where the files are" :spacing="1" :model-value="String(place ? chosen : 0)" class="flex-wrap" @update:model-value="$event && (chosen = Number($event))">
+        <ToggleGroupItem v-for="p in [{ id: 0, name: 'Nextcloud' }, ...places]" :key="p.id" :value="String(p.id)" class="h-10 bg-card px-3.5 data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground pointer-coarse:h-11">{{ p.name }}</ToggleGroupItem>
+      </ToggleGroup>
+      <Button variant="ghost" @click="adding = true"><Plus />{{ places.length ? 'Another place' : 'Add a Synology' }}</Button>
+    </div>
     <input ref="picker" type="file" multiple class="hidden" aria-label="Files to upload" @change="pick($event)">
     <input ref="folderPicker" type="file" webkitdirectory class="hidden" aria-label="Folder to upload" @change="pick($event, true)">
     <EmptyState v-if="app.mode !== 'server'" art="server" title="This page needs your own server" text="It connects your server to your Nextcloud." />
+    <CloudPlace v-else-if="place" :key="place.id" :place="place" @remove="forget(place)" />
     <EmptyState v-else-if="cloud && !cloud.base" art="storage" :title="area === 'work' ? 'Files for work' : 'Your Nextcloud files, here'" :text="area === 'work' ? 'Work has files of its own. Connect another Nextcloud, or use one folder of your personal one. Nothing else in it shows here.' : 'Look, download and upload without leaving this page, and back up Quest base there every day.'">
       <div class="flex flex-wrap justify-center gap-2"><Button @click="openDialog('cloud')">Connect Nextcloud</Button><Button v-if="cloud.other" variant="secondary" @click="sharing = true; name = 'Work'; wrong = ''">Use a folder of my personal one</Button></div>
     </EmptyState>
@@ -200,6 +216,7 @@ const remove = async (e: Entry) => {
       <p class="flex flex-wrap gap-x-5 gap-y-1 text-sm"><span class="text-muted-foreground">Press a file to download it. You can also drop files onto this page.</span><a :href="cloud.base + '/index.php/apps/files'" target="_blank" rel="noopener" class="underline underline-offset-4">Open Nextcloud</a></p>
     </template>
 
+    <AddCloudDialog v-if="adding" @close="adding = false" @added="added" />
     <MoveDialog v-if="moving" :name="moving" :from="dir" @close="moving = ''" @move="move" />
     <CloudDialog v-if="ui.dialog === 'cloud' && cloud" :model-value="cloud" @update:model-value="got" />
     <AppDialog v-if="sharing" open title="Which folder is for work?" description="A folder in your personal Nextcloud. It is made when it is not there yet." @close="sharing = false">

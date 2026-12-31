@@ -38,6 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 nc_side(is_string($in['side'] ?? null) ? $in['side'] : '');
 day_op($in);
 nc_op($in);
+clouds_op($in);
 contacts_op($in);
 drives_op($in);
 ai_op($in);

@@ -191,7 +191,7 @@ function nc_backup(array $a): void
         db()->exec('VACUUM INTO ' . db()->quote($file));
         $copy = new PDO('sqlite:' . $file);
         $copy->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        $copy->exec("DELETE FROM sessions; DELETE FROM pair_codes; DELETE FROM settings WHERE name LIKE 'nextcloud%'; DELETE FROM drive_files; DELETE FROM drive_dirs; DELETE FROM listings; UPDATE drives SET listing = 0, listed_at = 0; VACUUM");
+        $copy->exec("DELETE FROM sessions; DELETE FROM pair_codes; DELETE FROM settings WHERE name LIKE 'nextcloud%'; DELETE FROM drive_files; DELETE FROM drive_dirs; DELETE FROM listings; UPDATE clouds SET pass = ''; UPDATE drives SET listing = 0, listed_at = 0; VACUUM");
         $copy = null;
         fclose(nc_dav($a, 'MKCOL', nc_path(NC_BACKUPS))[2]);
         $to = nc_path(NC_BACKUPS . '/quest-' . gmdate('Y-m-d') . '.sqlite');
