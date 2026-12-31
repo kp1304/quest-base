@@ -3,8 +3,8 @@ function Check($n,$ok){ if($ok){"PASS $n"}else{"FAIL $n"; $script:fails++} }
 if(-not (Get-Service sshd -ErrorAction SilentlyContinue)){ Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null }
 Start-Service sshd; "PS $($PSVersionTable.PSVersion)"; whoami
 $env:PATH="$env:SystemRoot\System32\OpenSSH;$env:PATH"
-$pw='Aa1!'+[guid]::NewGuid().ToString('N').Substring(0,12)
-net user plain $pw /add | Out-Null
+$pw='Aa1!'+[guid]::NewGuid().ToString('N').Substring(0,9)
+New-LocalUser plain -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null; Add-LocalGroupMember Users plain -ErrorAction SilentlyContinue
 $cred=New-Object pscredential 'plain',(ConvertTo-SecureString $pw -AsPlainText -Force)
 Start-Process cmd '/c exit' -Credential $cred -WorkingDirectory C:\ -LoadUserProfile -Wait
 $pdir='C:\Users\plain\.ssh'; New-Item -ItemType Directory -Force $pdir | Out-Null

@@ -409,7 +409,7 @@ in_termux() { case ${PREFIX:-} in */com.termux/*) return 0;; esac; return 1; }
 termux_hook() { # on|off
   for f in "$HOME/.bashrc" "$HOME/.zshrc"; do
     [ -f "$f" ] || { [ "$1" = on ] && [ "$f" = "$HOME/.bashrc" ]; } || continue
-    { grep -v '# quest-base$' "$f" 2>/dev/null; [ "$1" = off ] || echo "(bash '$app' ssh check >/dev/null 2>&1 &) # quest-base"; } > "$f.quest"; cat "$f.quest" > "$f"; rm -f "$f.quest"
+    { grep -v '# quest-base$' "$f" 2>/dev/null; [ "$1" = off ] || echo "(bash '$app' ssh check </dev/null >/dev/null 2>&1 &) # quest-base"; } > "$f.quest"; cat "$f.quest" > "$f"; rm -f "$f.quest"
   done
 }
 ssh_check() { # at most once an hour, and never twice at the same time
