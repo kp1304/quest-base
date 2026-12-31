@@ -255,8 +255,10 @@ Everything with a date is on one page: licences, domains, rented servers, mainte
 
 Open **SSH keys** and press **Connect devices**. Choose a device and one of its two roles. Each has its own command to paste there, and doing one never changes the other:
 
-- **As host**: others log in to it. Tick who may, and paste the command. A server that only gets visitors needs nothing else, also no key of its own. Linux and Mac only.
+- **As host**: others log in to it. Tick who may, and paste the command. A server that only gets visitors needs nothing else, also no key of its own. Linux, Mac and Android.
 - **As client**: it logs in to others. It needs an SSH key, and the **SSH address** of each device it goes to. The command saves short names, so `ssh nova` works. It gives no access by itself: the other device has to allow it as host.
+
+**Android phones** work through the Termux app, in both roles. Open the page on the phone, so you can paste there. As client, the first command makes a key and shows its public line, which you paste back into the page. As host, it installs OpenSSH, lets the ticked devices in and starts `sshd` on port 8022. Start `sshd` again when Android has stopped Termux. An iPhone cannot do this.
 
 The website only writes the command. It never runs it, and never sees a private key.
 
