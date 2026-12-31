@@ -47,8 +47,8 @@ echo "Quest base installer, version $VERSION"
 app=/opt/quest-base; env=/etc/quest-base/quest.env
 
 if [ "${1:-}" = remove ]; then
-  systemctl disable --now quest-update.timer quest-tools.timer quest-share.timer quest-standby.timer quest-video.socket quest-web quest-php 2>/dev/null || true
-  rm -f /etc/systemd/system/quest-update.* /etc/systemd/system/quest-tools.* /etc/systemd/system/quest-video* /etc/systemd/system/quest-web.service /etc/systemd/system/quest-php.service; systemctl daemon-reload
+  systemctl disable --now quest-update.timer quest-tools.timer quest-remind.timer quest-share.timer quest-standby.timer quest-video.socket quest-web quest-php 2>/dev/null || true
+  rm -f /etc/systemd/system/quest-update.* /etc/systemd/system/quest-tools.* /etc/systemd/system/quest-remind.* /etc/systemd/system/quest-video* /etc/systemd/system/quest-web.service /etc/systemd/system/quest-php.service; systemctl daemon-reload
   rm -f /etc/systemd/system/quest-share.* /etc/systemd/system/quest-standby.*; systemctl daemon-reload
   # A standby can no longer sign in here.
   if id quest-copy >/dev/null 2>&1; then userdel quest-copy; rm -rf /var/lib/quest-share; fi

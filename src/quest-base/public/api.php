@@ -44,13 +44,16 @@ contacts_op($in);
 drives_op($in);
 ai_op($in);
 news_op($in);
+push_op($in, $session);
 switch ($in['op'] ?? 'save') {
     case 'logout':
+        push_forget('session = ?', $session);
         q('DELETE FROM sessions WHERE token_hash = ?', [$session]);
         set_session_cookie('', 1);
         out(200, ['ok' => true]);
 
     case 'logout_all': // every device, this one included
+        push_forget('1 = 1');
         q('DELETE FROM sessions');
         set_session_cookie('', 1);
         out(200, ['ok' => true]);
@@ -63,6 +66,7 @@ switch ($in['op'] ?? 'save') {
             if ($in['op'] === 'session_name') {
                 q('UPDATE sessions SET name = ? WHERE substr(token_hash, 1, 16) = ?', [mb_substr(trim(is_string($in['name'] ?? null) ? $in['name'] : ''), 0, 60), $which]);
             } elseif ($in['op'] === 'session_off') {
+                push_forget('substr(session, 1, 16) = ? AND session <> ?', $which, $session);
                 q('DELETE FROM sessions WHERE substr(token_hash, 1, 16) = ? AND token_hash <> ?', [$which, $session]);
             }
         }
@@ -80,6 +84,7 @@ switch ($in['op'] ?? 'save') {
     case 'passkey_remove': // probably a lost device, so every other device is signed out too
         q('DELETE FROM passkeys WHERE id = ?', [(string) ($in['id'] ?? '')]);
         q('DELETE FROM sessions WHERE token_hash <> ?', [$session]);
+        push_forget('session <> ?', $session);
         show_passkeys();
 
     case 'pair': // a one-time code for connecting a computer, good for 15 minutes

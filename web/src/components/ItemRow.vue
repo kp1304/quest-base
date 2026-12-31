@@ -6,11 +6,12 @@ import Art from '@/components/Art.vue'
 import DoneButton from '@/components/DoneButton.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item'
-import { AREAS, cap, endText, isDone, isTermed, LINES, repeats, TYPE_NAME, when } from '@/lib/model'
+import { AREAS, cap, endText, isDone, isTermed, LINES, repeats, stateOf, TYPE_NAME, when } from '@/lib/model'
 import { addressesOf, purposeOf, schedule } from '@/lib/purpose'
 import { openItem } from '@/lib/route'
-import { app, isHere, nameOf, sideOf, toggleDone } from '@/lib/store'
+import { app, checkKey, isHere, nameOf, renew, sideOf, toggleDone } from '@/lib/store'
 
 const props = withDefaults(defineProps<{ item: Row, tick?: boolean, picture?: boolean, showType?: boolean, hideLine?: boolean, place?: boolean, showSide?: boolean }>(), { showSide: false, place: false, tick: false, picture: false, showType: false, hideLine: false })
 const detail = computed(() => {
@@ -20,6 +21,15 @@ const detail = computed(() => {
       : v.t === 'service' ? [purposeOf(v) || cap(v.kind), schedule(v.schedule).replace(/^[AEO](?=[a-z])/, x => x.toLowerCase())]
         : v.t === 'key' ? ['SSH key', v.pub.split(' ')[0].replace(/^ssh-/, ''), !v.name.includes(on) && on, v.every && 'replace ' + repeats(v.every)] : [v.kind === 'license' ? 'Licence' : cap(v.kind), v.where, isTermed(v) && (endText(v) || ({ auto: 'renews by itself', manual: 'renewed by hand' } as Record<string, string>)[v.term])]
   return [props.showType && cap(TYPE_NAME[v.t]), ...parts].filter(Boolean).join(', ')
+})
+// What is not a task has no tick. When its date is near or missing, it gets a button instead.
+const action = computed((): { text: string, run: () => void } | null => {
+  const v = props.item, id = v.id, state = stateOf(v)
+  if (!props.tick || state === 'ok' || !(v.t === 'key' || isTermed(v))) return null
+  if (state === 'ask') return { text: 'Set date', run: () => openItem(id, 'edit') }
+  if (v.t === 'key') return { text: 'Checked', run: () => checkKey(id) }
+  if (v.term === 'auto') return null
+  return v.every && v.term !== 'ends' ? { text: 'Renewed', run: () => renew(id) } : { text: 'New date', run: () => openItem(id, 'edit') }
 })
 // Where a service runs and how to reach it: second, because its purpose is what you look for.
 const place = computed(() => {
@@ -43,6 +53,6 @@ const place = computed(() => {
       <ItemDescription v-if="place" class="line-clamp-none text-xs text-wrap wrap-anywhere">{{ place }}</ItemDescription>
     </ItemContent>
     <Badge v-if="showSide && !isHere(item)" variant="outline">{{ AREAS[sideOf(item) || 'personal'] }}</Badge>
-    <ItemActions><slot><StatusBadge :item="item" /></slot></ItemActions>
+    <ItemActions class="max-sm:flex-col max-sm:items-end"><slot><StatusBadge :item="item" /></slot><Button v-if="action" size="sm" variant="secondary" class="relative z-1" :aria-label="`${action.text}: ${item.name}`" @click="action.run">{{ action.text }}</Button></ItemActions>
   </Item>
 </template>

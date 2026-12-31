@@ -35,7 +35,15 @@ const GROUPS: [string, string, (x: Row) => boolean][] = [
   ['No date yet', 'Open one and fill in its date, so you hear about it in time.', x => stateOf(x) === 'ask'],
   ['Nothing to do', 'Perpetual, or ended.', over],
 ]
-const groups = computed(() => GROUPS.map(([title, text, is]) => ({ title, text, rows: rows.value.filter(is) })).filter(g => g.rows.length))
+// Tasks get a tick. What you own for a while is not a task, so it is a list of its own.
+const PARTS: [string, string, (x: Row) => boolean][] = [
+  ['To do', 'Tick it when it is done. One that repeats comes back on its next date.', x => x.t === 'upkeep'],
+  ['What runs out', 'Not tasks, so there is nothing to tick. When one needs you, it gets a button.', x => x.t !== 'upkeep'],
+]
+const parts = computed(() => PARTS.map(([title, text, is]) => {
+  const mine = rows.value.filter(is)
+  return { title, text, groups: GROUPS.map(([name, hint, fits]) => ({ name, hint, rows: mine.filter(fits) })).filter(g => g.rows.length) }
+}).filter(p => p.groups.length))
 </script>
 
 <template>
@@ -51,10 +59,16 @@ const groups = computed(() => GROUPS.map(([title, text, is]) => ({ title, text, 
     </Item>
     <KeyReminder />
     <FilterBar v-if="dated.length" v-model:filter="filter" v-model:search="search" :options="options" />
-    <Section v-for="g in groups" :key="g.title" :title="g.title" :description="g.text">
-      <div class="divided"><ItemRow v-for="x in g.rows" :key="x.id" :item="x" tick picture /></div>
-    </Section>
+    <div class="@container"><div class="grid items-start gap-5" :class="parts.length > 1 && '@4xl:grid-cols-2'">
+      <Section v-for="p in parts" :key="p.title" :title="p.title" :description="p.text">
+        <div v-for="g in p.groups" :key="g.name" class="not-first:mt-5">
+          <h3 class="px-2 font-bold">{{ g.name }}</h3>
+          <p v-if="g.hint" class="px-2 text-sm text-muted-foreground">{{ g.hint }}</p>
+          <div class="divided"><ItemRow v-for="x in g.rows" :key="x.id" :item="x" tick picture /></div>
+        </div>
+      </Section>
+    </div></div>
     <OtherSide :count="elsewhere" />
-    <Card v-if="!groups.length && !elsewhere"><EmptyState art="cron" :title="dated.length ? 'Nothing matches' : 'Nothing to keep up yet'" :text="dated.length ? 'Try another filter or search.' : 'Add licences, domains, warranties and maintenance, and see them here in time.'" /></Card>
+    <Card v-if="!parts.length && !elsewhere"><EmptyState art="cron" :title="dated.length ? 'Nothing matches' : 'Nothing to keep up yet'" :text="dated.length ? 'Try another filter or search.' : 'Add licences, domains, warranties and maintenance, and see them here in time.'" /></Card>
   </div>
 </template>
