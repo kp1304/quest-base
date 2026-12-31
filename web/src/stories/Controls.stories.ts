@@ -2,12 +2,14 @@ import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { Plus } from '@lucide/vue'
 import { ref } from 'vue'
 import CopyField from '@/components/CopyField.vue'
+import DayCalendar from '@/components/DayCalendar.vue'
 import DoneButton from '@/components/DoneButton.vue'
 import FilterBar from '@/components/FilterBar.vue'
 import Meter from '@/components/Meter.vue'
 import StoreLink from '@/components/StoreLink.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { daysIn } from '@/lib/day'
 
 export default { title: 'Controls' } satisfies Meta
 
@@ -28,3 +30,6 @@ export const Meters: StoryObj = {
 }
 export const Copy: StoryObj = { render: () => ({ components: { CopyField }, template: `<CopyField label="Address" text="https://quest.example.com" class="max-w-md" />` }) }
 export const Stores: StoryObj = { render: () => ({ components: { StoreLink }, template: `<div class="flex flex-wrap gap-3"><StoreLink href="#" icon="apple" note="iPhone, from the" store="App Store" /><StoreLink href="#" icon="play" note="Android, from" store="Google Play" /><StoreLink href="#" icon="browser" note="Brave, Chrome or Edge" store="Chrome Web Store" /><StoreLink href="#" icon="download" note="Download" store="ActivityWatch" /></div>` }) }
+export const Calendar: StoryObj = {
+  render: () => ({ components: { DayCalendar }, setup: () => ({ day: ref('2027-03-17'), month: ref('2027-03'), days: daysIn('2027-03').map((day, i) => ({ day, seconds: i % 7 < 5 && i < 17 ? 24000 + i * 300 : 0, out: i % 3 === 0 && i < 17, hours: i % 7 < 5 && i < 17 ? Array.from({ length: 24 }, (_, h) => h > 8 && h < 17 ? { kind: 'work', seconds: 3000 } : h > 19 && h < 22 ? { kind: 'play', seconds: 1800 } : null) : [] })) }), template: `<div class="max-w-md rounded-lg bg-card p-4"><DayCalendar v-model:day="day" v-model:month="month" :days="days" first="2027-01-04" last="2027-03-17" /></div>` }),
+}
