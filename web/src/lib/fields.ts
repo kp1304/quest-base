@@ -61,6 +61,8 @@ export const FIELDS: Record<string, FieldDef[]> = {
   ],
   key: [
     { key: 'asset', label: 'Belongs to', kind: 'gear', wide: true },
+    { key: 'made', label: 'Made or last checked on', kind: 'date' },
+    { key: 'every', label: 'Remind me to replace it', kind: 'repeat' },
     { key: 'pub', label: 'Public key', kind: 'key', wide: true, placeholder: 'ssh-ed25519 AAAA… the one line from the .pub file' },
     note,
   ],

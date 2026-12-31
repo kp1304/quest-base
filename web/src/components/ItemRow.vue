@@ -17,7 +17,7 @@ const detail = computed(() => {
   const parts = v.t === 'quest' ? [!props.hideLine && LINES[v.line], steps]
     : v.t === 'upkeep' ? [!v.name.includes(on) && on, repeats(v.every), v.kind === 'renewal' && v.due && when(v.due) !== v.due && when(v.due).toLowerCase()]
       : v.t === 'service' ? [purposeOf(v) || cap(v.kind), schedule(v.schedule).replace(/^[AEO](?=[a-z])/, x => x.toLowerCase())]
-        : v.t === 'key' ? [v.pub.split(' ')[0], on] : [v.kind === 'license' ? 'Licence' : cap(v.kind), v.where, isTermed(v) && (endText(v) || ({ auto: 'renews by itself', manual: 'renewed by hand' } as Record<string, string>)[v.term])]
+        : v.t === 'key' ? ['SSH key', v.pub.split(' ')[0].replace(/^ssh-/, ''), !v.name.includes(on) && on, v.every && 'replace ' + repeats(v.every)] : [v.kind === 'license' ? 'Licence' : cap(v.kind), v.where, isTermed(v) && (endText(v) || ({ auto: 'renews by itself', manual: 'renewed by hand' } as Record<string, string>)[v.term])]
   return [props.showType && cap(TYPE_NAME[v.t]), ...parts].filter(Boolean).join(', ')
 })
 // Where a service runs and how to reach it: second, because its purpose is what you look for.
@@ -31,8 +31,8 @@ const place = computed(() => {
 
 <template>
   <Item size="sm" class="relative flex-nowrap px-2 py-1.5 hover:bg-accent/40">
-    <DoneButton v-if="tick && item.t !== 'asset'" class="relative z-1" :done="isDone(item) || !!item.closed" :label="`${isDone(item) || item.closed ? 'Reopen' : 'Complete'} ${item.name}`" @click="toggleDone(item.id)" />
-    <ItemMedia v-if="picture"><Art :name="item.kind || 'license'" class="h-9 w-12" /></ItemMedia>
+    <DoneButton v-if="tick && ['quest', 'upkeep'].includes(item.t)" class="relative z-1" :done="isDone(item) || !!item.closed" :label="`${isDone(item) || item.closed ? 'Reopen' : 'Complete'} ${item.name}`" @click="toggleDone(item.id)" />
+    <ItemMedia v-else-if="picture" class="w-11 justify-center"><Art :name="item.t === 'key' ? 'system' : item.kind || 'license'" class="h-9 w-11" /></ItemMedia>
     <ItemContent class="min-w-0 gap-0 py-1">
       <ItemTitle class="text-base font-normal">
         <!-- the name is the button; its ::after covers the row, so the whole row can be pressed -->

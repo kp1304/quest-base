@@ -62,9 +62,14 @@ export const endOf = (v: Item): string => {
   return d
 }
 export const endText = (v: Item) => { const d = endOf(v), n = d ? days(d) : 0; return !d || n > 60 ? '' : n < 0 ? `ended ${-n} day${n === -1 ? '' : 's'} ago` : `${v.term === 'auto' ? 'renews' : 'ends'} ${when(d).toLowerCase()}` }
+/** When an SSH key should be looked at again. */
+export const keyDue = (v: Item): string => v.made && v.every ? addMonths(v.made, v.every) : ''
+/** The one date that matters for any item: due, runs until, or replace by. */
+export const dateOf = (v: Item): string => v.t === 'asset' ? endOf(v) : v.t === 'key' ? keyDue(v) : v.due || ''
 export const stateOf = (x: Item): Lamp => {
+  if (x.t === 'key' && !x.every) return 'ok' // no reminder wanted
   if (x.t === 'asset' && (!isTermed(x) || x.term === 'perpetual')) return 'ok'
-  const d = x.t === 'asset' ? endOf(x) : x.due
+  const d = dateOf(x)
   if (x.term === 'ends' && d && days(d) < -30) return 'ok' // over and done with
   return !d ? 'ask' : days(d) < 0 ? 'late' : days(d) <= 30 ? 'soon' : 'ok'
 }
@@ -102,7 +107,7 @@ export const clean = (t: string, v: any, old: any = {}): Item => {
     return { ...b, kind: pick(o.kind, SERVICE_KINDS, 'system'), asset: s(o.asset), url: /^https?:\/\//.test(o.url || '') ? s(o.url, 300) : '', schedule: s(o.schedule, 80), state: pick(o.state, Object.keys(STATES), ''), auto: !!o.auto, what: s(o.what), group: s(o.group, 20), image: s(o.image), ports: (Array.isArray(o.ports) ? o.ports.join(',') : s(o.ports)).split(/[,\s]+/).filter((p: string) => /^(127\.0\.0\.1:)?\d{1,5}$/.test(p)).slice(0, 12).join(', ') }
   if (t === 'key') {
     const m = PUB.exec(s(o.pub, 4000))
-    return { ...b, asset: s(o.asset), pub: m ? [m[1], m[2], (m[3] || '').replace(/[^\w@.\-+:, ]/g, '')].join(' ').trim() : '' }
+    return { ...b, asset: s(o.asset), made: date(o.made), every: Math.max(0, Math.min(120, Math.round(+o.every) || 0)), pub: m ? [m[1], m[2], (m[3] || '').replace(/[^\w@.\-+:, ]/g, '')].join(' ').trim() : '' }
   }
   if (t === 'upkeep')
     return { ...b, kind: pick(o.kind, ['renewal', 'maintenance'], 'maintenance'), asset: s(o.asset), due: date(o.due), every: Math.max(0, Math.min(120, Math.round(+o.every) || 0)), times: Math.max(0, +old.times || +o.times || 0), closed: date(o.closed) }

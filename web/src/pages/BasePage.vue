@@ -10,11 +10,11 @@ import Skyline from '@/components/Skyline.vue'
 import { Button } from '@/components/ui/button'
 import { isDone, LINES, stateOf } from '@/lib/model'
 import { goTo } from '@/lib/route'
-import { coming, gear, licences, quests, services, upkeep } from '@/lib/store'
+import { coming, dated, gear, quests, services } from '@/lib/store'
 
 const GROUPS: [string, string[]][] = [['Computers', ['laptop', 'desktop', 'phone']], ['Servers', ['server']], ['At home', ['storage', 'network', 'screen', 'other']], ['Domains and licences', ['domain', 'license']]]
 const shelves = computed(() => GROUPS.map(([title, kinds]) => ({ title, items: gear.value.filter(g => kinds.includes(g.kind)) })).filter(g => g.items.length))
-const count = (s: string) => [...upkeep.value, ...licences.value].filter(u => stateOf(u) === s).length
+const count = (s: string) => dated.value.filter(u => stateOf(u) === s).length
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const headline = computed(() => !gear.value.length && !quests.value.length ? 'Your base is empty' : count('late') ? plural(count('late'), 'thing is overdue', 'things are overdue') : count('soon') ? plural(count('soon'), 'thing', 'things') + ' due this month' : 'All quiet at the base')
 const line = (k: string) => quests.value.filter(q => q.line === k && !isDone(q))
@@ -42,7 +42,7 @@ const SHOW = 4
     <div class="grid gap-5" :class="main && 'xl:grid-cols-[2fr_1fr]'">
       <QuestCard v-if="main" :quest="main" />
       <Section title="Needs attention">
-        <template #action><Button variant="ghost" size="sm" @click="goTo('upkeep')">All reminders</Button></template>
+        <template #action><Button variant="ghost" size="sm" @click="goTo('upkeep')">All upkeep</Button></template>
         <div v-if="soon.length || down.length" class="divided"><ItemRow v-for="x in [...soon.slice(0, 5), ...down.slice(0, 3)]" :key="x.id" :item="x" /></div>
         <p v-else class="px-2 py-3 text-muted-foreground">Nothing due in the next 30 days.</p>
       </Section>

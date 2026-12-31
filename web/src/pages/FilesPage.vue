@@ -1,27 +1,50 @@
 <script setup lang="ts">
-// Your Nextcloud files: look, download, upload, rename and delete.
-import { Download, File as FileIcon, Folder, FolderPlus, Pencil, Search as SearchIcon, Settings2, Trash2, Upload, X } from '@lucide/vue'
+// Your Nextcloud files, laid out with folders on top and files below.
+import { Download, Eye, EyeOff, Folder, FolderInput, FolderPlus, FolderUp, LayoutGrid, List, Pencil, Search as SearchIcon, Settings2, Trash2, Upload, X } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import AppDialog from '@/components/AppDialog.vue'
 import CloudDialog from '@/components/dialogs/CloudDialog.vue'
+import MoveDialog from '@/components/dialogs/MoveDialog.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import FileIcon from '@/components/FileIcon.vue'
 import Meter from '@/components/Meter.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import type { Choice } from '@/components/RowMenu.vue'
+import RowMenu from '@/components/RowMenu.vue'
 import Section from '@/components/Section.vue'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item'
+import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
+import { NativeSelect } from '@/components/ui/native-select'
 import { api } from '@/lib/api'
 import type { Cloud, Entry } from '@/lib/files'
-import { downloadUrl, join, list, sizeText, upload } from '@/lib/files'
-import { clock } from '@/lib/model'
+import { byName, downloadUrl, join, list, sizeText, thumbUrl, upload } from '@/lib/files'
+import { clock, dayOf } from '@/lib/model'
 import { app, fail, say } from '@/lib/store'
 import { confirm, openDialog, ui } from '@/lib/ui'
 
 const cloud = ref<Cloud>(), dir = ref(''), entries = ref<Entry[]>(), search = ref(''), problem = ref('')
 const crumbs = computed(() => dir.value.split('/').filter(Boolean).map((name, i, a) => ({ name, path: '/' + a.slice(0, i + 1).join('/') })))
-const shown = computed(() => (entries.value || []).filter(e => e.name.toLowerCase().includes(search.value.trim().toLowerCase())))
+/* how it looks, kept on this device */
+const kept = (key: string, first: string) => {
+  const v = ref(first)
+  try { v.value = localStorage.getItem('quest-files-' + key) || first } catch {}
+  return computed({ get: () => v.value, set: x => { v.value = x; try { localStorage.setItem('quest-files-' + key, x) } catch {} } })
+}
+const sort = kept('sort', 'name'), layout = kept('layout', 'grid'), dots = kept('dots', '')
+const hidden = computed(() => (entries.value || []).filter(e => e.name.startsWith('.')).length)
+const shown = computed(() => (entries.value || []).filter(e => (dots.value || !e.name.startsWith('.')) && e.name.toLowerCase().includes(search.value.trim().toLowerCase()))
+  .sort((a, b) => (sort.value === 'new' ? b.at - a.at : sort.value === 'large' ? b.size - a.size : 0) || byName(a, b)))
+const folders = computed(() => shown.value.filter(e => e.folder)), files = computed(() => shown.value.filter(e => !e.folder))
+const choices = (e: Entry): Choice[] => [
+  { name: e.folder ? 'Download as zip' : 'Download', icon: Download, href: downloadUrl(join(dir.value, e.name), e.folder) },
+  { name: 'Rename', icon: Pencil, run: () => ask(e.name) },
+  { name: 'Move', icon: FolderInput, run: () => { moving.value = e.name } },
+  { name: 'Delete', icon: Trash2, danger: true, run: () => remove(e) },
+]
+const moving = ref('')
+const move = (to: string) => { const n = moving.value; moving.value = ''; api({ op: 'nc_move', path: join(dir.value, n), to: join(to, n) }).then(() => { say(`Moved ${n}.`); open(dir.value) }, fail) }
 let asked = 0
 const open = async (path: string) => {
   const mine = ++asked
@@ -35,23 +58,39 @@ onMounted(() => { if (app.mode === 'server') api({ op: 'nc' }).then(got, fail) }
 
 /* uploads, one after the other */
 interface Job { name: string, size: number, sent: number, error: string, stop: AbortController }
-const jobs = reactive<Job[]>([]), over = ref(false), picker = ref<HTMLInputElement>()
+const jobs = reactive<Job[]>([]), over = ref(false), picker = ref<HTMLInputElement>(), folderPicker = ref<HTMLInputElement>()
 let chain = Promise.resolve()
 const add = async (files: File[]) => {
+  if (!files.length) return
   const to = dir.value, there = new Set(entries.value?.map(e => e.name)), twice = files.filter(f => there.has(f.name))
   if (twice.length && !await confirm({ title: twice.length === 1 ? `Replace ${twice[0].name}?` : `Replace ${twice.length} files?`, text: 'Files with the same name are already here. Nextcloud keeps the old versions for a while.', yes: 'Replace', danger: true })) files = files.filter(f => !there.has(f.name))
-  for (const f of files) {
+  queue(files.map(f => ({ f, path: join(to, f.name), over: there.has(f.name) })), to)
+}
+const queue = (list: { f: File, path: string, over: boolean }[], to: string) => {
+  for (const { f, path, over: replace } of list) {
     const j = reactive<Job>({ name: f.name, size: f.size, sent: 0, error: '', stop: new AbortController() })
     jobs.push(j)
     chain = chain.then(async () => {
-      try { if (!j.stop.signal.aborted) await upload(f, join(to, f.name), there.has(f.name), j.stop.signal, n => j.sent = n); drop(j); if (dir.value === to) await open(to) }
+      try { if (!j.stop.signal.aborted) await upload(f, path, replace, j.stop.signal, n => j.sent = n); drop(j); if (dir.value === to && !jobs.some(x => !x.error)) await open(to) }
       catch (x: any) { if (j.stop.signal.aborted) drop(j); else j.error = x.message }
     })
   }
 }
+/** A whole folder: makes the folders first, then sends what is in them. Nothing that is already there is replaced. */
+const addFolder = async (files: File[]) => {
+  const to = dir.value, list = files.filter(f => !f.webkitRelativePath.split('/').some(p => p === '.DS_Store' || p === 'Thumbs.db'))
+  if (!list.length) return
+  const dirs = [...new Set(list.flatMap(f => { const p = f.webkitRelativePath.split('/').slice(0, -1); return p.map((_, i) => p.slice(0, i + 1).join('/')) }))].sort()
+  say(`Making ${dirs.length} ${dirs.length === 1 ? 'folder' : 'folders'} for ${list.length} files.`)
+  for (const d of dirs) {
+    try { await api({ op: 'nc_mkdir', path: join(to, d) }) }
+    catch (x: any) { if (!/already there/.test(x.message)) return fail(x) }
+  }
+  queue(list.map(f => ({ f, path: join(to, f.webkitRelativePath), over: false })), to)
+}
 const drop = (j: Job) => { const i = jobs.indexOf(j); if (i >= 0) jobs.splice(i, 1) }
 const cancel = (j: Job) => { j.stop.abort(); drop(j) }
-const pick = (e: Event) => { const i = e.target as HTMLInputElement; add([...i.files || []]); i.value = '' }
+const pick = (e: Event, folder = false) => { const i = e.target as HTMLInputElement, l = [...i.files || []]; i.value = ''; folder ? addFolder(l) : add(l) }
 const leave = (e: BeforeUnloadEvent) => { if (jobs.some(j => !j.error)) e.preventDefault() }
 onMounted(() => addEventListener('beforeunload', leave))
 onUnmounted(() => removeEventListener('beforeunload', leave))
@@ -73,64 +112,83 @@ const remove = async (e: Entry) => {
 </script>
 
 <template>
-  <div class="grid gap-5">
-    <PageHeader title="Files">
+  <div class="grid gap-5" @dragover.prevent="over = !!cloud?.base" @dragleave.self="over = false" @drop.prevent="over = false; cloud?.base && add([...$event.dataTransfer?.files || []])">
+    <PageHeader title="Files" :description="cloud?.base ? `Your Nextcloud at ${cloud.base.replace(/^https?:\/\//, '')}` : ''">
       <template v-if="cloud?.base">
-        <Button variant="secondary" @click="openDialog('cloud')"><Settings2 />Nextcloud</Button>
+        <Button @click="picker?.click()"><Upload />Upload files</Button>
+        <Button variant="secondary" class="max-md:hidden" @click="folderPicker?.click()"><FolderUp />Upload folder</Button>
         <Button variant="secondary" @click="ask()"><FolderPlus />New folder</Button>
-        <Button @click="picker?.click()"><Upload />Upload</Button>
+        <Button variant="ghost" size="icon" class="max-sm:flex-none!" aria-label="Nextcloud settings" title="Nextcloud settings" @click="openDialog('cloud')"><Settings2 /></Button>
       </template>
     </PageHeader>
-    <input ref="picker" type="file" multiple class="hidden" aria-label="Files to upload" @change="pick">
+    <input ref="picker" type="file" multiple class="hidden" aria-label="Files to upload" @change="pick($event)">
+    <input ref="folderPicker" type="file" webkitdirectory class="hidden" aria-label="Folder to upload" @change="pick($event, true)">
     <EmptyState v-if="app.mode !== 'server'" art="server" title="This page needs your own server" text="It connects your server to your Nextcloud." />
     <EmptyState v-else-if="cloud && !cloud.base" art="storage" title="Your Nextcloud files, here" text="Look, download and upload without leaving this page, and back up Quest base there every day.">
       <Button @click="openDialog('cloud')">Connect Nextcloud</Button>
     </EmptyState>
     <template v-else-if="cloud">
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <nav aria-label="Folder" class="flex min-w-0 flex-wrap items-center gap-1">
-          <Button variant="ghost" size="sm" :aria-current="!dir ? 'page' : undefined" @click="open('')">All files</Button>
-          <template v-for="c in crumbs" :key="c.path"><span aria-hidden="true" class="text-muted-foreground">/</span><Button variant="ghost" size="sm" class="h-auto min-h-9 max-w-full shrink whitespace-normal wrap-anywhere" :aria-current="c.path === dir ? 'page' : undefined" @click="open(c.path)">{{ c.name }}</Button></template>
-        </nav>
-        <div class="relative w-full sm:ml-auto sm:w-64"><SearchIcon class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" /><Input v-model="search" type="search" placeholder="Search in this folder" aria-label="Search in this folder" class="pl-9" /></div>
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="relative min-w-0 flex-1 basis-full sm:basis-64"><SearchIcon class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" /><Input v-model="search" type="search" placeholder="Search in this folder" aria-label="Search in this folder" class="pl-9" /></div>
+        <div class="w-44 max-sm:flex-1"><NativeSelect v-model="sort" aria-label="Sort by"><option value="name">Name</option><option value="new">Newest first</option><option value="large">Largest first</option></NativeSelect></div>
+        <Button variant="secondary" size="icon" :aria-label="layout === 'grid' ? 'Show files as a list' : 'Show files as pictures'" :title="layout === 'grid' ? 'List' : 'Pictures'" @click="layout = layout === 'grid' ? 'list' : 'grid'"><component :is="layout === 'grid' ? List : LayoutGrid" /></Button>
+        <Button v-if="hidden" variant="secondary" title="Files that start with a dot" @click="dots = dots ? '' : 'show'"><component :is="dots ? EyeOff : Eye" />{{ dots ? 'Hide' : 'Show' }} {{ hidden }} hidden</Button>
       </div>
+      <nav aria-label="Folder" class="-mx-2 flex min-w-0 flex-wrap items-center text-lg">
+        <Button variant="ghost" class="px-2 text-lg" :aria-current="!dir ? 'page' : undefined" @click="open('')">My files</Button>
+        <template v-for="c in crumbs" :key="c.path"><span aria-hidden="true" class="text-muted-foreground">/</span><Button variant="ghost" class="h-auto min-h-9 max-w-full shrink px-2 text-lg whitespace-normal wrap-anywhere" :aria-current="c.path === dir ? 'page' : undefined" @click="open(c.path)">{{ c.name }}</Button></template>
+      </nav>
 
-      <Section v-if="jobs.length" title="Uploading">
+      <Section v-if="jobs.length" title="Uploading" :description="jobs.length > 6 ? `${jobs.length} to go` : ''">
         <div class="divided">
-          <Item v-for="j in jobs" :key="j.name + j.size" size="sm" class="px-2">
+          <Item v-for="j in jobs.slice(0, 6)" :key="j.name + j.size" size="sm" class="px-2">
             <ItemContent class="min-w-0"><ItemTitle class="text-base wrap-anywhere">{{ j.name }}</ItemTitle><ItemDescription :class="j.error && 'text-destructive'">{{ j.error || `${sizeText(j.sent)} of ${sizeText(j.size)}` }}</ItemDescription><Meter v-if="!j.error" class="mt-1" :value="j.size ? j.sent / j.size * 100 : 0" :label="`Sent of ${j.name}`" /></ItemContent>
             <ItemActions><Button size="icon" variant="ghost" :aria-label="`${j.error ? 'Hide' : 'Stop'} ${j.name}`" @click="cancel(j)"><X /></Button></ItemActions>
           </Item>
         </div>
       </Section>
 
-      <div class="rounded-xl border-2 border-dashed p-1 transition-colors" :class="over ? 'border-primary' : 'border-transparent'" @dragover.prevent="over = true" @dragleave="over = false" @drop.prevent="over = false; add([...$event.dataTransfer?.files || []])">
-        <p v-if="problem" class="px-2 py-3 text-destructive" role="alert">{{ problem }}</p>
-        <p v-else-if="!entries" class="px-2 py-3 text-muted-foreground" role="status">Opening the folder</p>
-        <EmptyState v-else-if="!shown.length" art="storage" :title="entries.length ? 'Nothing matches' : 'This folder is empty'" :text="entries.length ? 'Try another search.' : 'Drop files here, or press Upload.'" />
-        <Section v-else :title="crumbs.at(-1)?.name || 'All files'" :description="`${shown.length} ${shown.length === 1 ? 'item' : 'items'}`">
-          <div class="divided">
-            <Item v-for="e in shown" :key="e.name" size="sm" class="relative flex-nowrap px-2 py-1.5 hover:bg-accent/40">
-              <ItemMedia><component :is="e.folder ? Folder : FileIcon" class="size-6" :class="e.folder ? 'text-shelf' : 'text-muted-foreground'" /></ItemMedia>
-              <ItemContent class="min-w-0 gap-0">
-                <ItemTitle class="text-base font-normal">
-                  <button v-if="e.folder" type="button" class="text-left outline-none wrap-anywhere after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-3 focus-visible:after:ring-ring/50" @click="open(join(dir, e.name))">{{ e.name }}</button>
-                  <span v-else class="wrap-anywhere">{{ e.name }}</span>
-                </ItemTitle>
-                <ItemDescription>{{ e.folder ? '' : sizeText(e.size) + ', ' }}{{ clock(e.at) }}</ItemDescription>
-              </ItemContent>
-              <ItemActions class="relative z-1 gap-0 sm:gap-1">
-                <Button v-if="!e.folder" as="a" :href="downloadUrl(join(dir, e.name))" download size="icon" variant="ghost" :aria-label="`Download ${e.name}`"><Download /></Button>
-                <Button size="icon" variant="ghost" :aria-label="`Rename ${e.name}`" @click="ask(e.name)"><Pencil /></Button>
-                <Button size="icon" variant="ghost" :aria-label="`Delete ${e.name}`" @click="remove(e)"><Trash2 /></Button>
-              </ItemActions>
-            </Item>
+      <p v-if="over" class="rounded-xl border-2 border-dashed border-primary px-4 py-6 text-center text-lg" role="status">Let go to upload into {{ crumbs.at(-1)?.name || 'My files' }}</p>
+      <p v-if="problem" class="text-destructive" role="alert">{{ problem }}</p>
+      <p v-else-if="!entries" class="text-muted-foreground" role="status">Opening the folder</p>
+      <EmptyState v-else-if="!shown.length" art="storage" :title="search ? 'Nothing matches' : hidden ? 'Only hidden files here' : 'This folder is empty'" :text="search ? 'Try another search.' : hidden ? 'Press the eye to see them.' : 'Drop files here, or press Upload files.'" />
+      <template v-else>
+        <section v-if="folders.length" class="grid gap-2" aria-label="Folders">
+          <h2 class="text-sm text-muted-foreground">Folders</h2>
+          <div class="fluid-grid gap-3 [--min:14rem]">
+            <div v-for="e in folders" :key="e.name" class="relative flex min-h-14 items-center gap-3 rounded-lg border bg-card py-1 pr-1 pl-4 hover:bg-accent">
+              <Folder class="size-6 shrink-0 fill-current text-shelf" />
+              <button type="button" class="line-clamp-2 min-w-0 flex-1 text-left outline-none wrap-anywhere after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-3 focus-visible:after:ring-ring/50" :title="e.name" @click="open(join(dir, e.name))">{{ e.name }}</button>
+              <RowMenu :label="`More for ${e.name}`" :choices="choices(e)" />
+            </div>
           </div>
-        </Section>
-      </div>
-      <p class="flex flex-wrap gap-x-5 gap-y-1 text-sm"><a :href="cloud.base + '/index.php/apps/files'" target="_blank" rel="noopener" class="underline underline-offset-4">Open Nextcloud</a><a :href="cloud.base + '/index.php/apps/contacts'" target="_blank" rel="noopener" class="underline underline-offset-4">Contacts</a></p>
+        </section>
+        <section v-if="files.length" class="grid gap-2" aria-label="Files">
+          <h2 class="text-sm text-muted-foreground">Files</h2>
+          <div v-if="layout === 'grid'" class="fluid-grid gap-3 [--min:9.5rem] sm:[--min:13rem]">
+            <div v-for="e in files" :key="e.name" class="relative grid content-start gap-1 rounded-lg border bg-card p-2">
+              <div class="flex items-center">
+                <a :href="downloadUrl(join(dir, e.name))" download class="line-clamp-2 min-w-0 flex-1 pl-1 text-sm outline-none wrap-anywhere after:absolute after:inset-0 after:rounded-lg hover:underline focus-visible:after:ring-3 focus-visible:after:ring-ring/50" :title="`Download ${e.name}`">{{ e.name }}</a>
+                <RowMenu :label="`More for ${e.name}`" :choices="choices(e)" />
+              </div>
+              <span class="grid aspect-4/3 place-items-center overflow-hidden rounded-md bg-muted [&>svg]:size-14"><FileIcon :name="e.name" :thumb="e.thumb ? thumbUrl(join(dir, e.name), e.at) : ''" /></span>
+              <span class="px-1 text-xs text-muted-foreground">{{ sizeText(e.size) }}, {{ dayOf(e.at) }}</span>
+            </div>
+          </div>
+          <div v-else class="divided rounded-lg border bg-card px-2">
+            <div v-for="e in files" :key="e.name" class="relative flex min-h-13 items-center gap-3 rounded-md px-2 hover:bg-accent/40">
+              <span class="grid size-8 shrink-0 place-items-center overflow-hidden [&>svg]:size-6"><FileIcon :name="e.name" :thumb="e.thumb ? thumbUrl(join(dir, e.name), e.at) : ''" /></span>
+              <a :href="downloadUrl(join(dir, e.name))" download class="min-w-0 flex-1 outline-none wrap-anywhere after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-3 focus-visible:after:ring-ring/50" :title="`Download ${e.name}`">{{ e.name }}<span class="block text-xs text-muted-foreground sm:hidden">{{ sizeText(e.size) }}, {{ dayOf(e.at) }}</span></a>
+              <span class="w-36 shrink-0 text-sm text-muted-foreground max-sm:hidden">{{ clock(e.at) }}</span><span class="w-20 shrink-0 text-right text-sm text-muted-foreground max-sm:hidden">{{ sizeText(e.size) }}</span>
+              <RowMenu :label="`More for ${e.name}`" :choices="choices(e)" />
+            </div>
+          </div>
+        </section>
+      </template>
+      <p class="flex flex-wrap gap-x-5 gap-y-1 text-sm"><span class="text-muted-foreground">Press a file to download it. You can also drop files onto this page.</span><a :href="cloud.base + '/index.php/apps/files'" target="_blank" rel="noopener" class="underline underline-offset-4">Open Nextcloud</a></p>
     </template>
 
+    <MoveDialog v-if="moving" :name="moving" :from="dir" @close="moving = ''" @move="move" />
     <CloudDialog v-if="ui.dialog === 'cloud' && cloud" :model-value="cloud" @update:model-value="got" />
     <AppDialog v-if="naming" open :title="naming.old ? `Rename ${naming.old}` : 'New folder'" @close="naming = null">
       <form id="naming" novalidate @submit.prevent="saveName"><Field class="gap-1.5" :data-invalid="!!wrong || undefined"><FieldLabel for="file-name">Name</FieldLabel><Input id="file-name" v-model="name" autocomplete="off" :aria-invalid="!!wrong || undefined" /><FieldError v-if="wrong">{{ wrong }}</FieldError></Field></form>

@@ -27,6 +27,7 @@ import HomelabPage from '@/pages/HomelabPage.vue'
 import ListPage from '@/pages/ListPage.vue'
 import SettingsPage from '@/pages/SettingsPage.vue'
 import SignInPage from '@/pages/SignInPage.vue'
+import UpkeepPage from '@/pages/UpkeepPage.vue'
 
 onMounted(start)
 </script>
@@ -44,6 +45,7 @@ onMounted(start)
           <DayPage v-else-if="route.page === 'day'" />
           <FilesPage v-else-if="route.page === 'files'" />
           <HomelabPage v-else-if="route.page === 'homelab'" />
+          <UpkeepPage v-else-if="route.page === 'upkeep'" />
           <SettingsPage v-else-if="route.page === 'settings'" />
           <ListPage v-else />
         </template>

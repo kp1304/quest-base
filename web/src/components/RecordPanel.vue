@@ -20,7 +20,7 @@ import type { Item } from '@/lib/model'
 import { cap, clean, isDone, isTermed, PUB, readDate, TYPE_NAME, uid } from '@/lib/model'
 import { canSsh, readAddress, sshCommand } from '@/lib/ssh'
 import { closePanel, newItem, openItem, panelOpen, preset, route } from '@/lib/route'
-import { app, fail, HELPER_VERSION, linkedTo, removeItem, renew, saveItem, say, tickStep, toggleDone } from '@/lib/store'
+import { app, checkKey, fail, HELPER_VERSION, linkedTo, nameOf, removeItem, renew, saveItem, say, tickStep, toggleDone } from '@/lib/store'
 import { confirm, openDialog } from '@/lib/ui'
 
 const editing = computed(() => route.mode !== 'view')
@@ -128,6 +128,12 @@ const reload = (key: string, x: any) => { setField(draft.value, key, x); if (err
             </div>
           </section>
 
+          <section v-if="route.mode === 'view' && type === 'key' && v.every" class="grid gap-2">
+            <h3 class="text-lg font-bold">How to replace it</h3>
+            <ol class="grid list-decimal gap-2 pl-5"><li>Make a new key on {{ nameOf(v.asset) || 'that device' }}, under a new file name, so the old one keeps working.</li><li>Scan that device again, then use Connect devices to put the new key on the others.</li><li>Check that you can still sign in with the new key.</li><li>Delete this one here, and run Connect devices once more to take it off.</li></ol>
+            <p class="text-sm text-muted-foreground">Still in use and safe? Press Checked today, and the reminder starts again.</p>
+          </section>
+
           <section v-if="route.mode === 'view' && type === 'asset'" class="grid gap-2">
             <h3 class="text-lg font-bold">On this machine</h3>
             <div v-if="linked.length" class="-mx-2 divided"><ItemRow v-for="x in linked" :key="x.id" :item="x" show-type /></div>
@@ -147,6 +153,7 @@ const reload = (key: string, x: any) => { setField(draft.value, key, x); if (err
             <Button v-if="finishable" type="button" variant="secondary" @click="toggleDone(route.id)"><component :is="finished ? RotateCcw : Check" />{{ finished ? 'Reopen' : type === 'quest' ? 'Complete' : 'Mark done' }}</Button>
             <Button v-if="type === 'asset' && isTermed(v) && v.every && ['manual', ''].includes(v.term)" type="button" variant="secondary" @click="renew(route.id)"><RefreshCw />Renewed</Button>
             <template v-if="type === 'key'">
+              <Button v-if="v.every" type="button" variant="secondary" @click="checkKey(route.id)"><RefreshCw />Checked today</Button>
               <Button type="button" variant="secondary" @click="copy(v.pub, 'Copied the public key.')"><Copy />Copy key</Button>
               <Button type="button" variant="secondary" @click="copy(`mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '${v.pub}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys`, 'Copied. Paste it into a terminal on the server.')"><Copy />Copy command for a server</Button>
             </template>

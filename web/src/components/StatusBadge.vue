@@ -3,7 +3,7 @@
 import type { Item } from '@/lib/model'
 import { computed } from 'vue'
 import { Badge } from '@/components/ui/badge'
-import { endOf, isDone, isTermed, stateOf, STATES, when } from '@/lib/model'
+import { dateOf, endOf, isDone, isTermed, stateOf, STATES, when } from '@/lib/model'
 
 const props = defineProps<{ item: Item }>()
 const badge = computed((): { text: string, variant: 'secondary' | 'destructive' | 'warning' | 'success' } | null => {
@@ -13,6 +13,7 @@ const badge = computed((): { text: string, variant: 'secondary' | 'destructive' 
   if (v.t === 'quest' && isDone(v)) return { text: 'Completed', variant: 'success' }
   const colour = ({ late: 'destructive', soon: 'warning', ask: 'secondary', ok: 'secondary' } as const)[stateOf(v)]
   if (isTermed(v)) return v.term === 'perpetual' ? { text: 'Perpetual', variant: 'success' } : { text: endOf(v) || 'No date yet', variant: colour }
+  if (v.t === 'key') return v.every ? { text: dateOf(v) || 'Set a date', variant: colour } : null
   if (v.t === 'upkeep' || v.due) return { text: v.kind === 'renewal' && v.due ? v.due : when(v.due), variant: colour }
   return null
 })

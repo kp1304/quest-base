@@ -11,14 +11,29 @@ $path !== '' || out(422, ['error' => 'Choose a file']);
 
 try {
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+        if ($get('thumb') === '1') { // a small picture of it, made by Nextcloud
+            $a = nc_need();
+            [$status, $got, $h] = nc_send('GET', "{$a['base']}/index.php/core/preview.png?file=" . rawurlencode(rawurldecode($path)) . '&x=256&y=256&a=1',
+                ['Authorization: Basic ' . base64_encode("{$a['login']}:{$a['pass']}")], null, 20);
+            $type = strtolower(strtok((string) ($got['content-type'] ?? ''), ';'));
+            // Only plain pictures. An SVG could carry a script.
+            $status === 200 && in_array($type, ['image/png', 'image/jpeg', 'image/webp', 'image/gif'], true) || out(404, ['error' => 'No picture']);
+            header("Content-Type: $type");
+            header('Cache-Control: private, max-age=86400');
+            header("Content-Security-Policy: default-src 'none'; sandbox");
+            echo nc_text($h, 2097152);
+            exit;
+        }
+        $folder = $get('folder') === '1'; // Nextcloud packs a folder into one zip file
         $range = (string) ($_SERVER['HTTP_RANGE'] ?? '');
-        [$status, $got, $h] = nc_dav(nc_need(), 'GET', $path, preg_match('~\Abytes=[\d,\- ]+\z~', $range) ? ["Range: $range"] : []);
+        [$status, $got, $h] = nc_dav(nc_need(), 'GET', $path . ($folder ? '/' : ''), $folder ? ['Accept: application/zip'] : (preg_match('~\Abytes=[\d,\- ]+\z~', $range) ? ["Range: $range"] : []));
         nc_ok($status, 'open that file');
+        $folder && !str_contains((string) ($got['content-type'] ?? ''), 'zip') && out(502, ['error' => 'Your Nextcloud is too old to pack a folder. Open it in Nextcloud and download it there']);
         set_time_limit(0);
         http_response_code($status);
         // Always a download: a page or script from your files must never run as part of this site.
         header('Content-Type: application/octet-stream');
-        header("Content-Disposition: attachment; filename*=UTF-8''" . basename($path));
+        header("Content-Disposition: attachment; filename*=UTF-8''" . basename($path) . ($folder ? '.zip' : ''));
         header('Cache-Control: no-store');
         foreach (['content-length' => 'Content-Length', 'content-range' => 'Content-Range', 'accept-ranges' => 'Accept-Ranges'] as $k => $name) {
             isset($got[$k]) && header("$name: {$got[$k]}");

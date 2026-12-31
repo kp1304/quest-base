@@ -122,14 +122,14 @@ function nc_ok(int $status, string $what): void
 /** What is in a folder. The folder itself comes first in Nextcloud's answer, and is left out. */
 function nc_list(array $a, string $path): array
 {
-    $ask = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/></d:prop></d:propfind>';
+    $ask = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns"><d:prop><d:resourcetype/><d:getlastmodified/><oc:size/><nc:has-preview/></d:prop></d:propfind>';
     [$status, , $h] = nc_dav($a, 'PROPFIND', $path, ['Depth: 1', 'Content-Type: application/xml'], $ask);
     $xml = nc_text($h);
     nc_ok($status, 'open that folder');
     $list = [];
     foreach (array_slice(explode('<d:response>', $xml), 2) as $r) {
-        $get = fn (string $tag) => preg_match("~<d:$tag>([^<]*)</d:$tag>~", $r, $m) ? html_entity_decode($m[1], ENT_QUOTES | ENT_XML1, 'UTF-8') : '';
-        $list[] = ['name' => rawurldecode(basename(rtrim($get('href'), '/'))), 'folder' => str_contains($r, '<d:collection/>'), 'size' => (int) $get('getcontentlength'), 'at' => (int) strtotime($get('getlastmodified'))];
+        $get = fn (string $tag) => preg_match("~<$tag>([^<]*)</$tag>~", $r, $m) ? html_entity_decode($m[1], ENT_QUOTES | ENT_XML1, 'UTF-8') : '';
+        $list[] = ['name' => rawurldecode(basename(rtrim($get('d:href'), '/'))), 'folder' => str_contains($r, '<d:collection/>'), 'size' => (int) $get('oc:size'), 'at' => (int) strtotime($get('d:getlastmodified')), 'thumb' => $get('nc:has-preview') === 'true'];
     }
     return $list;
 }

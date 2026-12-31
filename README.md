@@ -99,7 +99,9 @@ Where you were and what your computers were used for, one day at a time. It is a
 
 Open **Files** and press **Connect Nextcloud**. You sign in at Nextcloud itself and press **Grant access** there. Quest base only gets its own app password, kept encrypted, which you can remove in Nextcloud under **Settings**, **Security**.
 
-- Look, search a folder, download, upload, rename and delete. Deleted files go to Nextcloud's own bin.
+- Look, search a folder, upload files or a whole folder, download, move, rename and delete. Deleted files go to Nextcloud's own bin.
+- Files and folders that start with a dot are hidden until you press **Show hidden**.
+- A folder downloads as one zip file. That needs Nextcloud 31 or newer.
 - Large uploads go in pieces of 8 MB, so Cloudflare's limit per request does not matter.
 - Files pass through this server and are not kept on it.
 - Quest base saves a copy of its own database in **Quest base backups** every day, places and app time included. It keeps 14 days, and one from each month.
@@ -113,9 +115,13 @@ To go back to such a copy, download it, then on the server:
 
 After `quest-install.sh login` makes a new authenticator, connect Nextcloud again.
 
-### Licences and domains
+### Upkeep
 
-Licences, domains and rented servers have their own page. Each has a term: you renew it, it renews by itself, it ends on a date, or it is perpetual. They show up on the dashboard 30 days before their date, and **Renewed** moves the date on. Dates are always yyyy-mm-dd.
+Everything with a date is on one page: licences, domains, rented servers, maintenance, warranties and SSH keys. What is late comes first, then the next 30 days. The same things show up on the dashboard.
+
+- A licence, domain or server has a term: you renew it, it renews by itself, it ends on a date, or it is perpetual. **Renewed** moves the date on.
+- **Remind me yearly** adds a yearly look at every SSH key. Change it per key. **Checked today** starts the year again.
+- Dates are always yyyy-mm-dd.
 
 ### SSH between your devices
 

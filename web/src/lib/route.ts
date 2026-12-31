@@ -1,7 +1,7 @@
 // The address says what is open: #/gear, #/gear/a-nova, #/gear/a-nova/edit, #/gear/new-asset
 import { reactive, readonly } from 'vue'
 
-export const PAGES = ['base', 'quests', 'gear', 'day', 'files', 'homelab', 'licences', 'upkeep', 'keys', 'settings'] as const
+export const PAGES = ['base', 'quests', 'gear', 'day', 'files', 'homelab', 'upkeep', 'keys', 'settings'] as const
 export type Page = typeof PAGES[number]
 export type Mode = 'view' | 'edit' | 'new'
 const state = reactive({ page: 'base' as Page, id: '', type: '', mode: 'view' as Mode, filter: 'all' })
@@ -10,7 +10,7 @@ let given: Record<string, any> = {}
 export const preset = () => given
 
 const read = () => {
-  const [p, b = '', c = ''] = location.hash.replace(/^#\/?/, '').split('/'), page = PAGES.includes(p as Page) ? p as Page : 'base'
+  const [p, b = '', c = ''] = location.hash.replace(/^#\/?/, '').split('/'), page = p === 'licences' ? 'upkeep' : PAGES.includes(p as Page) ? p as Page : 'base' // licences used to have their own page
   if (page !== state.page) state.filter = 'all'
   const isNew = b.startsWith('new-')
   Object.assign(state, { page, id: isNew ? '' : decodeURIComponent(b), type: isNew ? b.slice(4) : '', mode: isNew ? 'new' : c === 'edit' ? 'edit' : 'view' })
