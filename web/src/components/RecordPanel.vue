@@ -133,7 +133,8 @@ const reload = (key: string, x: any) => { setField(draft.value, key, x); if (err
           <p v-if="route.mode === 'view' && nudgeDates(v as Item).length" class="flex items-start gap-2 text-sm text-muted-foreground"><BellRing class="mt-0.5 size-4 shrink-0" />Your base reminds you 1 month, 1 week, 3 days and 1 day before: {{ nudgeDates(v as Item).filter(d => d >= today()).join(', ') || 'all of them have passed' }}.</p>
           <section v-if="route.mode === 'view' && type === 'key' && v.every" class="grid gap-2">
             <h3 class="text-lg font-bold">How to replace it</h3>
-            <ol class="grid list-decimal gap-2 pl-5"><li>Make a new key on {{ nameOf(v.asset) || 'that device' }}, under a new file name, so the old one keeps working.</li><li>Scan that device again, then use Connect devices to put the new key on the others.</li><li>Check that you can still sign in with the new key.</li><li>Delete this one here, and run Connect devices once more to take it off.</li></ol>
+            <p>The helper on {{ nameOf(v.asset) || 'that device' }} can make a new key and put it everywhere this one opens.</p>
+            <Button type="button" variant="secondary" class="w-fit" @click="openDialog('renew', v.asset)"><RefreshCw />Show me how</Button>
             <p class="text-sm text-muted-foreground">Still in use and safe? Press Checked today, and the reminder starts again.</p>
           </section>
 

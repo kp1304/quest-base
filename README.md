@@ -194,6 +194,19 @@ Fill in the **SSH address** of each computer or server in Gear, then open **SSH 
 
 On Linux and Mac it keeps a list between two `# quest-base` lines in `~/.ssh/authorized_keys`, and short names in `~/.ssh/quest-base.conf`, so `ssh nova` works. The file from before is kept as `authorized_keys.before-quest`. On Windows it only writes the short names.
 
+### A new SSH key every year
+
+A key is worth changing now and then: if someone ever copied it, the copy stops working. Open **SSH keys**, **Renew a key** for the command, or use it directly:
+
+    bash ~/.local/share/quest-helper/quest-helper.sh ssh renew       # on Windows: quest-helper.ps1 ssh-renew
+    bash ~/.local/share/quest-helper/quest-helper.sh ssh auto        # by itself, once a year
+
+- The helper on that computer does all of it. The website cannot start it and never sees a private key.
+- For every computer in your SSH settings, the old key puts the new one in, the new one is tried, and only then the old one is taken out. Limits on a line, such as `no-pty`, stay. If the new key works nowhere, nothing changes.
+- A computer that is off is tried again every hour. `ssh status` shows what is left, `ssh skip NAME` leaves one out.
+- The old key stays as `id_ed25519.old`, and SSH offers both, so a place it does not know about keeps working. Add the new key to GitHub yourself. After a few days, `ssh forget` deletes the old one.
+- Keys with a passphrase, and Windows computers you connect into, are left alone.
+
 ### On your home screen
 
 Android: Chrome's menu, then **Add to Home screen** or **Install app**. iPhone: **Share**, then **Add to Home Screen**. It opens like an app. On an iPhone you sign in once more there, because it keeps its own login.

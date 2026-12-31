@@ -8,6 +8,8 @@
 #   files auto   list every drive you plug in by itself, and your home folder; files auto off stops that
 #   files list | files off FOLDER   which folders are listed, and stop listing one
 #   health      what the disks here say about their own health
+#   ssh renew [USER@HOST ...]   make a new SSH key and put it on the computers your old one opens
+#   ssh status|skip NAME|forget|auto|auto off   how far that is, leave one out, delete the old key, renew every year
 #   ai on|off   whether this computer may do AI work for the website; off always wins
 #   uninstall   stop and remove the helper
 # It calls out to your website and opens no ports. It lists Ollama
@@ -15,7 +17,7 @@
 # it also sends app time, and after "files add" or "files auto" a list of file names and the health of its disks. It cannot run commands for the website. With --updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys, and for cron
 # jobs it reads the schedule and program name only.
-VER=13
+VER=14
 set -u
 export LC_ALL=C
 OLLAMA=${OLLAMA_URL:-http://127.0.0.1:11434}
@@ -244,6 +246,115 @@ ssh_remove() (
   rm -f quest-base.conf quest-base.known .quest.new
 )
 
+# A new SSH key for this computer, without locking yourself out. It works only when you ask for it here,
+# or after "ssh auto". The website cannot start it. For every computer your key opens: the old key puts the
+# new one in, the new one is tried, and only then the old one is taken out. What was off is done later.
+S="$HOME/.ssh"; todo="$conf/ssh-todo"; used="$conf/ssh-key"
+ssh_key() { # the key to renew: the one from last time, or the first normal one
+  [ -s "$used" ] && { cat "$used"; return; }
+  for k in id_ed25519 id_ecdsa id_rsa; do [ -f "$S/$k" ] && [ -f "$S/$k.pub" ] && { echo "$S/$k"; return; }; done
+}
+body() { awk '{print $1" "$2;exit}' "$1" 2>/dev/null | grep -xE '[a-z0-9@.-]+ [A-Za-z0-9+/=]+'; }
+# Runs a script on another computer, with one certain key and none of the others.
+ssh_with() { # KEY HOST SCRIPT
+  g=$(ssh -G "$2" 2>/dev/null) || return 1; opt() { printf '%s\n' "$g" | sed -n "s/^$1 //p" | head -n 1; }
+  set -- "$1" "$2" "$3" -F /dev/null -i "$1" -l "$(opt user)" -p "$(opt port)" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o PreferredAuthentications=publickey -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o ControlPath=none -o LogLevel=ERROR
+  for o in ProxyJump ProxyCommand HostKeyAlias UserKnownHostsFile; do x=$(opt "$(printf %s $o | tr 'A-Z' 'a-z')"); case $x in ''|none) ;; *) set -- "$@" -o "$o=$x";; esac; done
+  h=$(opt hostname); code=$(printf %s "$3" | base64 | tr -d '\n'); shift 3
+  ssh -n "$@" "$h" "echo $code | base64 -d | sh" 2>&1
+}
+OPENS='echo quest-opens'
+opens() { # 0 it opens, 1 no answer, 2 it answers but refuses this key, 3 its own identity is not known here
+  case $(ssh_with "$1" "$2" "$OPENS") in *quest-opens*) return 0;; *'Permission denied'*|*'Too many authentication'*) return 2;; *'Host key verification failed'*|*'IDENTIFICATION HAS CHANGED'*) return 3;; esac; return 1
+}
+# Both scripts work on a copy and then put it in place at once, so a full disk or a lost connection breaks nothing.
+put_in() { # OLD NEW: every line with the old key is repeated with the new one, with the same limits
+  printf '%s\n' "o='$1'; n='$2'" 'cd "$HOME/.ssh" || exit 1; f=authorized_keys; [ -f $f ] && [ ! -L $f ] || exit 1; grep -qF "$o" $f || exit 1' \
+    'grep -qF "$n" $f || { cp -p $f $f.quest && awk -v o="$o" -v n="$n" '"'"'{print} i=index($0,o){if($0!~/^[ \t]*#/)print substr($0,1,i-1) n substr($0,i+length(o))}'"'"' $f > $f.quest && grep -qF "$n" $f.quest && [ "$(wc -l < $f.quest)" -ge "$(wc -l < $f)" ] && mv -f $f.quest $f || { rm -f $f.quest; exit 1; }; }' 'echo quest-in'
+}
+take_out() { # OLD NEW
+  printf '%s\n' "o='$1'; n='$2'" 'cd "$HOME/.ssh" || exit 1; f=authorized_keys; [ -f $f ] && [ ! -L $f ] && grep -qF "$n" $f || exit 1' \
+    'if grep -qF "$o" $f; then cp -p $f $f.quest && { grep -vF "$o" $f > $f.quest; grep -qF "$n" $f.quest; } && mv -f $f.quest $f || { rm -f $f.quest; exit 1; }; fi' 'echo quest-out'
+}
+# One computer: 0 done, 1 it cannot be reached now, 2 the new key could not be put in, 3 it refuses both keys.
+move_host() { # HOST OLDFILE NEWFILE OLD NEW
+  if ! opens "$3" "$1"; then
+    opens "$2" "$1" || { [ $? = 2 ] && return 3; return 1; }
+    ssh_with "$2" "$1" "$(put_in "$4" "$5")" | grep -qx quest-in && opens "$3" "$1" || return 2
+  fi
+  ssh_with "$3" "$1" "$(take_out "$4" "$5")" | grep -qx quest-out && opens "$3" "$1" || return 2
+}
+ssh_hosts() { # the names in your SSH settings, without patterns
+  cat "$S/config" "$S"/*.conf "$S"/config.d/* 2>/dev/null | awk 'tolower($1)=="host"{for(i=2;i<=NF;i++)if($i!~/[*?!"]/)print $i}' | grep -E '^[A-Za-z0-9_][A-Za-z0-9_.@:-]*$' | sort -u
+}
+code_sites() { for x in github.com gitlab.com codeberg.org bitbucket.org; do ssh-keygen -F "$x" >/dev/null 2>&1 && echo "$x"; done; }
+site_opens() { case $(ssh -n -T -F /dev/null -i "$1" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=8 "git@$2" 2>&1) in *uccessfully*|*elcome*|*ogged*|*"Hi "*) return 0;; esac; return 1; }
+
+ssh_renew() { # auto|"" [user@host ...]
+  auto=$1; shift; key=$(ssh_key)
+  [ -n "$key" ] || { echo "There is no SSH key here yet. Make one with: ssh-keygen -t ed25519"; return 1; }
+  old=$(body "$key.pub"); [ -n "$old" ] || { echo "$key.pub is not a normal public key, so nothing was done."; return 1; }
+  [ ! -e "$key.old" ] || { echo "The last renewal is not finished. See: ssh status"; return 1; }
+  if ! ssh-keygen -y -P '' -f "$key" >/dev/null 2>&1; then echo "Your key has a passphrase, and this needs one without. Renew it by hand, or take the passphrase off first with: ssh-keygen -p -f $key"; return 1; fi
+  all=$( { ssh_hosts; for x in "$@"; do printf '%s\n' "$x"; done; } | sort -u); open=""; shut=""; seen=" "
+  echo "Looking at what your key opens. Nothing is changed yet."
+  for x in $all; do
+    case " github.com gitlab.com codeberg.org bitbucket.org " in *" $(ssh -G "$x" 2>/dev/null | sed -n 's/^hostname //p' | head -n 1) "*) continue;; esac
+    at=$(ssh -G "$x" 2>/dev/null | awk '$1=="user"||$1=="hostname"||$1=="port"{printf "%s/",$2}'); case $seen in *" $at "*) continue;; esac; seen="$seen$at "
+    opens "$key" "$x"; case $? in 0) open="$open $x"; echo "  $x: opens";; 2) echo "  $x: does not know this key, so it is left alone";; 3) shut="$shut $x"; echo "  $x: not known here yet. Connect to it once yourself first: ssh $x";; *) shut="$shut $x"; echo "  $x: no answer. It gets the new key when it is on";; esac
+  done
+  [ -n "$open" ] || { echo "Your key opens nothing I know of. Name the computers too, for example: ssh renew kp@192.168.1.10"; return 1; }
+  if [ -z "$auto" ]; then printf 'Make a new key and put it on these computers? [y/N] '; read -r yes || yes=n; case $yes in y|Y|yes|ya) ;; *) echo "Nothing was changed."; return 1;; esac; fi
+  umask 077; new="$key.quest-new"; rm -f "$new" "$new.pub"
+  ssh-keygen -q -t ed25519 -N '' -C "$(awk '{$1=$2="";sub(/^ +/,"");print;exit}' "$key.pub")" -f "$new" || return 1
+  fresh=$(body "$new.pub"); [ -n "$fresh" ] || return 1
+  done_=""; left="$shut"
+  # First everywhere in, and tried. Nothing old is gone until this went well on at least one computer.
+  for x in $open; do
+    if ssh_with "$key" "$x" "$(put_in "$old" "$fresh")" | grep -qx quest-in && opens "$new" "$x"; then done_="$done_ $x"; else left="$left $x"; echo "  $x: could not put the new key in"; fi
+  done
+  if [ -z "$done_" ]; then rm -f "$new" "$new.pub"; echo "The new key did not work anywhere, so it is gone again and your old one stays."; return 1; fi
+  if [ -f "$S/authorized_keys" ] && grep -qF "$old" "$S/authorized_keys"; then sh -c "$(put_in "$old" "$fresh")" >/dev/null && sh -c "$(take_out "$old" "$fresh")" >/dev/null; fi
+  # Swap here. Both keys are offered from now on, so what this does not know about still opens.
+  mv "$key" "$key.old" && mv "$key.pub" "$key.pub-old" && mv "$new" "$key" && mv "$new.pub" "$key.pub" || { echo "Could not move the files in $S. Your old key is $key.old or $key."; return 1; }
+  { echo "# Written by the Quest base helper. It goes away with: ssh forget"; for k in "$key" "$key.old" "$S/id_ed25519" "$S/id_ecdsa" "$S/id_rsa"; do [ -f "$k" ] && echo "IdentityFile $k"; done | awk '!a[$0]++'; } > "$S/quest-renew"
+  touch "$S/config"
+  grep -qx 'Include quest-renew' "$S/config" || { { echo 'Include quest-renew'; echo; cat "$S/config"; } > "$S/.quest.new" && swap "$S/config" "$S/.quest.new"; }
+  echo "$key" > "$used"; : > "$todo"; ssh-add -d "$key.old" >/dev/null 2>&1
+  for x in $done_; do move_host "$x" "$key.old" "$key" "$old" "$fresh" && echo "  $x: new key works, old one is gone" || left="$left $x"; done
+  for x in $left; do echo "$x" >> "$todo"; done
+  echo; ssh_status
+}
+ssh_finish() { # the computers that were off
+  key=$(ssh_key); [ -s "$todo" ] && [ -f "$key.old" ] || return 0
+  old=$(body "$key.pub-old"); fresh=$(body "$key.pub"); [ -n "$old" ] && [ -n "$fresh" ] || return 1
+  for x in $(cat "$todo"); do move_host "$x" "$key.old" "$key" "$old" "$fresh"; how=$?
+    case $how in 0) echo "$x now has the new key.";; 3) echo "$x does not know the old key either, so it is left alone.";; *) continue;; esac
+    grep -vxF "$x" "$todo" > "$todo.new"; mv -f "$todo.new" "$todo"; done
+}
+ssh_status() {
+  key=$(ssh_key); [ -n "$key" ] || { echo "There is no SSH key here."; return; }
+  if [ -f "$key.old" ]; then
+    echo "You have a new key. The old one is kept as $key.old, so nothing stops working."
+    [ ! -s "$todo" ] || { echo "Still to do, tried again every hour: $(tr '\n' ' ' < "$todo")"; echo "Skip one with: ssh skip NAME"; }
+    for x in $(code_sites); do site_opens "$key" "$x" && continue; site_opens "$key.old" "$x" && { echo "Add this new key at $x yourself, and remove the old one there:"; cat "$key.pub"; }; done
+    echo "When everything still works after a few days, delete the old key with: ssh forget"
+  else echo "Your key is $key, from $(date -r "$key" +%Y-%m-%d)."; fi
+  [ -f "$conf/ssh-auto" ] && echo "It is renewed by itself once a year." || echo "To renew it by itself once a year: ssh auto"
+}
+ssh_forget() {
+  key=$(ssh_key); [ -n "$key" ] && [ -f "$key.old" ] || { echo "There is no old key here."; return; }
+  [ ! -s "$todo" ] || { echo "These only know the old key: $(tr '\n' ' ' < "$todo")"; echo "Skip them first with: ssh skip NAME"; return 1; }
+  for x in $(code_sites); do if ! site_opens "$key" "$x" && site_opens "$key.old" "$x"; then echo "$x only knows the old key. Add the new one there first:"; cat "$key.pub"; return 1; fi; done
+  rm -f "$key.old" "$key.pub-old" "$S/quest-renew" "$todo"; [ ! -f "$S/config" ] || { grep -vx 'Include quest-renew' "$S/config" > "$S/.quest.new"; swap "$S/config" "$S/.quest.new"; }
+  echo "The old key is deleted."
+}
+ssh_auto() { # once a day, from the helper itself
+  [ -f "$conf/ssh-auto" ] || return 0; key=$(ssh_key); [ -n "$key" ] && [ -n "$(find "$key" -mtime +364 2>/dev/null)" ] || return 0
+  if [ -f "$key.old" ]; then ssh_forget >/dev/null || return 0; fi
+  ssh_renew auto
+}
+
 # Fetches a newer helper from GitHub and switches to it.
 RAW=https://raw.githubusercontent.com
 self_update() {
@@ -470,7 +581,7 @@ idle() {
 
 run() {
   url=$(cat "$conf/url") || exit 1; work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; trap 'exit 0' TERM INT
-  worked=0; hour=0; last=0; upd=0; act=0; lists=0; drives_=""; fpid=""; wait=5
+  worked=0; hour=0; keyed=0; last=0; upd=0; act=0; lists=0; drives_=""; fpid=""; wait=5
   [ ! -f "$conf/ssh" ] || { ssh_remove; rm -f "$conf/ssh"; }
   while :; do
     now=$(date +%s)
@@ -485,6 +596,7 @@ run() {
     if [ -s "$conf/files" ] || [ -f "$conf/files-auto" ]; then here=$(mounted); else here=$drives_; lists=$now; fi
     # At once when a drive is plugged in or out, and otherwise every 5 minutes.
     [ "$here" = "$drives_" ] && [ $((now - lists)) -lt 300 ] || { lists=$now; drives_=$here; files_now; { [ -n "$fpid" ] && kill -0 "$fpid" 2>/dev/null; } || { files_due & fpid=$!; }; }
+    if [ $((now - keyed)) -ge 3600 ]; then keyed=$now; ( ssh_finish; ssh_auto ); fi
     [ "$hour" = $((now / 3600)) ] || { hour=$((now / 3600)); worked=0; }
     [ $worked -lt 1200 ] && [ ! -f "$conf/ai-off" ] && idle && rest=1 || rest=0
     code=$(call -o "$work/body" -D "$work/head" -w '%{http_code}' -H "X-Quest-Idle: $rest" -X POST -d '' "$url/agent.php?do=next" 2>/dev/null)
@@ -519,6 +631,13 @@ case ${1:-} in
           *) echo "The website did not take it yet. The helper keeps trying.";; esac;;
       off) rm -f "$conf/activity" "$conf/activity-sent" "$conf/videos-sent"; echo "App time is no longer sent. What was sent stays on the website.";;
       *) echo "Use: activity on, activity titles, or activity off"; exit 1;; esac;;
+  ssh) mkdir -p "$conf"; shift; what=${1:-}; [ $# -eq 0 ] || shift
+    case $what in
+      renew) ssh_renew "" "$@";; finish) ssh_finish; ssh_status;; status) ssh_status;; forget) ssh_forget;;
+      skip) if [ -s "$todo" ]; then grep -vxF "${1:-}" "$todo" > "$todo.new"; mv -f "$todo.new" "$todo"; fi; ssh_status;;
+      auto) if [ "${1:-}" = off ]; then rm -f "$conf/ssh-auto"; echo "Your key is no longer renewed by itself."
+        else touch "$conf/ssh-auto"; echo "Your key is renewed by itself when it is a year old, while this helper runs."; fi;;
+      *) echo "Use: ssh renew, ssh status, ssh skip NAME, ssh forget, ssh auto, or ssh auto off"; exit 1;; esac;;
   ai) [ -d "$conf" ] || { echo "Connect this computer to the website first."; exit 1; }
     case ${2:-} in
       off) : > "$conf/ai-off"; echo "This computer no longer does any AI work for the website, whatever the website asks.";;
@@ -534,5 +653,5 @@ case ${1:-} in
         else touch "$conf/files-auto"; files_now; echo "From now on every drive you plug in here is listed by itself. This first time can take a few minutes."; files_find loud; rm -f "$conf/health-sent"; files_due; echo "Done. It is on the website under Drives."; fi;;
       list) [ -s "$conf/files" ] && cut -f4 "$conf/files" || echo "No folder is listed yet.";;
       *) echo "Use: files auto, files add FOLDER [NAME], files list, or files off FOLDER"; exit 1;; esac;;
-  *) sed -n '2,17p' "$src";;
+  *) sed -n '2,19p' "$src";;
 esac

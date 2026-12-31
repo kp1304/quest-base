@@ -11,6 +11,7 @@ import WatchDialog from '@/components/dialogs/WatchDialog.vue'
 import ComputerDialog from '@/components/dialogs/ComputerDialog.vue'
 import DailyDialog from '@/components/dialogs/DailyDialog.vue'
 import PhoneDialog from '@/components/dialogs/PhoneDialog.vue'
+import RenewDialog from '@/components/dialogs/RenewDialog.vue'
 import ReviewDialog from '@/components/dialogs/ReviewDialog.vue'
 import ScanDialog from '@/components/dialogs/ScanDialog.vue'
 import SshDialog from '@/components/dialogs/SshDialog.vue'
@@ -73,6 +74,7 @@ watch([() => route.id, () => app.ready], () => { const s = sideOf(app.items[rout
       <PhoneDialog v-if="ui.dialog === 'phone'" />
       <DailyDialog v-if="ui.dialog === 'daily'" />
       <SshDialog v-if="ui.dialog === 'ssh'" />
+      <RenewDialog v-if="ui.dialog === 'renew'" />
       <TrackDialog v-if="ui.dialog === 'track'" />
       <WatchDialog v-if="ui.dialog === 'watch'" />
       <PlaceDialog v-if="ui.dialog === 'place'" />

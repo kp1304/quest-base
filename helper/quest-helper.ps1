@@ -7,6 +7,8 @@
 #   files-auto   list every drive you plug in by itself, and your own folder; files-auto-off stops that
 #   files-list, files-off FOLDER   which folders are listed, and stop listing one
 #   health      what the disks here say about their own health
+#   ssh-renew [USER@HOST]   make a new SSH key and put it on the computers your old one opens
+#   ssh-status, ssh-skip NAME, ssh-forget, ssh-auto, ssh-auto-off   how far that is, leave one out, delete the old key, renew every year
 #   ai-on, ai-off   whether this computer may do AI work for the website; off always wins
 #   uninstall   stop and remove the helper
 # It calls out to your website and opens no ports. It lists Ollama
@@ -14,7 +16,7 @@
 # it also sends app time, and after files-add or files-auto a list of file names and the health of its disks. It cannot run commands for the website. With -Updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys.
 param([Parameter(Position = 0)][string]$Action = 'help', [Parameter(Position = 1)][string]$Folder, [Parameter(Position = 2)][string]$Label, [string]$Url, [string]$Code, [string]$CfId, [string]$CfSecret, [string]$Name, [string]$Updates, [switch]$Ssh)
-$ver = 13
+$ver = 14
 $raw = 'https://raw.githubusercontent.com'
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -438,6 +440,132 @@ function Update-Self($c) {
     return $true
   } catch { Remove-Item $fresh -ErrorAction SilentlyContinue; return $false }
 }
+# A new SSH key for this computer, without locking yourself out. It works only when you ask for it here,
+# or after ssh-auto. The website cannot start it. For every computer your key opens: the old key puts the
+# new one in, the new one is tried, and only then the old one is taken out. What was off is done later.
+$sshDir = Join-Path $(if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }) '.ssh'; $sshTodo = Join-Path $dir 'ssh-todo'; $sshUsed = Join-Path $dir 'ssh-key'; $sshAuto = Join-Path $dir 'ssh-auto'
+function Invoke-Exe([string]$exe, [string]$arguments, [int]$seconds = 40) { # gives code and text; never waits for typing
+  $i = New-Object Diagnostics.ProcessStartInfo $exe, $arguments
+  $i.UseShellExecute = $false; $i.CreateNoWindow = $true; $i.RedirectStandardInput = $true; $i.RedirectStandardOutput = $true; $i.RedirectStandardError = $true
+  $p = [Diagnostics.Process]::Start($i); $p.StandardInput.Close(); $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
+  if (-not $p.WaitForExit($seconds * 1000)) { try { $p.Kill() } catch { }; return @{ code = 1; text = '' } }
+  @{ code = $p.ExitCode; text = $o.Result + $e.Result }
+}
+function Get-SshKey { # the key to renew: the one from last time, or the first normal one
+  if (Test-Path $sshUsed) { return "$(Get-Content $sshUsed -TotalCount 1)" }
+  foreach ($k in 'id_ed25519', 'id_ecdsa', 'id_rsa') { $f = Join-Path $sshDir $k; if ((Test-Path $f) -and (Test-Path "$f.pub")) { return $f } }
+}
+function Get-Body([string]$f) { if ((Test-Path $f) -and "$(Get-Content $f -TotalCount 1)" -match '^([a-z0-9@.-]+ [A-Za-z0-9+/=]+)') { $Matches[1] } }
+function Get-SshPlace([string]$name) { $h = @{}; foreach ($l in (Invoke-Exe 'ssh' "-G $name").text -split "`r?`n") { $k, $v = $l -split ' ', 2; if ($k -and -not $h.ContainsKey($k)) { $h[$k] = $v } }; $h }
+# Runs a script on another computer, with one certain key and none of the others.
+function Invoke-With([string]$key, [string]$name, [string]$script) {
+  $g = Get-SshPlace $name; $none = Join-Path $dir 'ssh-none'; if (-not (Test-Path $none)) { [IO.File]::WriteAllText($none, '') }
+  $more = ''; foreach ($o in 'ProxyJump', 'ProxyCommand', 'HostKeyAlias') { $v = $g[$o.ToLower()]; if ($v -and $v -ne 'none') { $more += " -o `"$o=$($v -replace '"', '\"')`"" } }
+  $code = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($script -replace "`r", '')))
+  (Invoke-Exe 'ssh' "-n -F `"$none`" -i `"$key`" -l `"$($g.user)`" -p $($g.port) -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o PreferredAuthentications=publickey -o ConnectTimeout=8 -o ServerAliveInterval=5 -o LogLevel=ERROR$more `"$($g.hostname)`" `"echo $code | base64 -d | sh`"").text
+}
+function Test-Opens([string]$key, [string]$name) { # 0 it opens, 1 no answer, 2 it answers but refuses this key, 3 its own identity is not known here
+  switch -Regex (Invoke-With $key $name 'echo quest-opens') { 'quest-opens' { return 0 } 'Permission denied|Too many authentication' { return 2 } 'Host key verification failed|IDENTIFICATION HAS CHANGED' { return 3 } }
+  1
+}
+# Both scripts work on a copy and then put it in place at once, so a full disk or a lost connection breaks nothing.
+function Get-PutIn([string]$o, [string]$n) { "o='$o'; n='$n'`n" + @'
+cd "$HOME/.ssh" || exit 1; f=authorized_keys; [ -f $f ] && [ ! -L $f ] || exit 1; grep -qF "$o" $f || exit 1
+grep -qF "$n" $f || { cp -p $f $f.quest && awk -v o="$o" -v n="$n" '{print} i=index($0,o){if($0!~/^[ \t]*#/)print substr($0,1,i-1) n substr($0,i+length(o))}' $f > $f.quest && grep -qF "$n" $f.quest && [ "$(wc -l < $f.quest)" -ge "$(wc -l < $f)" ] && mv -f $f.quest $f || { rm -f $f.quest; exit 1; }; }
+echo quest-in
+'@ }
+function Get-TakeOut([string]$o, [string]$n) { "o='$o'; n='$n'`n" + @'
+cd "$HOME/.ssh" || exit 1; f=authorized_keys; [ -f $f ] && [ ! -L $f ] && grep -qF "$n" $f || exit 1
+if grep -qF "$o" $f; then cp -p $f $f.quest && { grep -vF "$o" $f > $f.quest; grep -qF "$n" $f.quest; } && mv -f $f.quest $f || { rm -f $f.quest; exit 1; }; fi
+echo quest-out
+'@ }
+function Move-SshHost([string]$name, [string]$oldFile, [string]$newFile, [string]$old, [string]$new) { # 0 done, 1 no answer, 2 the new key could not be put in, 3 it refuses both keys
+  if ((Test-Opens $newFile $name) -ne 0) {
+    $was = Test-Opens $oldFile $name; if ($was -eq 2) { return 3 } elseif ($was -ne 0) { return 1 }
+    if ((Invoke-With $oldFile $name (Get-PutIn $old $new)) -notmatch 'quest-in' -or (Test-Opens $newFile $name) -ne 0) { return 2 }
+  }
+  if ((Invoke-With $newFile $name (Get-TakeOut $old $new)) -notmatch 'quest-out' -or (Test-Opens $newFile $name) -ne 0) { return 2 }
+  0
+}
+function Get-SshHosts { # the names in your SSH settings, without patterns
+  $files = @((Join-Path $sshDir 'config')) + @(Get-ChildItem (Join-Path $sshDir '*.conf') -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) + @(Get-ChildItem (Join-Path $sshDir 'config.d') -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+  $files | ForEach-Object { Read-Lines $_ } | Where-Object { $_ -match '^\s*host\s+(.+)$' } | ForEach-Object { ($_.Trim() -split '\s+') | Select-Object -Skip 1 } | Where-Object { $_ -match '^\w[\w.@:-]*$' } | Sort-Object -Unique
+}
+$codeSites = 'github.com', 'gitlab.com', 'codeberg.org', 'bitbucket.org'
+function Test-Site([string]$key, [string]$site) { (Invoke-Exe 'ssh' "-n -T -F `"$(Join-Path $dir 'ssh-none')`" -i `"$key`" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=8 git@$site").text -match 'uccessfully|elcome|ogged|Hi ' }
+function Get-OnlyOld([string]$key) { # places for code that know the old key, but not the new one
+  foreach ($x in $codeSites) { if ((Invoke-Exe 'ssh-keygen' "-F $x").code -eq 0 -and -not (Test-Site $key $x) -and (Test-Site "$key.old" $x)) { $x } }
+}
+function Reset-SshConfig([bool]$on) {
+  $f = Join-Path $sshDir 'config'; $rest = @(Read-Lines $f | Where-Object { $_ -ne 'Include quest-renew' })
+  if ($on) { $rest = @('Include quest-renew') + $rest }
+  if ($on -or (Test-Path $f)) { [IO.File]::WriteAllLines($f, [string[]]$rest) } # without a BOM, which ssh does not understand
+}
+function Update-SshKey([bool]$auto, [string[]]$names) {
+  $key = Get-SshKey; if (-not $key) { return 'There is no SSH key here yet. Make one with: ssh-keygen -t ed25519' }
+  $old = Get-Body "$key.pub"; if (-not $old) { return "$key.pub is not a normal public key, so nothing was done." }
+  if (Test-Path "$key.old") { return 'The last renewal is not finished. See: ssh-status' }
+  if ((Invoke-Exe 'ssh-keygen' "-y -P `"`" -f `"$key`"").code -ne 0) { return "Your key has a passphrase, and this needs one without. Renew it by hand, or take the passphrase off first with: ssh-keygen -p -f `"$key`"" }
+  $open = @(); $left = @(); $seen = @(); $good = @()
+  Write-Host 'Looking at what your key opens. Nothing is changed yet.'
+  foreach ($x in @(Get-SshHosts) + @($names | Where-Object { $_ -match '^\w[\w.@:-]*$' }) | Select-Object -Unique) {
+    $g = Get-SshPlace $x; $at = "$($g.user)@$($g.hostname):$($g.port)"; if ($g.hostname -in $codeSites -or $at -in $seen) { continue }; $seen += $at
+    switch (Test-Opens $key $x) {
+      0 { $open += $x; Write-Host "  ${x}: opens" }
+      2 { Write-Host "  ${x}: does not know this key, so it is left alone" }
+      3 { $left += $x; Write-Host "  ${x}: not known here yet. Connect to it once yourself first: ssh $x" }
+      default { $left += $x; Write-Host "  ${x}: no answer. It gets the new key when it is on" }
+    }
+  }
+  if (-not $open.Count) { return 'Your key opens nothing I know of. Name the computers too, for example: ssh-renew kp@192.168.1.10' }
+  if (-not $auto -and (Read-Host 'Make a new key and put it on these computers? [y/N]') -notmatch '^(y|yes|ya)$') { return 'Nothing was changed.' }
+  $new = "$key.quest-new"; Remove-Item $new, "$new.pub" -ErrorAction SilentlyContinue
+  $note = ("$(Get-Content "$key.pub" -TotalCount 1)" -split ' ', 3)[2] -replace '["\\]', ''
+  if ((Invoke-Exe 'ssh-keygen' "-q -t ed25519 -N `"`" -C `"$note`" -f `"$new`"").code -ne 0) { return 'ssh-keygen could not make a new key. Nothing was changed.' }
+  $fresh = Get-Body "$new.pub"; if (-not $fresh) { return 'ssh-keygen did not make a normal key. Nothing was changed.' }
+  # First everywhere in, and tried. Nothing old is gone until this went well on at least one computer.
+  foreach ($x in $open) { if ((Invoke-With $key $x (Get-PutIn $old $fresh)) -match 'quest-in' -and (Test-Opens $new $x) -eq 0) { $good += $x } else { $left += $x; Write-Host "  ${x}: could not put the new key in" } }
+  if (-not $good.Count) { Remove-Item $new, "$new.pub"; return 'The new key did not work anywhere, so it is gone again and your old one stays.' }
+  # Swap here. Both keys are offered from now on, so what this does not know about still opens.
+  Move-Item $key "$key.old"; Move-Item "$key.pub" "$key.pub-old"; Move-Item $new $key; Move-Item "$new.pub" "$key.pub"
+  $ids = @($key, "$key.old") + @('id_ed25519', 'id_ecdsa', 'id_rsa' | ForEach-Object { Join-Path $sshDir $_ }) | Where-Object { Test-Path $_ } | Select-Object -Unique | ForEach-Object { "IdentityFile `"$($_ -replace '\\', '/')`"" }
+  [IO.File]::WriteAllLines((Join-Path $sshDir 'quest-renew'), [string[]](@('# Written by the Quest base helper. It goes away with: ssh-forget') + $ids)); Reset-SshConfig $true
+  Set-Content $sshUsed $key; Remove-Item $sshTodo -ErrorAction SilentlyContinue; try { Invoke-Exe 'ssh-add' "-d `"$key.old`"" 5 | Out-Null } catch { }
+  foreach ($x in $good) { if ((Move-SshHost $x "$key.old" $key $old $fresh) -eq 0) { Write-Host "  ${x}: new key works, old one is gone" } else { $left += $x } }
+  if ($left.Count) { [IO.File]::WriteAllLines($sshTodo, [string[]]$left) }
+  ''; Show-Ssh
+}
+function Complete-Ssh { # the computers that were off
+  $key = Get-SshKey; if (-not $key -or -not (Test-Path $sshTodo) -or -not (Test-Path "$key.old")) { return }
+  $old = Get-Body "$key.pub-old"; $fresh = Get-Body "$key.pub"; if (-not $old -or -not $fresh) { return }
+  foreach ($x in @(Read-Lines $sshTodo)) {
+    $how = Move-SshHost $x "$key.old" $key $old $fresh; if ($how -eq 0) { "$x now has the new key." } elseif ($how -eq 3) { "$x does not know the old key either, so it is left alone." } else { continue }
+    Skip-Ssh $x
+  }
+}
+function Skip-Ssh([string]$name) { $l = @(Read-Lines $sshTodo | Where-Object { $_ -ne $name }); if ($l.Count) { [IO.File]::WriteAllLines($sshTodo, [string[]]$l) } else { Remove-Item $sshTodo -ErrorAction SilentlyContinue } }
+function Show-Ssh {
+  $key = Get-SshKey; if (-not $key) { return 'There is no SSH key here.' }
+  if (Test-Path "$key.old") {
+    "You have a new key. The old one is kept as $key.old, so nothing stops working."
+    if (Test-Path $sshTodo) { "Still to do, tried again every hour: $(@(Read-Lines $sshTodo) -join ' ')"; 'Skip one with: ssh-skip NAME' }
+    foreach ($x in Get-OnlyOld $key) { "Add this new key at $x yourself, and remove the old one there:"; Get-Content "$key.pub" }
+    'When everything still works after a few days, delete the old key with: ssh-forget'
+  } else { "Your key is $key, from $((Get-Item $key).LastWriteTime.ToString('yyyy-MM-dd'))." }
+  if (Test-Path $sshAuto) { 'It is renewed by itself once a year.' } else { 'To renew it by itself once a year: ssh-auto' }
+}
+function Remove-OldSsh { # true when the old key is gone
+  $key = Get-SshKey; if (-not $key -or -not (Test-Path "$key.old")) { Write-Host 'There is no old key here.'; return }
+  if (Test-Path $sshTodo) { Write-Host "These only know the old key: $(@(Read-Lines $sshTodo) -join ' ')`nSkip them first with: ssh-skip NAME"; return $false }
+  $only = @(Get-OnlyOld $key); if ($only.Count) { Write-Host "$($only -join ', ') only knows the old key. Add the new one there first:`n$(Get-Content "$key.pub")"; return $false }
+  Remove-Item "$key.old", "$key.pub-old", (Join-Path $sshDir 'quest-renew') -Force -ErrorAction SilentlyContinue; Reset-SshConfig $false; Write-Host 'The old key is deleted.'; $true
+}
+function Update-SshYearly {
+  $key = Get-SshKey; if (-not (Test-Path $sshAuto) -or -not $key -or (Get-Item $key).LastWriteTime -gt (Get-Date).AddDays(-365)) { return }
+  if ((Test-Path "$key.old") -and -not (Remove-OldSsh)) { return }
+  Update-SshKey $true @()
+}
+
 function Start-Loop {
   $one = New-Object Threading.Mutex($false, 'QuestBaseHelper')
   try { if (-not $one.WaitOne(0)) { return } } catch [Threading.AbandonedMutexException] { }
@@ -445,7 +573,7 @@ function Start-Loop {
   if (-not $c) { throw 'Not connected yet.' }
   $body = Join-Path $dir 'task.tmp'; $answer = Join-Path $dir 'answer.tmp'
   if (Test-Path $sshOn) { Remove-SshList }
-  $last = [datetime]::MinValue; $checked = [datetime]::MinValue; $acted = [datetime]::MinValue; $listed = [datetime]::MinValue; $drives = ''; $wait = 5; $models = @(); $hour = -1; $worked = 0
+  $last = [datetime]::MinValue; $checked = [datetime]::MinValue; $acted = [datetime]::MinValue; $listed = [datetime]::MinValue; $drives = ''; $wait = 5; $models = @(); $hour = -1; $worked = 0; $keyed = [datetime]::MinValue
   while ($true) {
     if (((Get-Date) - $checked).TotalSeconds -ge 1800) {
       $checked = Get-Date
@@ -455,6 +583,7 @@ function Start-Loop {
         return
       }
     }
+    if (((Get-Date) - $keyed).TotalSeconds -ge 3600) { $keyed = Get-Date; if ((Test-Path $sshTodo) -or (Test-Path $sshAuto)) { try { Complete-Ssh | Out-Null; Update-SshYearly | Out-Null } catch { } } }
     if ((Test-Path $actFile) -and ((Get-Date) - $acted).TotalSeconds -ge 600) { $acted = Get-Date; try { Send-Activity $c } catch { } }
     if ((Test-Path $listFile) -or (Test-Path $autoFile)) {
       # At once when a drive is plugged in or out, and otherwise every 5 minutes.
@@ -534,6 +663,13 @@ switch ($Action) {
     if ($left) { Write-Folders $left } else { Remove-Item $listFile }
     'It is no longer renewed. The last list stays on the website until you delete it there.'
   }
+  'ssh-renew' { New-Item $dir -ItemType Directory -Force | Out-Null; Update-SshKey $false @($Folder, $Label | Where-Object { $_ }) }
+  'ssh-finish' { Complete-Ssh; Show-Ssh }
+  'ssh-status' { Show-Ssh }
+  'ssh-skip' { Skip-Ssh $Folder; Show-Ssh }
+  'ssh-forget' { Remove-OldSsh | Out-Null }
+  'ssh-auto' { Set-Content $sshAuto '1'; 'Your key is renewed by itself when it is a year old, while this helper runs.' }
+  'ssh-auto-off' { Remove-Item $sshAuto -ErrorAction SilentlyContinue; 'Your key is no longer renewed by itself.' }
   'ai-off' { if (-not (Test-Path $dir)) { throw 'Connect this computer to the website first.' }; Set-Content $aiOff '1'; 'This computer no longer does any AI work for the website, whatever the website asks.' }
   'ai-on' { Remove-Item $aiOff -ErrorAction SilentlyContinue; 'This computer may do AI work again. Its models show up on the website within 5 minutes.' }
   'uninstall' { Stop-Helper; if (Test-Path $sshOn) { Remove-SshList } Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; 'Removed. Also press Disconnect on the website.' }

@@ -24,7 +24,12 @@ export const scanEdits = (items: Items, j: any, gear: string): Edit[] => {
     const n = clean('key', { name: k.name, pub: k.pub, asset: id })
     if (!n.pub) continue
     const body = n.pub.split(' ').slice(0, 2).join(' ')
-    if (!all(items, 'key').some(x => x.pub.startsWith(body))) ed.push(['k-' + hash(body), n])
+    const known = all(items, 'key'), note = (p: string) => p.split(' ').slice(2).join(' ')
+    if (known.some(x => x.pub.startsWith(body))) continue
+    // The same file with another key in it: it was renewed, so it stays one entry and its reminder starts again.
+    const was = known.find(x => x.asset === id && (x.name === n.name || (!!note(n.pub) && note(x.pub) === note(n.pub))) && !j.keys.some((y: any) => String(y?.pub).startsWith(x.pub.split(' ').slice(0, 2).join(' '))))
+    if (was) { const { id: key, ...rest } = was; ed.push([key, { ...rest, pub: n.pub, made: today() } as any]) }
+    else ed.push(['k-' + hash(body), n])
   }
   const mine = all(items, 'service').filter(x => x.asset === id)
   for (const v of (Array.isArray(j.services) ? j.services : []).slice(0, 200)) {

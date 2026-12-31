@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Quests, gear and keys share this page. Only the settings below differ.
-import { Link, Plus, Smartphone } from '@lucide/vue'
+import { Link, Plus, RefreshCw, Smartphone } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import EmptyState from '@/components/EmptyState.vue'
 import FilterBar from '@/components/FilterBar.vue'
@@ -44,6 +44,7 @@ const add = () => newItem(list.value.type, route.page === 'quests' && LINES[filt
     <PageHeader :title="list.title">
       <Button v-if="route.page === 'gear' && isPhone()" variant="secondary" @click="openDialog('phone')"><Smartphone />{{ app.items[myPhone()] ? 'Update this phone' : 'Add this phone' }}</Button>
       <Button v-if="route.page === 'keys'" variant="secondary" @click="openDialog('ssh')"><Link />Connect devices</Button>
+      <Button v-if="route.page === 'keys' && app.mode === 'server'" variant="secondary" @click="openDialog('renew')"><RefreshCw />Renew a key</Button>
       <Button @click="add"><Plus />{{ list.add }}</Button>
     </PageHeader>
     <KeyReminder v-if="route.page === 'keys'" />
