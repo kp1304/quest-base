@@ -11,13 +11,14 @@
 #   ssh renew [USER@HOST ...]   make a new SSH key and put it on the computers your old one opens
 #   ssh status|skip NAME|forget|auto|auto off   how far that is, leave one out, delete the old key, renew every year
 #   ai on|off   whether this computer may do AI work for the website; off always wins
+#   ai game NAME, ai heat DEGREES   a program that counts as a game, and how hot it may get
 #   uninstall   stop and remove the helper
 # It calls out to your website and opens no ports. It lists Ollama
 # models, passes AI tasks to Ollama on this computer, and sends a scan. After "activity on"
 # it also sends app time, and after "files add" or "files auto" a list of file names and the health of its disks. It cannot run commands for the website. With --updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys, and for cron
 # jobs it reads the schedule and program name only.
-VER=15
+VER=16
 set -u
 export LC_ALL=C
 OLLAMA=${OLLAMA_URL:-http://127.0.0.1:11434}
@@ -557,16 +558,49 @@ ai_refuse() { # prints why a task is not passed on, or nothing when it is fine
     [ "$(num "${n:-0}")" -gt 0 ] && [ "$n" -le "${k#*:}" ] || { echo "This computer refused a task without a limit"; return; }; done
 }
 
-# Passes one task to Ollama. Work that can wait stops as soon as you are back, and takes 20 minutes an hour at most.
+# Is a game open? Steam and GameMode say so themselves. Others can be named with: ai game NAME
+gaming() {
+  pgrep -f 'SteamLaunch AppId=' >/dev/null 2>&1 && return 0
+  command -v gamemoded >/dev/null 2>&1 && gamemoded -s 2>/dev/null | grep -q 'is active' && return 0
+  pgrep -f 'net[.]minecraft' >/dev/null 2>&1 && return 0
+  while IFS= read -r g; do [ -n "$g" ] && pgrep -ix -- "$g" >/dev/null 2>&1 && return 0; done < <(cat "$conf/games" 2>/dev/null)
+  return 1
+}
+# The warmest part, in degrees. A processor may be 5 degrees warmer than a graphics card, so those are taken off.
+heat() {
+  { command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null
+    for d in /sys/class/hwmon/hwmon*; do case $(cat "$d/name" 2>/dev/null) in coretemp|k10temp|zenpower) off=5;; amdgpu) off=0;; *) continue;; esac
+      for t in "$d"/temp*_input; do v=$(cat "$t" 2>/dev/null) && echo $((v / 1000 - off)); done; done; } 2>/dev/null | grep -xE '[0-9]{1,3}' | sort -n | tail -n 1
+}
+# Why no AI may run now: "game", "hot" or nothing. Once too hot, it first has to cool down by 15 degrees.
+hold() {
+  if gaming; then echo game; return; fi
+  h=$(heat); [ -n "$h" ] || return 0
+  top=$(num "$(cat "$conf/ai-heat" 2>/dev/null || echo 85)"); [ "$top" -ge 60 ] 2>/dev/null || top=85
+  if [ -f "$conf/ai-hot" ]; then if [ "$h" -le $((top - 15)) ]; then rm -f "$conf/ai-hot"; else echo hot; fi
+  elif [ "$h" -ge "$top" ]; then : > "$conf/ai-hot"; echo hot; fi
+}
+
+# Passes one task to Ollama. Every task stops for a game, or when it gets too hot. Work that can wait also
+# stops as soon as you are back, and takes 20 minutes an hour at most.
 ask_ollama() {
-  why=$(ai_refuse "$work/body")
-  if [ -z "$why" ]; then
+  why=$(ai_refuse "$work/body"); later=""; hots=0
+  if [ -z "$why" ]; then later=$(hold); fi
+  if [ -z "$why$later" ]; then
     curl -sS --max-time 600 --max-filesize 1000000 -H 'Content-Type: application/json' --data-binary @"$work/body" -o "$work/answer" "$OLLAMA/api/chat" 2>/dev/null & cp=$!
     began=$(date +%s); why="Ollama is not answering on this computer, or took over 10 minutes"
-    if [ "$1" = 1 ]; then while kill -0 "$cp" 2>/dev/null; do sleep 2; idle || { kill "$cp" 2>/dev/null; why="Stopped, because this computer was needed"; }; done; fi
-    wait "$cp" && why=""
+    while kill -0 "$cp" 2>/dev/null; do sleep 2
+      if gaming; then later=game; else h=$(heat); top=$(num "$(cat "$conf/ai-heat" 2>/dev/null || echo 85)")
+        # A short peak is normal. Three looks in a row is not.
+        if [ -n "$h" ] && [ "$h" -ge "$top" ]; then hots=$((hots + 1)); else hots=0; fi
+        [ $hots -lt 3 ] || { : > "$conf/ai-hot"; later=hot; }; fi
+      [ -z "$later" ] || { kill "$cp" 2>/dev/null; break; }
+      if [ "$1" = 1 ]; then idle || { kill "$cp" 2>/dev/null; why="Stopped, because this computer was needed"; break; }; fi
+    done
+    wait "$cp" 2>/dev/null && [ -z "$later" ] && why=""
     [ "$1" != 1 ] || worked=$((worked + $(date +%s) - began))
   fi
+  case $later in game) why="Stopped for a game";; hot) why="Stopped, because this computer got too hot";; esac
   [ -z "$why" ] || printf '{"error":"%s"}' "$(printf %s "$why" | tr -d '"\\')" > "$work/answer"
 }
 
@@ -582,7 +616,7 @@ on_battery() {
 # Has nobody used this computer for 5 minutes, with no Steam game open and on mains power? Only then is it given
 # work that can wait. A server without a desktop always counts as idle.
 idle() {
-  pgrep -f 'SteamLaunch AppId=' >/dev/null 2>&1 && return 1
+  gaming && return 1
   on_battery && return 1
   if [ "$(uname)" = Darwin ]; then s=$(ioreg -c IOHIDSystem 2>/dev/null | awk '/HIDIdleTime/{print int($NF/1000000000);exit}'); [ "$(num "${s:-0}")" -ge 300 ]; return; fi
   b=$(curl -fsS --max-time 3 "$WATCH/api/0/buckets/" 2>/dev/null | grep -o '"aw-watcher-afk_[^"]*"' | head -n 1 | tr -d '"')
@@ -604,7 +638,7 @@ run() {
       ai=on; [ ! -f "$conf/ai-off" ] || ai=off
       { [ $ai = on ] && curl -fsS --max-time 5 "$OLLAMA/api/tags" > "$work/models" 2>/dev/null; } || : > "$work/models"
       ai_open && open=1 || open=0
-      call -o /dev/null -H "X-Quest-Ai: $ai" -H "X-Quest-Open: $open" --data-binary @"$work/models" "$url/agent.php?do=models" 2>/dev/null && last=$now
+      call -o /dev/null -H "X-Quest-Ai: $ai" -H "X-Quest-Open: $open" -H "X-Quest-Heat: $(heat)" --data-binary @"$work/models" "$url/agent.php?do=models" 2>/dev/null && last=$now
     fi
     if [ -s "$conf/files" ] || [ -f "$conf/files-auto" ]; then here=$(mounted); else here=$drives_; lists=$now; fi
     # At once when a drive is plugged in or out, and otherwise every 5 minutes.
@@ -612,7 +646,8 @@ run() {
     if [ $((now - keyed)) -ge 3600 ]; then keyed=$now; ( ssh_finish; ssh_auto ); fi
     [ "$hour" = $((now / 3600)) ] || { hour=$((now / 3600)); worked=0; }
     [ $worked -lt 1200 ] && [ ! -f "$conf/ai-off" ] && idle && rest=1 || rest=0
-    code=$(call -o "$work/body" -D "$work/head" -w '%{http_code}' -H "X-Quest-Idle: $rest" -X POST -d '' "$url/agent.php?do=next" 2>/dev/null)
+    held=$(hold); [ -z "$held" ] || rest=0
+    code=$(call -o "$work/body" -D "$work/head" -w '%{http_code}' -H "X-Quest-Idle: $rest" -H "X-Quest-Hold: $held" -H "X-Quest-Threads: $(nproc 2>/dev/null || sysctl -n hw.logicalcpu 2>/dev/null)" -X POST -d '' "$url/agent.php?do=next" 2>/dev/null)
     get() { tr -d '\r' < "$work/head" | awk -F': *' -v k="$1" 'tolower($1)==k{print $2;exit}'; }
     if [ "$code" = 401 ]; then echo "The website disconnected this computer."; exit 0; fi
     case "$code $(get x-quest-do)" in
@@ -620,7 +655,7 @@ run() {
       '200 scan') wait=5; scan > "$work/scan"; call -o /dev/null -H 'Content-Type: application/json' --data-binary @"$work/scan" "$url/agent.php?do=scan";;
       '200 ask') wait=5; job=$(get x-quest-job)
         ask_ollama "$(get x-quest-rest)"
-        for i in 1 2 3; do call -f -o /dev/null --data-binary @"$work/answer" "$url/agent.php?do=result&job=$job" && break; sleep 5; done;;
+        for i in 1 2 3; do call -f -o /dev/null --data-binary @"$work/answer" "$url/agent.php?do=result&job=$job&later=$later" && break; sleep 5; done;;
       *) echo "No good answer from $url (code ${code:-none}). Trying again in ${wait}s."; sleep "$wait" & wait $!; wait=$((wait < 60 ? wait * 2 : 60));;
     esac
   done
@@ -655,7 +690,9 @@ case ${1:-} in
     case ${2:-} in
       off) : > "$conf/ai-off"; echo "This computer no longer does any AI work for the website, whatever the website asks.";;
       on) rm -f "$conf/ai-off"; echo "This computer may do AI work again. Its models show up on the website within 5 minutes.";;
-      *) [ -f "$conf/ai-off" ] && echo "AI work is off on this computer." || echo "AI work is on for this computer."; ai_open && echo "Other devices can reach Ollama here. To close that, remove OLLAMA_HOST from its settings and start it again."; echo "Use: ai on, or ai off";; esac;;
+      game) [ -n "${3:-}" ] || { echo "Name the program, as it is called in your system monitor."; exit 1; }; echo "$3" >> "$conf/games"; echo "AI now stops while $3 is open.";;
+      heat) case ${3:-} in [6-9][0-9]|10[0-5]) echo "$3" > "$conf/ai-heat"; echo "AI now stops at $3 degrees. It is $(heat) now.";; *) echo "Give a number from 60 to 105. Now: $(heat) degrees, and AI stops at $(cat "$conf/ai-heat" 2>/dev/null || echo 85).";; esac;;
+      *) [ -f "$conf/ai-off" ] && echo "AI work is off on this computer." || echo "AI work is on for this computer."; ai_open && echo "Other devices can reach Ollama here. To close that, remove OLLAMA_HOST from its settings and start it again."; h=$(heat); [ -n "$h" ] && echo "It is $h degrees now, and AI stops at $(cat "$conf/ai-heat" 2>/dev/null || echo 85)." || echo "Its temperature cannot be read here."; echo "Use: ai on, ai off, ai game NAME, or ai heat DEGREES";; esac;;
   health) health_all | awk -F'\t' 'BEGIN{print "state, degrees, hours, damaged sectors, wear, disk"} {print $2", "$3", "$4", "$5", "$6", "$7;n++} END{if(!n)print "No disk here says anything about its health."}';;
   uninstall) [ ! -f "$conf/ssh" ] || ssh_remove; stop; rm -rf "$conf" "$(dirname "$app")"; rm -f "$unit" "$plist"; echo "Removed. Also press Disconnect on the website.";;
   files) [ -r "$conf/curl" ] || { echo "Connect this computer to the website first."; exit 1; }
@@ -666,5 +703,5 @@ case ${1:-} in
         else touch "$conf/files-auto"; files_now; echo "From now on every drive you plug in here is listed by itself. This first time can take a few minutes."; files_find loud; rm -f "$conf/health-sent"; files_due; echo "Done. It is on the website under Drives."; fi;;
       list) [ -s "$conf/files" ] && cut -f4 "$conf/files" || echo "No folder is listed yet.";;
       *) echo "Use: files auto, files add FOLDER [NAME], files list, or files off FOLDER"; exit 1;; esac;;
-  *) sed -n '2,19p' "$src";;
+  *) sed -n '2,20p' "$src";;
 esac

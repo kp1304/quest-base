@@ -39,6 +39,17 @@ function ai_request(string $model, string $prompt, mixed $format, int $context, 
     ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 }
 
+/** The same task, with at most half of the processor. */
+function ai_gently(string $request, int $threads): string
+{
+    $r = json_decode($request); // as objects, so an empty {} stays one
+    if ($threads < 4 || !isset($r->options)) {
+        return $request;
+    }
+    $r->options->num_thread = min(64, intdiv($threads, 2));
+    return json_encode($r, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+}
+
 /** Which computer and model does a kind of background work, or null when it is off. */
 function ai_worker(string $name): ?array
 {
@@ -106,7 +117,7 @@ function ai_op(array $in): void
         case 'ai':
             out(200, [
                 'on' => ai_on(), 'sort' => ai_worker('sorter'), 'news' => ai_worker('news_ai'),
-                'computers' => q("SELECT host, ai_off AS off, ai_open AS open, version FROM helpers WHERE models <> '[]' OR ai_off = 1 OR ai_open = 1 ORDER BY host"),
+                'computers' => q("SELECT host, ai_off AS off, ai_open AS open, ai_heat AS heat, ai_hold AS hold, ai_move AS move, version FROM helpers WHERE models <> '[]' OR ai_off = 1 OR ai_open = 1 ORDER BY host"),
                 'log' => q('SELECT id, at, host, model, kind, seconds, result FROM ai_log ORDER BY id DESC LIMIT 30'),
                 'today' => q('SELECT host, COUNT(*) AS tasks, SUM(seconds) AS seconds FROM ai_log WHERE at > ? GROUP BY host', [time() - 86400]),
             ]);

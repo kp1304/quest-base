@@ -10,13 +10,14 @@
 #   ssh-renew [USER@HOST]   make a new SSH key and put it on the computers your old one opens
 #   ssh-status, ssh-skip NAME, ssh-forget, ssh-auto, ssh-auto-off   how far that is, leave one out, delete the old key, renew every year
 #   ai-on, ai-off   whether this computer may do AI work for the website; off always wins
+#   ai-game NAME, ai-heat DEGREES, ai-move D:   a program that counts as a game, how hot it may get, and another drive for the models
 #   uninstall   stop and remove the helper
 # It calls out to your website and opens no ports. It lists Ollama
 # models, passes AI tasks to Ollama on this computer, and sends a scan. After activity-on
 # it also sends app time, and after files-add or files-auto a list of file names and the health of its disks. It cannot run commands for the website. With -Updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys.
 param([Parameter(Position = 0)][string]$Action = 'help', [Parameter(Position = 1)][string]$Folder, [Parameter(Position = 2)][string]$Label, [string]$Url, [string]$Code, [string]$CfId, [string]$CfSecret, [string]$Name, [string]$Updates, [switch]$Ssh)
-$ver = 15
+$ver = 16
 $raw = 'https://raw.githubusercontent.com'
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -31,6 +32,9 @@ $listFile = Join-Path $dir 'files.json'
 $skipFile = Join-Path $dir 'files-skip.json'
 $autoFile = Join-Path $dir 'files-auto'
 $aiOff = Join-Path $dir 'ai-off'
+$gameFile = Join-Path $dir 'games'
+$heatFile = Join-Path $dir 'ai-heat'
+$hotFile = Join-Path $dir 'ai-hot'
 $healthFile = Join-Path $dir 'health-sent'
 $app = Join-Path $dir 'quest-helper.ps1'
 $cfgFile = Join-Path $dir 'config.json'
@@ -377,25 +381,89 @@ function Get-Refusal([string]$file, [string[]]$models) { # why a task is not pas
   foreach ($k in @(@('num_ctx', 16384), @('num_predict', 4000))) { $n = $t.options.($k[0]); if ("$n" -notmatch '^\d+$' -or [long]$n -le 0 -or [long]$n -gt $k[1]) { return 'This computer refused a task without a limit' } }
 }
 
-# Passes one task to Ollama. Work that can wait stops as soon as you are back.
+# Is a game open? Steam says so itself, Windows says when one fills the screen, and others are known by their folder.
+# More can be named with: ai-game NAME
+function Test-Game {
+  try {
+    if ([int](Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).RunningAppID) { return $true }
+    if (-not ('QuestScreen' -as [type])) { Add-Type 'using System.Runtime.InteropServices; public static class QuestScreen { [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int s); public static int State() { int s; return SHQueryUserNotificationState(out s) == 0 ? s : 0; } }' }
+    if ([QuestScreen]::State() -eq 3) { return $true }
+  } catch { }
+  $own = @(Read-Lines $gameFile)
+  [bool]@(Get-Process -ErrorAction SilentlyContinue | Where-Object { $own -contains $_.ProcessName -or ($_.MainWindowHandle -ne 0 -and "$($_.Path)" -match '\\(steamapps\\common|Epic Games\\(?!Launcher)|Riot Games\\(?!Riot Client)|GOG Galaxy\\Games|XboxGames|Roblox\\Versions|\.minecraft|StarCitizen|EA Games|Ubisoft Game Launcher\\games)\\') }).Count
+}
+# The warmest part that Windows lets us read, in degrees, or nothing. The processor may be 5 degrees warmer.
+function Get-Heat {
+  $t = @()
+  try { if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) { $t += @(& nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>$null | Where-Object { $_ -match '^\s*\d+\s*$' } | ForEach-Object { [int]$_ }) } } catch { }
+  try { $t += @(Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation -ErrorAction Stop | Where-Object { $_.HighPrecisionTemperature -gt 2931 } | ForEach-Object { [int]($_.HighPrecisionTemperature / 10 - 273) - 5 }) } catch { }
+  $t | Where-Object { $_ -gt 0 -and $_ -lt 130 } | Sort-Object -Descending | Select-Object -First 1
+}
+function Get-Top { $n = "$(Get-Content $heatFile -TotalCount 1 -ErrorAction SilentlyContinue)"; if ($n -match '^\d+$' -and [int]$n -ge 60) { [int]$n } else { 85 } }
+# Why no AI may run now: "game", "hot" or nothing. Once too hot, it first has to cool down by 15 degrees.
+function Get-Hold {
+  if (Test-Game) { return 'game' }
+  $h = Get-Heat; if ($null -eq $h) { return '' }
+  if (Test-Path $hotFile) { if ($h -le (Get-Top) - 15) { Remove-Item $hotFile } else { return 'hot' } }
+  elseif ($h -ge (Get-Top)) { Set-Content $hotFile '1'; return 'hot' }
+  ''
+}
+
+# Passes one task to Ollama. Every task stops for a game, or when it gets too hot. Work that can wait also
+# stops as soon as you are back. Gives back why it has to be done again later, if so.
 function Invoke-Task([string]$in, [string]$out, [string[]]$models, [bool]$rest) {
-  $why = Get-Refusal $in $models
-  if (-not $why) {
+  $why = Get-Refusal $in $models; $later = ''; $hots = 0
+  if (-not $why) { $later = Get-Hold }
+  if (-not $why -and -not $later) {
     $web = New-Object Net.WebClient; $web.Headers['Content-Type'] = 'application/json'; $end = (Get-Date).AddSeconds(600)
+    # While you use this computer, everything else goes first.
+    $calm = $(if ($rest -or (Test-Idle)) { 'Normal' } else { 'BelowNormal' })
     try {
       $task = $web.UploadDataTaskAsync([Uri]"$ollama/api/chat", 'POST', [IO.File]::ReadAllBytes($in))
       while (-not ([IAsyncResult]$task).AsyncWaitHandle.WaitOne(2000)) {
-        if ($rest -and -not (Test-Idle)) { $why = 'Stopped, because this computer was needed' } elseif ((Get-Date) -gt $end) { $why = 'Ollama took over 10 minutes' }
-        if ($why) { $web.CancelAsync(); break }
+        Get-Process ollama* -ErrorAction SilentlyContinue | ForEach-Object { try { if ("$($_.PriorityClass)" -ne $calm) { $_.PriorityClass = $calm } } catch { } }
+        $h = Get-Heat; if ($null -ne $h -and $h -ge (Get-Top)) { $hots++ } else { $hots = 0 } # a short peak is normal
+        if (Test-Game) { $later = 'game' } elseif ($hots -ge 3) { Set-Content $hotFile '1'; $later = 'hot' }
+        elseif ($rest -and -not (Test-Idle)) { $why = 'Stopped, because this computer was needed' } elseif ((Get-Date) -gt $end) { $why = 'Ollama took over 10 minutes' }
+        if ($why -or $later) { $web.CancelAsync(); break }
       }
-      if (-not $why) {
-        if ("$($task.Status)" -eq 'RanToCompletion' -and $task.Result.Length -le 1000000) { [IO.File]::WriteAllBytes($out, $task.Result); return }
+      if (-not $why -and -not $later) {
+        if ("$($task.Status)" -eq 'RanToCompletion' -and $task.Result.Length -le 1000000) { [IO.File]::WriteAllBytes($out, $task.Result); return '' }
         $why = 'Ollama is not answering on this computer'
-        try { $s = (New-Object IO.StreamReader $task.Exception.InnerException.Response.GetResponseStream()).ReadToEnd(); if ($s -match '^\s*\{') { [IO.File]::WriteAllText($out, $s); return } } catch { }
+        try { $s = (New-Object IO.StreamReader $task.Exception.InnerException.Response.GetResponseStream()).ReadToEnd(); if ($s -match '^\s*\{') { [IO.File]::WriteAllText($out, $s); return '' } } catch { }
       }
     } catch { $why = 'Ollama is not answering on this computer' } finally { $web.Dispose() }
   }
+  if ($later -eq 'game') { $why = 'Stopped for a game' } elseif ($later -eq 'hot') { $why = 'Stopped, because this computer got too hot' }
   [IO.File]::WriteAllText($out, (@{ error = $why } | ConvertTo-Json -Compress))
+  $later
+}
+
+# Where Ollama keeps its models, and whether that is the Windows drive while there is another one.
+function Get-ModelDir { $e = [Environment]::GetEnvironmentVariable('OLLAMA_MODELS', 'User'); if (-not $e) { $e = [Environment]::GetEnvironmentVariable('OLLAMA_MODELS', 'Machine') }; if ($e) { $e } else { Join-Path $env:USERPROFILE '.ollama\models' } }
+function Get-Crowded {
+  $on = [IO.Path]::GetPathRoot((Get-ModelDir)).TrimEnd('\'); if ($on -ne $env:SystemDrive) { return '' }
+  $to = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue | Where-Object { $_.DeviceID -ne $env:SystemDrive -and $_.FreeSpace -gt 30GB } | Sort-Object FreeSpace -Descending)
+  if ($to.Count) { $to[0].DeviceID } else { '' }
+}
+# Moves the models to another drive. The old ones stay until the copy is complete and you say so.
+function Move-Models([string]$to) {
+  if ($to -notmatch '^[A-Za-z]:') { throw 'Say where, for example: ai-move D:\Ollama' }
+  if ($to -match '^[A-Za-z]:\\?$') { $to = "$($to.Substring(0, 2))\Ollama" }
+  $from = Get-ModelDir; if (-not (Test-Path $from)) { throw "There are no models in $from." }
+  if ([IO.Path]::GetFullPath($to).TrimEnd('\') -eq [IO.Path]::GetFullPath($from).TrimEnd('\')) { throw 'They are there already.' }
+  $size = { param($d) (Get-ChildItem $d -Recurse -File -Force | Measure-Object Length -Sum).Sum -as [long] }
+  $need = & $size $from; $free = (Get-PSDrive $to.Substring(0, 1)).Free
+  if ($free -lt $need + 5GB) { throw ('{0:N0} GB is needed there, and {1:N0} GB is free.' -f (($need + 5GB) / 1GB), ($free / 1GB)) }
+  'Copying {0:N1} GB to {1}. This can take a while.' -f ($need / 1GB), $to
+  Get-Process 'ollama*' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 2
+  New-Item $to -ItemType Directory -Force | Out-Null
+  robocopy $from $to /E /R:2 /W:2 /NFL /NDL /NJH /NJS /NP | Out-Null
+  if ($LASTEXITCODE -ge 8 -or (& $size $to) -lt $need) { throw "The copy is not complete, so nothing was changed. Ollama still uses $from. Start it again." }
+  [Environment]::SetEnvironmentVariable('OLLAMA_MODELS', $to, 'User'); $env:OLLAMA_MODELS = $to
+  $exe = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama app.exe'; if (Test-Path $exe) { Start-Process $exe }
+  "Ollama now keeps its models in $to. Try one. If it works, delete the old copy with:"
+  "  Remove-Item '$from' -Recurse"
 }
 
 # Can other devices reach Ollama on this computer? Anyone who can may use it, or remove its models.
@@ -406,7 +474,7 @@ function Test-Open { [bool]@(Get-NetTCPConnection -LocalPort 11434 -State Listen
 function Test-Idle {
   try {
     if (@(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Where-Object { $_.BatteryStatus -eq 1 }).Count) { return $false }
-    if ([int](Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).RunningAppID) { return $false }
+    if (Test-Game) { return $false }
     if (-not ('QuestIdle' -as [type])) {
       Add-Type 'using System; using System.Runtime.InteropServices; public static class QuestIdle {
         [StructLayout(LayoutKind.Sequential)] struct Last { public uint size; public uint time; }
@@ -607,24 +675,25 @@ function Start-Loop {
         $tags = ''
         if (-not (Test-Path $aiOff)) { try { $tags = (Invoke-WebRequest -UseBasicParsing "$ollama/api/tags" -TimeoutSec 5).Content } catch { } }
         $models = @(); try { $models = @(($tags | ConvertFrom-Json).models | ForEach-Object { $_.name }) } catch { }
-        $c.headers['X-Quest-Ai'] = $(if (Test-Path $aiOff) { 'off' } else { 'on' }); $c.headers['X-Quest-Open'] = "$([int](Test-Open))"
+        $c.headers['X-Quest-Ai'] = $(if (Test-Path $aiOff) { 'off' } else { 'on' }); $c.headers['X-Quest-Open'] = "$([int](Test-Open))"; $c.headers['X-Quest-Heat'] = "$(Get-Heat)"; $c.headers['X-Quest-Move'] = "$(if ($models.Count) { Get-Crowded })"
         Send-Text $c 'models' $tags
         $last = Get-Date
       }
       # Tasks and answers go through files as raw bytes, so no text gets garbled.
       if ($hour -ne (Get-Date).Hour) { $hour = (Get-Date).Hour; $worked = 0 } # 20 minutes an hour at most
-      $free = $worked -lt 1200 -and -not (Test-Path $aiOff) -and (Test-Idle)
-      $r = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=next" -Headers ($c.headers + @{ 'X-Quest-Idle' = "$([int]$free)" }) -Body '' -OutFile $body -PassThru -TimeoutSec 60
+      $held = Get-Hold
+      $free = -not $held -and $worked -lt 1200 -and -not (Test-Path $aiOff) -and (Test-Idle)
+      $r = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=next" -Headers ($c.headers + @{ 'X-Quest-Idle' = "$([int]$free)"; 'X-Quest-Hold' = "$held"; 'X-Quest-Threads' = "$env:NUMBER_OF_PROCESSORS" }) -Body '' -OutFile $body -PassThru -TimeoutSec 60
       switch ("$($r.Headers['X-Quest-Do'])") {
         'wait' { }
         'scan' { Send-Text $c 'scan' (Get-Scan $c.name) }
         'ask' {
           $job = "$($r.Headers['X-Quest-Job'])"
           $rest = "$($r.Headers['X-Quest-Rest'])" -eq '1'; $began = Get-Date
-          Invoke-Task $body $answer $models $rest
+          $later = "$(Invoke-Task $body $answer $models $rest)"
           if ($rest) { $worked += ((Get-Date) - $began).TotalSeconds }
           foreach ($try in 1..3) {
-            try { Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=result&job=$job" -Headers $c.headers -InFile $answer -ContentType 'application/json' -TimeoutSec 60 | Out-Null; break }
+            try { Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=result&job=$job&later=$later" -Headers $c.headers -InFile $answer -ContentType 'application/json' -TimeoutSec 60 | Out-Null; break }
             catch { Start-Sleep 5 }
           }
           Remove-Item $body, $answer -ErrorAction SilentlyContinue
@@ -679,6 +748,9 @@ switch ($Action) {
   'ssh-auto' { Set-Content $sshAuto '1'; 'Your key is renewed by itself when it is a year old, while this helper runs.' }
   'ssh-auto-off' { Remove-Item $sshAuto -ErrorAction SilentlyContinue; 'Your key is no longer renewed by itself.' }
   'ai-off' { if (-not (Test-Path $dir)) { throw 'Connect this computer to the website first.' }; Set-Content $aiOff '1'; 'This computer no longer does any AI work for the website, whatever the website asks.' }
+  'ai-game' { if (-not $Folder) { throw 'Name the program, as Task Manager calls it under Details, without .exe.' }; Add-Content $gameFile ($Folder -replace '\.exe$', ''); "AI now stops while $Folder is open." }
+  'ai-heat' { if ($Folder -match '^\d+$' -and [int]$Folder -ge 60 -and [int]$Folder -le 105) { Set-Content $heatFile $Folder }; $h = Get-Heat; "AI stops at $(Get-Top) degrees. " + $(if ($null -eq $h) { 'Windows does not say how warm this computer is.' } else { "It is $h now." }) }
+  'ai-move' { Move-Models $Folder }
   'ai-on' { Remove-Item $aiOff -ErrorAction SilentlyContinue; 'This computer may do AI work again. Its models show up on the website within 5 minutes.' }
   'uninstall' { Stop-Helper; if (Test-Path $sshOn) { Remove-SshList } Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; 'Removed. Also press Disconnect on the website.' }
   default { Get-Content $PSCommandPath -TotalCount 16 }

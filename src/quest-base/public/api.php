@@ -99,6 +99,7 @@ switch ($in['op'] ?? 'save') {
             'models' => json_decode($h['models']),
             'seen' => (int) $h['seen_at'],
             'version' => (int) $h['version'],
+            'hold' => $h['ai_hold'],
             'paired' => (int) $h['paired_at'],
             'online' => $h['seen_at'] > time() - 90 || in_array($h['host'], $busy, true),
         ], q('SELECT * FROM helpers ORDER BY host'));

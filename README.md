@@ -135,7 +135,11 @@ Everything the AI does goes through `public/ai.php`, and the helper on the compu
 - What you type becomes entries that you check before they are saved. Background work only fills in a sentence, a group or a score. A sentence with a link, a command or markup in it is thrown away.
 - Private keys, and what looks like a password or token, are taken out before it reads anything.
 - Models that run at another company are refused, and so is a task without a limit on its length.
-- Background work waits until nobody has used that computer for 5 minutes, stops as soon as you are back, and takes 20 minutes an hour at most. Not on battery, and not during a Steam game.
+- All AI stops at once when a game opens, also what you typed yourself. That goes on when you stop playing. Steam games, games that fill the screen and the usual game folders are recognised; add another with `ai game NAME`.
+- All AI stops when the computer stays at 85 degrees or more, and waits until it has cooled down by 15. A task that got too hot goes on with half of the processor, and gives up after three times. Change the limit with `ai heat 80`. Not every computer says how warm it is; **Settings** shows what it knows.
+- What you type runs with half of the processor while you use that computer, and on Windows with a lower priority. A graphics card cannot be told to go slower.
+- Background work waits until nobody has used that computer for 5 minutes, stops as soon as you are back, and takes 20 minutes an hour at most. Not on battery.
+- Are the models on the Windows drive while another one has room? Then **Settings** shows a command that moves them.
 - **Settings**, **Your AI** has the off switch and a list of what it did. To block it on one computer, whatever the website says:
 
       bash ~/.local/share/quest-helper/quest-helper.sh ai off

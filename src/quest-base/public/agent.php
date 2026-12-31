@@ -66,19 +66,21 @@ switch ($do) {
                 $names[] = $n;
             }
         }
-        q('UPDATE helpers SET models = ?, seen_at = ?, scanned_at = CASE WHEN version < ? THEN 0 ELSE scanned_at END, version = ?, ai_off = ?, ai_open = ? WHERE host = ?', [json_encode(array_slice($names, 0, 100)), time(), $v = (int) ($_SERVER['HTTP_X_QUEST_VERSION'] ?? 1), $v, (int) (($_SERVER['HTTP_X_QUEST_AI'] ?? '') === 'off'), (int) (($_SERVER['HTTP_X_QUEST_OPEN'] ?? '') === '1'), $host]);
+        q('UPDATE helpers SET models = ?, seen_at = ?, scanned_at = CASE WHEN version < ? THEN 0 ELSE scanned_at END, version = ?, ai_off = ?, ai_open = ?, ai_heat = ?, ai_move = ? WHERE host = ?', [json_encode(array_slice($names, 0, 100)), time(), $v = (int) ($_SERVER['HTTP_X_QUEST_VERSION'] ?? 1), $v, (int) (($_SERVER['HTTP_X_QUEST_AI'] ?? '') === 'off'), (int) (($_SERVER['HTTP_X_QUEST_OPEN'] ?? '') === '1'), min(150, (int) ($_SERVER['HTTP_X_QUEST_HEAT'] ?? 0)), preg_match('/\A[A-Z]:\z/', $_SERVER['HTTP_X_QUEST_MOVE'] ?? '') ? $_SERVER['HTTP_X_QUEST_MOVE'] : '', $host]);
         out(200, ['ok' => true]);
 
     case 'next': // waits up to 25 seconds for something to do
         nc_backup_when_due();
         news_when_due();
-        q('UPDATE helpers SET seen_at = ? WHERE host = ?', [time(), $host]);
+        // A game is open there, or it is too hot: then it gets no AI work at all.
+        $hold = in_array($_SERVER['HTTP_X_QUEST_HOLD'] ?? '', ['game', 'hot'], true) ? $_SERVER['HTTP_X_QUEST_HOLD'] : '';
+        q('UPDATE helpers SET seen_at = ?, ai_hold = ? WHERE host = ?', [time(), $hold, $host]);
         // A task whose helper vanished goes back in the queue, three tries at most.
         q("UPDATE jobs SET status = CASE WHEN attempts >= 3 THEN 'error' ELSE 'queued' END, error = 'The computer stopped answering' WHERE status = 'running' AND kind = '' AND started_at < ?", [time() - 660]);
-        $idle = ($_SERVER['HTTP_X_QUEST_IDLE'] ?? '') === '1'; // nobody has used it for 5 minutes, and no game runs
+        $free = $idle = ($_SERVER['HTTP_X_QUEST_IDLE'] ?? '') === '1'; // nobody has used it for 5 minutes, and no game runs
         for ($end = time() + 25; ; sleep(1)) {
-            $job = q("UPDATE jobs SET status = 'running', attempts = attempts + 1, started_at = ? WHERE id = (SELECT id FROM jobs WHERE host = ? AND status = 'queued' ORDER BY id LIMIT 1) RETURNING id, request, kind", [time(), $host])[0] ?? null;
-            if (!$job && $idle) {
+            $job = $hold !== '' ? null : q("UPDATE jobs SET status = 'running', attempts = attempts + 1, started_at = ? WHERE id = (SELECT id FROM jobs WHERE host = ? AND status = 'queued' ORDER BY id LIMIT 1) RETURNING id, request, kind, hot", [time(), $host])[0] ?? null;
+            if (!$job && $idle && $hold === '') {
                 $idle = false;
                 $job = news_next($host) ?? sorter_next($host);
             }
@@ -88,7 +90,8 @@ switch ($do) {
                 $job['kind'] === '' || header('X-Quest-Rest: 1'); // stops as soon as you are back
                 header('Content-Type: application/json');
                 header('Cache-Control: no-store');
-                exit($job['request']);
+                // While you use that computer, or after it got too hot, it may use half of its processor.
+                exit($job['kind'] === '' && (!$free || ($job['hot'] ?? 0) > 0) ? ai_gently($job['request'], (int) ($_SERVER['HTTP_X_QUEST_THREADS'] ?? 0)) : $job['request']);
             }
             if (q('UPDATE helpers SET scanned_at = ? WHERE host = ? AND scanned_at < ? RETURNING 1', [time(), $host, time() - 86400])) {
                 header('X-Quest-Do: scan');
@@ -106,6 +109,12 @@ switch ($do) {
         $error = is_string($content) ? null : (is_string($j['error'] ?? null) ? mb_substr($j['error'], 0, 300) : 'Ollama did not answer');
         $job = q("SELECT id, host, model, label, kind, started_at FROM jobs WHERE id = ? AND host = ? AND status = 'running'", [(int) ($_GET['job'] ?? 0), $host])[0] ?? null;
         $job && ai_note($job, $error ?? '');
+        $later = $_GET['later'] ?? '';
+        if ($job && $job['kind'] === '' && in_array($later, ['game', 'hot'], true)) { // what you typed is not lost: it goes on afterwards
+            q("UPDATE jobs SET status = CASE WHEN hot + ? >= 3 THEN 'error' ELSE 'queued' END, error = 'That computer gets too hot with this model. Choose a smaller one', attempts = attempts - 1, hot = hot + ? WHERE id = ?", [(int) ($later === 'hot'), (int) ($later === 'hot'), $job['id']]);
+            q('UPDATE helpers SET seen_at = ?, ai_hold = ? WHERE host = ?', [time(), $later, $host]);
+            out(200, ['ok' => true]);
+        }
         if ($job && $job['kind'] !== '') {
             q('DELETE FROM jobs WHERE id = ?', [$job['id']]);
             $job['kind'] === 'news' ? news_result($job, $error ? null : $content) : sorter_result($job, $error ? null : $content);

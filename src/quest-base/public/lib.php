@@ -149,8 +149,11 @@ function db(): PDO
     // Helpers sign in with a token; only its hash is kept here. Times are Unix seconds.
     $pdo->exec("CREATE TABLE IF NOT EXISTS helpers (host TEXT PRIMARY KEY, token_hash TEXT NOT NULL, models TEXT NOT NULL DEFAULT '[]', seen_at INTEGER NOT NULL DEFAULT 0, scanned_at INTEGER NOT NULL DEFAULT 0)");
     $cols = array_column($pdo->query('PRAGMA table_info(helpers)')->fetchAll(), 'name');
-    foreach (['version', 'paired_at', 'activity_at', 'ai_off', 'ai_open'] as $c) { // added later, so older installs get them here
+    foreach (['version', 'paired_at', 'activity_at', 'ai_off', 'ai_open', 'ai_heat'] as $c) { // added later, so older installs get them here
         in_array($c, $cols, true) || $pdo->exec("ALTER TABLE helpers ADD COLUMN $c INTEGER NOT NULL DEFAULT 0");
+    }
+    foreach (['ai_hold', 'ai_move'] as $c) {
+        in_array($c, $cols, true) || $pdo->exec("ALTER TABLE helpers ADD COLUMN $c TEXT NOT NULL DEFAULT ''");
     }
     $pdo->exec('CREATE TABLE IF NOT EXISTS pair_codes (code_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)');
     $pdo->exec("CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, host TEXT NOT NULL, model TEXT NOT NULL, label TEXT NOT NULL, request TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0, started_at INTEGER, content TEXT, error TEXT)");
@@ -179,6 +182,7 @@ function db(): PDO
         in_array(strtok($c, ' '), $cols, true) || $pdo->exec("ALTER TABLE activity_names ADD COLUMN $c");
     }
     in_array('kind', array_column($pdo->query('PRAGMA table_info(jobs)')->fetchAll(), 'name'), true) || $pdo->exec("ALTER TABLE jobs ADD COLUMN kind TEXT NOT NULL DEFAULT ''");
+    in_array('hot', array_column($pdo->query('PRAGMA table_info(jobs)')->fetchAll(), 'name'), true) || $pdo->exec('ALTER TABLE jobs ADD COLUMN hot INTEGER NOT NULL DEFAULT 0');
     $pdo->exec("CREATE TABLE IF NOT EXISTS videos (id TEXT PRIMARY KEY, title TEXT NOT NULL, channel TEXT NOT NULL DEFAULT '', tries INTEGER NOT NULL DEFAULT 0, tried_at INTEGER NOT NULL DEFAULT 0)");
     $pdo->exec('CREATE INDEX IF NOT EXISTS videos_title ON videos (title)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS activity_slots (day TEXT NOT NULL, host TEXT NOT NULL, slot INTEGER NOT NULL, name INTEGER NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY (day, host, slot, name)) WITHOUT ROWID');
