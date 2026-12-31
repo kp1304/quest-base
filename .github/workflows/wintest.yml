@@ -1,0 +1,10 @@
+on: { push: { branches: [claude/project-thread-49hsn1] } }
+permissions: { contents: read }
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File .github/wintest.ps1
