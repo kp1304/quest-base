@@ -3,24 +3,18 @@ import { computed, ref } from 'vue'
 import AppDialog from '@/components/AppDialog.vue'
 import CopyField from '@/components/CopyField.vue'
 import { Button } from '@/components/ui/button'
-import { api } from '@/lib/api'
 import { clock } from '@/lib/model'
 import { SERVER } from '@/lib/route'
-import { app, change, fail, say } from '@/lib/store'
+import { app, connectPhone, disconnectPhone, fail, phoneOf } from '@/lib/store'
 import { closeDialog, ui } from '@/lib/ui'
 
-const id = ui.arg, item = computed(() => app.items[id]), phone = computed(() => app.phones.find(p => p.host === item.value?.host))
+const id = ui.arg, item = computed(() => app.items[id]), phone = computed(() => { const p = phoneOf(item.value); return p?.termux ? undefined : p })
 const key = ref(''), url = SERVER + '/agent.php?do=phone'
 const make = async () => {
-  try {
-    const j = await api({ op: 'phone_key', host: item.value.host })
-    change([[id, { ...item.value, host: j.host }]])
-    app.phones = [...app.phones.filter(x => x.host !== j.host), { host: j.host, seen: 0 }]
-    key.value = j.key
-  }
+  try { key.value = (await connectPhone(id)).key }
   catch (x) { fail(x) }
 }
-const off = () => api({ op: 'phone_off', host: item.value.host }).then(() => { app.phones = app.phones.filter(x => x.host !== item.value.host); say('That phone can no longer send updates.') }, fail)
+const off = () => disconnectPhone(item.value.host).catch(fail)
 </script>
 
 <template>

@@ -86,9 +86,16 @@ Updates are counted by the helper once a day, from what the computer already kno
 
 ### Phones
 
-Phones cannot run the helper. On the phone, sign in, press **+**, then **Phone**. The browser fills in what it knows. After a system update, press **Update this phone** on the Gear page.
+On the phone, sign in, press **+**, then **Phone**. The browser fills in what it knows. After a system update, press **Update this phone** on the Gear page.
 
 An iPhone can also report its model and iOS version every day. Open the phone in Gear and press **Daily iPhone updates** for the steps. Its key can only send those two things, and **Disconnect** makes it useless at once.
+
+An Android phone can be scanned through the [Termux](https://f-droid.org/packages/com.termux/) app. Open the phone in Gear, press **Scan through Termux**, and paste the command there on the phone itself. After that, **Scan now** works as it does for a computer.
+
+- It sends the model, the Android version with the date of its security update, memory, storage and the public SSH keys in Termux. See it with `bash ~/.local/share/quest-helper/quest-helper.sh phone show`. Nothing else is sent, and the website cannot run anything on the phone.
+- It scans once a day, and within a minute after **Scan now**, but only while Termux is open: Android stops programs in the background. `phone scan`, in place of `phone show`, sends one at once.
+- Memory and storage are rounded up to the size phones are sold in, because Android keeps a part to itself. A maker's code, such as SM-S911B, goes behind the name you gave the model.
+- Its key can only send scans of that phone. **Disconnect** makes it useless at once, and `phone off` stops it on the phone.
 
 ### My day
 
@@ -279,7 +286,7 @@ A key is worth changing now and then: if someone ever copied it, the copy stops 
 - The old key stays as `id_ed25519.old`, and SSH offers both, so a place it does not know about keeps working. Add the new key to GitHub yourself. After a few days, `ssh forget` deletes the old one.
 - Computers you connect into can run Linux, macOS, Windows (with its OpenSSH server) or Termux. Put your key there once yourself; from then on it is renewed. On Windows it looks in both lists: `administrators_authorized_keys` and the one in your user folder.
 - Keys with a passphrase are left alone.
-- **Termux on Android** can renew its own key too, without connecting it to the website. It looks each time you open Termux, because Android stops programs in the background. Every server needs a `Host` name in `~/.ssh/config` there. Run this again for a newer version:
+- **Termux on Android** can renew its own key too, without connecting it to the website. It looks when you open Termux, and every hour after that if the phone also scans through Termux. Every server needs a `Host` name in `~/.ssh/config` there. Run this again for a newer version:
 
       curl -fsSL https://raw.githubusercontent.com/kp1304/quest-base/main/helper/quest-helper.sh -o quest-helper.sh
       bash quest-helper.sh ssh auto

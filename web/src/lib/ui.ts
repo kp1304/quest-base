@@ -2,7 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { area } from './route'
 
-export type DialogName = 'add' | 'scan' | 'computer' | 'phone' | 'daily' | 'passkey' | 'ssh' | 'renew' | 'track' | 'watch' | 'place' | 'cloud' | 'review' | 'import' | 'drive'
+export type DialogName = 'add' | 'scan' | 'computer' | 'phone' | 'daily' | 'termux' | 'passkey' | 'ssh' | 'renew' | 'track' | 'watch' | 'place' | 'cloud' | 'review' | 'import' | 'drive'
 export const ui = reactive({ dialog: '' as DialogName | '', arg: '' })
 export const openDialog = (name: DialogName, arg = '') => { ui.dialog = name; ui.arg = arg }
 export const closeDialog = () => { ui.dialog = '' }

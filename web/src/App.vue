@@ -10,6 +10,7 @@ import TrackDialog from '@/components/dialogs/TrackDialog.vue'
 import WatchDialog from '@/components/dialogs/WatchDialog.vue'
 import ComputerDialog from '@/components/dialogs/ComputerDialog.vue'
 import DailyDialog from '@/components/dialogs/DailyDialog.vue'
+import TermuxDialog from '@/components/dialogs/TermuxDialog.vue'
 import PhoneDialog from '@/components/dialogs/PhoneDialog.vue'
 import RenewDialog from '@/components/dialogs/RenewDialog.vue'
 import ReviewDialog from '@/components/dialogs/ReviewDialog.vue'
@@ -75,6 +76,7 @@ watch([() => route.id, () => app.ready], () => { const s = sideOf(app.items[rout
       <ComputerDialog v-if="ui.dialog === 'computer'" />
       <PhoneDialog v-if="ui.dialog === 'phone'" />
       <DailyDialog v-if="ui.dialog === 'daily'" />
+      <TermuxDialog v-if="ui.dialog === 'termux'" />
       <SshDialog v-if="ui.dialog === 'ssh'" />
       <RenewDialog v-if="ui.dialog === 'renew'" />
       <TrackDialog v-if="ui.dialog === 'track'" />

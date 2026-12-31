@@ -22,7 +22,7 @@ import { cap, clean, isDone, isTermed, NUDGE_TEXT, nudgeDates, PUB, readDate, SI
 import { setOff, updateText } from '@/lib/servers'
 import { canSsh, readAddress, sshCommand, withPort } from '@/lib/ssh'
 import { area, closePanel, newItem, openItem, panelOpen, preset, route } from '@/lib/route'
-import { app, checkKey, fail, HELPER_VERSION, linkedTo, nameOf, removeItem, renew, saveItem, say, tickStep, toggleDone } from '@/lib/store'
+import { app, checkKey, fail, HELPER_VERSION, linkedTo, nameOf, phoneOf, removeItem, renew, saveItem, say, scanPhone, tickStep, toggleDone } from '@/lib/store'
 import { confirm, openDialog } from '@/lib/ui'
 
 const editing = computed(() => route.mode !== 'view')
@@ -51,6 +51,7 @@ const vols = computed(() => (type.value === 'asset' && v.value.hw?.vols || []).f
 const virtual = computed(() => (v.value.hw?.gpus || []).filter((g: any) => g.virtual).map((g: any) => g.name).join(', '))
 const linked = computed(() => type.value === 'asset' && route.id ? linkedTo(route.id) : [])
 const helper = computed(() => type.value === 'asset' ? app.helpers.find(h => h.host === v.value.host) : undefined)
+const termux = computed(() => type.value === 'asset' && !!phoneOf(v.value)?.termux)
 const finishable = computed(() => type.value === 'quest' || type.value === 'upkeep')
 const finished = computed(() => isDone(v.value) || !!v.value.closed)
 const about = computed(() => type.value !== 'asset' || route.mode === 'new' ? '' : [modelName(v.value), v.value.scanned && 'scanned ' + v.value.scanned, v.value.auto && 'found by a scan'].filter(Boolean).join(', '))
@@ -178,7 +179,9 @@ const reload = (key: string, x: any) => { setField(draft.value, key, x); if (err
             <Button v-if="helper && helper.version >= HELPER_VERSION" type="button" variant="secondary" @click="rescan"><RefreshCw />Scan now</Button>
             <Button v-else-if="helper" type="button" variant="secondary" @click="openDialog('computer')">Update helper</Button>
             <Button v-if="app.mode === 'server' && v.kind === 'phone'" type="button" variant="secondary" @click="openDialog('track')"><MapPin />Location</Button>
-            <Button v-if="app.mode === 'server' && v.kind === 'phone' && !/android/i.test(v.spec?.os || '')" type="button" variant="secondary" @click="openDialog('daily', route.id)"><Smartphone />Daily iPhone updates</Button>
+            <Button v-if="termux && phoneOf(v)?.seen" type="button" variant="secondary" @click="scanPhone(v).catch(fail)"><RefreshCw />Scan now</Button>
+            <Button v-if="app.mode === 'server' && v.kind === 'phone' && canSsh(v)" type="button" variant="secondary" @click="openDialog('termux', route.id)"><Smartphone />{{ termux ? 'Termux' : 'Scan through Termux' }}</Button>
+            <Button v-if="app.mode === 'server' && v.kind === 'phone' && !termux && !/android/i.test(v.spec?.os || '')" type="button" variant="secondary" @click="openDialog('daily', route.id)"><Smartphone />Daily iPhone updates</Button>
           </template>
         </SheetFooter>
       </form>

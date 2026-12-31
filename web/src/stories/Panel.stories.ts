@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import DataField from '@/components/DataField.vue'
 import ReviewDialog from '@/components/dialogs/ReviewDialog.vue'
 import SshDialog from '@/components/dialogs/SshDialog.vue'
+import TermuxDialog from '@/components/dialogs/TermuxDialog.vue'
 import RecordPanel from '@/components/RecordPanel.vue'
 import type { FieldDef } from '@/lib/fields'
 import { FIELDS, getField } from '@/lib/fields'
@@ -11,6 +12,7 @@ import { readAnswer } from '@/lib/ai'
 import { today } from '@/lib/model'
 import { newItem, openItem } from '@/lib/route'
 import { app } from '@/lib/store'
+import { ui } from '@/lib/ui'
 
 export default { title: 'Panel' } satisfies Meta
 const panel = (open: () => void): StoryObj => ({ render: () => ({ components: { RecordPanel }, setup: () => { open(); return {} }, template: '<RecordPanel />' }) })
@@ -30,3 +32,4 @@ export const Review: StoryObj = {
   render: () => ({ components: { ReviewDialog }, setup: () => { app.review = { id: -1, label: 'Bought a Deco X50 yesterday, 2 years warranty', ...readAnswer({ reply: 'I filled in the router and its warranty.', actions: [{ op: 'add', id: 'n1', type: 'asset', fields: { name: 'Deco X50', kind: 'network', bought: today(), warranty: { amount: 2, unit: 'year' } } }, { op: 'add', type: 'upkeep', fields: { name: 'Clean the vents', every: { amount: 2, unit: 'week' }, in: { amount: 2, unit: 'week' } } }, { op: 'complete', id: 'late' }] }, app.items) }; return {} }, template: '<ReviewDialog />' }),
 }
 export const SshSetup: StoryObj = { render: () => ({ components: { SshDialog }, template: '<SshDialog />' }) }
+export const PhoneScan: StoryObj = { render: () => ({ components: { TermuxDialog }, setup: () => { ui.arg = 'phone'; return {} }, template: '<TermuxDialog />' }) }

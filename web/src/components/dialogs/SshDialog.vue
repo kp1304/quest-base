@@ -11,7 +11,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { aliases, canSsh, clientCommand, hostCommand, readAddress, termuxKey, withPort, type System } from '@/lib/ssh'
 import { clean, PUB, uid } from '@/lib/model'
-import { app, change, gear, isHere, keys } from '@/lib/store'
+import { app, change, gear, isHere, keys, phoneOf } from '@/lib/store'
 import { closeDialog, ui } from '@/lib/ui'
 
 const devices = computed(() => gear.value.filter(g => canSsh(g) && isHere(g))), names = computed(() => aliases(gear.value))
@@ -48,7 +48,7 @@ const keep = (g: string) => { const s = withPort(app.items[g], address(g)); type
 const wrong = (g: string) => !!address(g).trim() && !readAddress(address(g))
 const targets = computed(() => others.value.filter(o => readAddress(address(o.id))).map(o => ({ alias: names.value[o.id], address: withPort(o, address(o.id)) })))
 const command = computed(() => role.value === 'host' ? hostCommand(pubs.value, os.value) : clientCommand(targets.value, os.value))
-/* A phone has no helper to send its public key, so somebody pastes it. */
+/* A phone that does not scan through Termux cannot send its public key, so somebody pastes it. */
 const pasted = ref(''), refused = ref('')
 const addKey = () => {
   const s = pasted.value.trim(), m = PUB.exec(s)
@@ -91,7 +91,7 @@ const notIn = computed(() => others.value.filter(o => readAddress(address(o.id))
             <CopyField :key="command" :label="pubs.length ? `Paste this ${os === 'termux' ? `in Termux on ${device.name}` : `on ${device.name}, as your normal user, without sudo`}` : `This takes everyone from Quest base off ${device.name}`" :text="command" />
             <ul class="grid list-disc gap-1 pl-5 text-sm text-muted-foreground">
               <li>It replaces the list Quest base put there before, so unticked devices lose access. Keys you added yourself stay.</li>
-              <li>Did a device get a new key after the date above? Press Scan now on its page in Gear first. For a phone, change its key under SSH keys.</li>
+              <li>Did a device get a new key after the date above? Press Scan now on its page in Gear first. That works for a phone too, if it scans through Termux. Otherwise change its key under SSH keys.</li>
               <li v-if="os === 'termux'">Later, open Termux and type sshd to switch it on again. Android can stop it when Termux is closed.</li>
               <li v-else>Keep that window open until you have logged in from a second one.</li>
             </ul>
@@ -110,7 +110,7 @@ const notIn = computed(() => others.value.filter(o => readAddress(address(o.id))
             <FieldLabel for="ssh-pub">Then paste the line it shows here</FieldLabel>
             <div class="flex items-center gap-2"><Input id="ssh-pub" v-model="pasted" placeholder="ssh-ed25519 AAAA…" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" class="flex-1" :aria-invalid="!!refused || undefined" aria-describedby="ssh-pub-h" /><Button type="submit" variant="secondary" class="h-10 min-w-24 pointer-coarse:h-11" :disabled="!pasted.trim()">Save key</Button></div>
             <FieldError v-if="refused" id="ssh-pub-h">{{ refused }}</FieldError>
-            <FieldDescription v-else id="ssh-pub-h">Only the public key. The private one stays on the phone.</FieldDescription>
+            <FieldDescription v-else id="ssh-pub-h">Only the public key. The private one stays on the phone.{{ phoneOf(device)?.termux ? ' Or press Scan now on its page in Gear, and it comes by itself.' : '' }}</FieldDescription>
           </Field>
         </form>
         <CopyField v-else-if="!keysOf(id).length" :label="`${device.name} has no key known here. Make one there first, then scan it again`" text="ssh-keygen -t ed25519" />
