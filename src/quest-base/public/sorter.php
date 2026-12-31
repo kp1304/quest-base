@@ -33,7 +33,7 @@ function sorter_next(string $host): ?array
     if (!$names) {
         return null;
     }
-    $list = array_map(fn ($n, $i) => ['i' => $i + 1, 'app' => $n['app'], 'title' => $n['title']], $names, array_keys($names));
+    $list = array_map(fn ($n, $i) => ['i' => $i + 1, 'app' => $n['app'], 'title' => $n['title']] + (isset($n['channel']) ? ['channel' => $n['channel']] : []), with_channels($names), array_keys($names));
     $prompt = 'Below are names of windows and browser tabs that one person had open. For each one, say what it was for. Return only JSON: {"list":[{"i":number,"site":string,"about":string,"group":string}]}, with every i once.
 site: the website or program, by its usual name, such as "YouTube Music", "GitHub" or "Gmail". Leave it empty when the name does not show it.
 about: at most 8 plain words on what it is about, such as "Tutorial on Laravel queues" or "Listening to jazz". Do not repeat the site. Do not guess what the name does not show.

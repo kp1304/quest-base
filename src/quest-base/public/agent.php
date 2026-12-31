@@ -5,6 +5,7 @@ declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/day.php';
 require __DIR__ . '/sorter.php';
+require __DIR__ . '/videos.php';
 require __DIR__ . '/nextcloud.php';
 
 $do = (string) ($_GET['do'] ?? '');
@@ -108,6 +109,9 @@ switch ($do) {
             [$error ? 'error' : 'done', $error ? null : $content, $error, (int) ($_GET['job'] ?? 0), $host, 'running']);
         q('UPDATE helpers SET seen_at = ? WHERE host = ?', [time(), $host]);
         out(200, ['ok' => true]);
+
+    case 'videos': // YouTube pages from the browser extension, to find the channel
+        videos();
 
     case 'quarters': // the same, by quarter of an hour
     case 'activity': // app time, only from a computer where you turned it on

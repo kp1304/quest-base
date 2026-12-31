@@ -10,7 +10,7 @@
 # it also sends app time. It cannot run commands for the website. With --updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys, and for cron
 # jobs it reads the schedule and program name only.
-VER=9
+VER=10
 set -u
 export LC_ALL=C
 OLLAMA=${OLLAMA_URL:-http://127.0.0.1:11434}
@@ -251,6 +251,20 @@ self_update() {
   rm -f "$app.new"
 }
 
+# YouTube pages, for the name of their channel. Needs ActivityWatch's browser extension, and looks at
+# every browser that has it. Other addresses and private windows never leave this computer.
+send_videos() {
+  [ "$(cat "$conf/activity")" = titles ] || return 0
+  url=$(cat "$conf/url"); z=$(date +%z); z="${z%??}:${z#???}"; [ -f "$conf/videos-sent" ] && from=$(days_ago 1) || from=$(days_ago 30)
+  a=$(mktemp) || return 1; r=0
+  for b in $(curl -fsS --max-time 5 "$WATCH/api/0/buckets/" 2>/dev/null | grep -o '"aw-watcher-web-[A-Za-z0-9._-]*"' | tr -d '"' | sort -u); do
+    printf '{"timeperiods":["%sT00:00:00%s/%sT00:00:00%s"],"query":["web = query_bucket(\\"%s\\");","web = filter_keyvals_regex(web, \\"url\\", \\"^https://(www.|m.|music.)?youtube.com/(watch|shorts|live)\\");","web = filter_keyvals(web, \\"incognito\\", [false]);","RETURN = limit_events(sort_by_duration(merge_events_by_keys(web, [\\"url\\", \\"title\\"])), 400);"]}' "$from" "$z" "$(next_day "$(date +%F)")" "$z" "$b" |
+      curl -fsS --max-time 60 -H 'Content-Type: application/json' --data-binary @- -o "$a" "$WATCH/api/0/query/" 2>/dev/null &&
+      call -f -o /dev/null -H 'Content-Type: application/json' --data-binary @"$a" "$url/agent.php?do=videos" 2>/dev/null && date +%F > "$conf/videos-sent" || r=1
+  done
+  rm -f "$a"; return $r
+}
+
 # Has nobody used this computer for 5 minutes, with no Steam game open? Only then is it given
 # work that can wait. A server without a desktop always counts as idle.
 idle() {
@@ -270,7 +284,7 @@ run() {
   while :; do
     now=$(date +%s)
     if [ $((now - upd)) -ge 1800 ]; then upd=$now; self_update; fi
-    if [ -f "$conf/activity" ] && [ $((now - act)) -ge 600 ]; then act=$now; send_activity; fi
+    if [ -f "$conf/activity" ] && [ $((now - act)) -ge 600 ]; then act=$now; send_activity && send_videos; fi
     if [ $((now - last)) -ge 300 ]; then
       curl -fsS --max-time 5 "$OLLAMA/api/tags" > "$work/models" 2>/dev/null || : > "$work/models"
       call -o /dev/null --data-binary @"$work/models" "$url/agent.php?do=models" 2>/dev/null && last=$now
@@ -301,12 +315,12 @@ case ${1:-} in
     printf '%s\n' "$json";;
   activity) [ -r "$conf/curl" ] || { echo "Connect this computer to the website first."; exit 1; }
     case ${2:-} in
-      on|titles) printf %s "$2" > "$conf/activity"; rm -f "$conf/activity-sent"; send_activity; case $? in
-          0) echo "App time is sent every 10 minutes, starting with the last 30 days.";;
+      on|titles) printf %s "$2" > "$conf/activity"; rm -f "$conf/activity-sent" "$conf/videos-sent"; send_activity; case $? in
+          0) send_videos; echo "App time is sent every 10 minutes, starting with the last 30 days.";;
           1) if curl -fsS --max-time 5 -o /dev/null "$WATCH/api/0/info" 2>/dev/null; then echo "ActivityWatch runs, but has not recorded any window yet. On GNOME it needs the extension Focused Window D-Bus. This helper keeps trying."
              else echo "ActivityWatch does not answer on this computer. Install it from https://activitywatch.net and start it. This helper keeps looking for it."; fi;;
           *) echo "The website did not take it yet. The helper keeps trying.";; esac;;
-      off) rm -f "$conf/activity" "$conf/activity-sent"; echo "App time is no longer sent. What was sent stays on the website.";;
+      off) rm -f "$conf/activity" "$conf/activity-sent" "$conf/videos-sent"; echo "App time is no longer sent. What was sent stays on the website.";;
       *) echo "Use: activity on, activity titles, or activity off"; exit 1;; esac;;
   uninstall) [ ! -f "$conf/ssh" ] || ssh_remove; stop; rm -rf "$conf" "$(dirname "$app")"; rm -f "$unit" "$plist"; echo "Removed. Also press Disconnect on the website.";;
   *) sed -n '2,13p' "$src";;

@@ -5,6 +5,7 @@ require __DIR__ . '/lib.php';
 require __DIR__ . '/passkey.php';
 require __DIR__ . '/day.php';
 require __DIR__ . '/sorter.php';
+require __DIR__ . '/videos.php';
 require __DIR__ . '/nextcloud.php';
 
 // Other websites cannot send this header, so they cannot act with your login.

@@ -103,10 +103,11 @@ function day_op(array $in): void
             out(200, [
                 'points' => $points,
                 'trackers' => trackers(),
-                'apps' => q('SELECT a.host, a.app, a.title, a.seconds, n.site, n.about, n.grp FROM activity a LEFT JOIN activity_names n ON n.app = a.app AND n.title = a.title WHERE a.day = ? ORDER BY a.seconds DESC', [$day]),
+                'apps' => with_channels(q('SELECT a.host, a.app, a.title, a.seconds, n.site, n.about, n.grp FROM activity a LEFT JOIN activity_names n ON n.app = a.app AND n.title = a.title WHERE a.day = ? ORDER BY a.seconds DESC', [$day])),
                 'days' => q('SELECT a.day, a.app, a.title, SUM(a.seconds) AS seconds, n.site, n.grp FROM activity a LEFT JOIN activity_names n ON n.app = a.app AND n.title = a.title WHERE a.day > date(?, \'-14 days\') AND a.day <= ? GROUP BY a.day, a.app, a.title', [$day, $day]),
                 'slots' => q('SELECT s.host, s.slot, n.app, n.title, n.site, n.grp, s.seconds FROM activity_slots s JOIN activity_names n ON n.id = s.name WHERE s.day = ? ORDER BY s.slot, s.seconds DESC', [$day]),
                 'hours' => q('SELECT day, host, slot / 4 AS hour, SUM(seconds) AS seconds FROM activity_slots WHERE day > date(?, \'-14 days\') AND day <= ? GROUP BY day, host, slot / 4', [$day, $day]),
+                'videos' => (int) q('SELECT COUNT(*) AS n FROM videos')[0]['n'],
                 'sorter' => sorter_state(),
                 'hosts' => q('SELECT host, activity_at AS seen FROM helpers ORDER BY host'),
             ]);

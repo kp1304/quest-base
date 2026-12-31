@@ -151,6 +151,8 @@ function db(): PDO
         in_array(strtok($c, ' '), $cols, true) || $pdo->exec("ALTER TABLE activity_names ADD COLUMN $c");
     }
     in_array('kind', array_column($pdo->query('PRAGMA table_info(jobs)')->fetchAll(), 'name'), true) || $pdo->exec("ALTER TABLE jobs ADD COLUMN kind TEXT NOT NULL DEFAULT ''");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS videos (id TEXT PRIMARY KEY, title TEXT NOT NULL, channel TEXT NOT NULL DEFAULT '', tries INTEGER NOT NULL DEFAULT 0, tried_at INTEGER NOT NULL DEFAULT 0)");
+    $pdo->exec('CREATE INDEX IF NOT EXISTS videos_title ON videos (title)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS activity_slots (day TEXT NOT NULL, host TEXT NOT NULL, slot INTEGER NOT NULL, name INTEGER NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY (day, host, slot, name)) WITHOUT ROWID');
     $pdo->exec('CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)');
     return $pdo;

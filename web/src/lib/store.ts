@@ -18,7 +18,7 @@ export interface Job { id: number, host: string, label: string, status: string }
 export interface ModelGroup { label: string, models: { value: string, name: string }[] }
 
 const LS = 'quest-base-v1', VERSION: number = +__APP_VERSION__
-export const HELPER_VERSION = 9
+export const HELPER_VERSION = 10
 export const app = reactive({
   mode: '' as '' | 'server' | 'claude' | 'browser', ready: false, problem: '',
   signedOut: false, hasPasskeys: false, passkeys: -1,

@@ -89,7 +89,8 @@ Where you were and what your computers were used for, one day at a time. It is a
 - The clock shows a day from midnight at the top: work, games and fun, or chat and browsing. The inner ring is where your phone was. “Away in between” is the time you were not at a computer between the first and the last use.
 - “Usual” is the average of the other days in the last two weeks.
 - Apps go by a readable name, such as Terminal for `org.gnome.Ptyxis`, and the same app counts as one across computers. Open it to give it your own name.
-- A browser shows the sites that were open in it, read from the window names. No browser extension is needed.
+- A browser shows the sites that were open in it, read from the window names. No browser extension is needed for that.
+- YouTube channel names need [ActivityWatch's browser extension](https://github.com/ActivityWatch/aw-watcher-web) in each browser. The helper then sends YouTube addresses, no others, and none from private windows. This server keeps the video's code and asks YouTube once who made it.
 - **Let your own AI explain the names**, under **App time**, adds a few words on what each window was about. Pick a model on one of your computers. It gets 20 names at a time, only while that computer has been idle for 5 minutes with no Steam game open. Each batch is a new conversation and is deleted when it is done. Your own choice of group always wins.
 - Names of private browser windows are not kept. Other window names can still be personal, such as the subject of a mail.
 - iPhones do not let any app read their screen time, so only computers are counted.

@@ -20,8 +20,8 @@ const system = computed({ get: () => picked.value[host.value] || (/windows/i.tes
 const command = (word: string) => system.value === 'windows' ? `powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\\QuestHelper\\quest-helper.ps1" activity-${word}` : `bash ~/.local/share/quest-helper/quest-helper.sh activity ${word}`
 
 /* sorting window names with your own AI */
-const sorter = ref<Sorter>(), models = computed(() => app.helpers.flatMap(h => h.models.map(m => ({ value: `${h.host}|${m}`, name: `${m} on ${h.host}` }))))
-onMounted(() => api({ op: 'day', day: today(), ...bounds(today()) }).then(j => sorter.value = j.sorter, fail))
+const videos = ref(0), sorter = ref<Sorter>(), models = computed(() => app.helpers.flatMap(h => h.models.map(m => ({ value: `${h.host}|${m}`, name: `${m} on ${h.host}` }))))
+onMounted(() => api({ op: 'day', day: today(), ...bounds(today()) }).then(j => { sorter.value = j.sorter; videos.value = j.videos }, fail))
 const choose = async (v: string, again = false) => {
   const i = v.indexOf('|')
   try { sorter.value = await api({ op: 'sorter', host: v.slice(0, Math.max(0, i)), model: i < 0 ? '' : v.slice(i + 1), again }); if (again) say('It starts over the next time that computer is idle.') }
@@ -45,6 +45,7 @@ const choose = async (v: string, again = false) => {
             <label class="flex items-start gap-3"><Checkbox v-model="titles" class="mt-1" /><span class="min-w-0">Include window and browser tab names<span class="block text-sm text-muted-foreground">They show what the time was for. They can also show private things, such as a mail subject. Private browser windows are left out.</span></span></label>
             <CopyField :key="command(titles ? 'titles' : 'on')" :label="`Paste this on ${host}, as your normal user`" :text="command(titles ? 'titles' : 'on')" :rows="2" />
           </li>
+          <li v-if="titles">For YouTube channel names, add ActivityWatch's extension to each browser you use there: <a href="https://chromewebstore.google.com/detail/activitywatch-web-watcher/nglaklhklhcoonedhgnpgddginnjdadi" target="_blank" rel="noopener" class="underline underline-offset-4">Brave, Chrome or Edge</a>, or <a href="https://addons.mozilla.org/firefox/addon/aw-watcher-web/" target="_blank" rel="noopener" class="underline underline-offset-4">Firefox</a>. Only YouTube addresses leave that computer, and YouTube is asked once who made each video.<span v-if="videos" class="block text-sm text-muted-foreground">{{ videos }} videos known so far.</span></li>
         </ol>
         <CopyField :key="command('off')" label="To stop, paste this there" :text="command('off')" :rows="2" />
       </template>

@@ -9,7 +9,7 @@
 # it also sends app time. It cannot run commands for the website. With -Updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys.
 param([Parameter(Position = 0)][string]$Action = 'help', [string]$Url, [string]$Code, [string]$CfId, [string]$CfSecret, [string]$Name, [string]$Updates, [switch]$Ssh)
-$ver = 9
+$ver = 10
 $raw = 'https://raw.githubusercontent.com'
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -19,6 +19,7 @@ $watch = $(if ($env:ACTIVITYWATCH_URL) { $env:ACTIVITYWATCH_URL } else { 'http:/
 $dir = Join-Path $env:LOCALAPPDATA 'QuestHelper'
 $actFile = Join-Path $dir 'activity'
 $actDay = Join-Path $dir 'activity-sent'
+$vidDay = Join-Path $dir 'videos-sent'
 $app = Join-Path $dir 'quest-helper.ps1'
 $cfgFile = Join-Path $dir 'config.json'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -187,7 +188,23 @@ function Send-Activity($c) {
     Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=quarters&day=$name" -Headers $c.headers -InFile $answer -ContentType 'application/json' -TimeoutSec 60 | Out-Null
     Set-Content $actDay $name; $day = $day.AddDays(1)
   }
+  try { Send-Videos $c $answer } catch { }
   Remove-Item $answer -ErrorAction SilentlyContinue
+}
+# YouTube pages, for the name of their channel. Needs ActivityWatch's browser extension, and looks at
+# every browser that has it. Other addresses and private windows never leave this computer.
+function Send-Videos($c, [string]$answer) {
+  if ("$(Get-Content $actFile)" -ne 'titles') { return }
+  $inv = [Globalization.CultureInfo]::InvariantCulture
+  $from = (Get-Date).Date.AddDays($(if (Test-Path $vidDay) { -1 } else { -30 })).ToString('yyyy-MM-ddT00:00:00zzz', $inv); $to = (Get-Date).Date.AddDays(1).ToString('yyyy-MM-ddT00:00:00zzz', $inv)
+  $all = (Invoke-WebRequest -UseBasicParsing "$watch/api/0/buckets/" -TimeoutSec 5).Content
+  foreach ($b in @([regex]::Matches($all, '"(aw-watcher-web-[A-Za-z0-9._-]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)) {
+    $ask = @{ timeperiods = @("$from/$to"); query = @("web = query_bucket(`"$b`");", 'web = filter_keyvals_regex(web, "url", "^https://(www.|m.|music.)?youtube.com/(watch|shorts|live)");',
+      'web = filter_keyvals(web, "incognito", [false]);', 'RETURN = limit_events(sort_by_duration(merge_events_by_keys(web, ["url", "title"])), 400);') } | ConvertTo-Json -Compress
+    Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$watch/api/0/query/" -ContentType 'application/json' -Body $ask -OutFile $answer -TimeoutSec 60
+    Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=videos" -Headers $c.headers -InFile $answer -ContentType 'application/json' -TimeoutSec 60 | Out-Null
+    Set-Content $vidDay '1'
+  }
 }
 # Has nobody used this computer for 5 minutes, with no Steam game open? Only then is it given
 # work that can wait.
@@ -299,10 +316,10 @@ switch ($Action) {
   'copy' { Set-Clipboard -Value (Get-Scan $me); 'Copied. Paste it under Import a scan.' }
   { $_ -in 'activity-on', 'activity-titles' } {
     $c = Get-Config; if (-not $c) { throw 'Connect this computer to the website first.' }
-    Set-Content $actFile ($Action -replace '^activity-', ''); Remove-Item $actDay -ErrorAction SilentlyContinue
+    Set-Content $actFile ($Action -replace '^activity-', ''); Remove-Item $actDay, $vidDay -ErrorAction SilentlyContinue
     try { Send-Activity $c; 'App time is sent every 10 minutes, starting with the last 30 days.' } catch { "$($_.Exception.Message)" }
   }
-  'activity-off' { Remove-Item $actFile, $actDay -ErrorAction SilentlyContinue; 'App time is no longer sent. What was sent stays on the website.' }
+  'activity-off' { Remove-Item $actFile, $actDay, $vidDay -ErrorAction SilentlyContinue; 'App time is no longer sent. What was sent stays on the website.' }
   'uninstall' { Stop-Helper; if (Test-Path $sshOn) { Remove-SshList } Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; 'Removed. Also press Disconnect on the website.' }
   default { Get-Content $PSCommandPath -TotalCount 12 }
 }
