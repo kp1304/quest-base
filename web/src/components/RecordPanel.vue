@@ -20,7 +20,7 @@ import { modelName, partsOf, size } from '@/lib/hardware'
 import type { Item, Row } from '@/lib/model'
 import { cap, clean, isDone, isTermed, NUDGE_TEXT, nudgeDates, PUB, readDate, SIDED, today, TYPE_NAME, uid } from '@/lib/model'
 import { setOff, updateText } from '@/lib/servers'
-import { canSsh, readAddress, sshCommand } from '@/lib/ssh'
+import { canSsh, readAddress, sshCommand, withPort } from '@/lib/ssh'
 import { area, closePanel, newItem, openItem, panelOpen, preset, route } from '@/lib/route'
 import { app, checkKey, fail, HELPER_VERSION, linkedTo, nameOf, removeItem, renew, saveItem, say, tickStep, toggleDone } from '@/lib/store'
 import { confirm, openDialog } from '@/lib/ui'
@@ -69,6 +69,7 @@ const save = async () => {
     }
   }
   if (d.url && !/^https?:\/\//.test(d.url)) errors.url = 'The address should start with https:// or http://'
+  if (d.ssh) d.ssh = withPort(d, d.ssh)
   if (d.ssh?.trim() && !readAddress(d.ssh)) errors.ssh = 'Write it as user@address, or user@address:port.'
   for (const f of fields.value) if (f.kind === 'date' && getField(d, f.key) && !readDate(getField(d, f.key))) errors[f.key] = 'Write it as yyyy-mm-dd, like 2027-03-14.'
   if (!d.name?.trim()) errors.name = 'Give it a name first.'

@@ -255,9 +255,16 @@ Everything with a date is on one page: licences, domains, rented servers, mainte
 
 ### SSH between your devices
 
-Fill in the **SSH address** of each computer or server in Gear, then open **SSH keys** and press **Connect devices**. Choose a device and who may connect to it, and paste the command there. The website only writes the command. It never runs it, and never sees a private key.
+Open **SSH keys** and press **Connect devices**. Choose a device and one of its two roles. Each has its own command to paste there, and doing one never changes the other:
 
-On Linux and Mac it keeps a list between two `# quest-base` lines in `~/.ssh/authorized_keys`, and short names in `~/.ssh/quest-base.conf`, so `ssh nova` works. The file from before is kept as `authorized_keys.before-quest`. On Windows it only writes the short names.
+- **As host**: others log in to it. Tick who may, and paste the command. A server that only gets visitors needs nothing else, also no key of its own. Linux, Mac and Android.
+- **As client**: it logs in to others. It needs an SSH key, and the **SSH address** of each device it goes to. The command saves short names, so `ssh nova` works. It gives no access by itself: the other device has to allow it as host.
+
+**Android phones** work through the Termux app, in both roles. Open the page on the phone, so you can paste there. As client, the first command makes a key and shows its public line, which you paste back into the page. As host, it installs OpenSSH, lets the ticked devices in and starts `sshd` on port 8022. Start `sshd` again when Android has stopped Termux. An iPhone cannot do this.
+
+The website only writes the command. It never runs it, and never sees a private key.
+
+As host it keeps a list between two `# quest-base` lines in `~/.ssh/authorized_keys`. Pasting again replaces only that list, and the file from before is kept as `authorized_keys.before-quest`. As client it keeps the names in `~/.ssh/quest-base.conf`.
 
 ### A new SSH key every year
 

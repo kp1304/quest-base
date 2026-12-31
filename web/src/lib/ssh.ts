@@ -10,7 +10,10 @@ export const readAddress = (s: any) => {
   return m && (!m[3] || (+m[3] > 0 && +m[3] < 65536)) ? { user: m[1], host: m[2], port: +(m[3] || 22) } : null
 }
 export const sshCommand = (s: string) => { const a = readAddress(s); return a ? `ssh ${a.port === 22 ? '' : `-p ${a.port} `}${a.user}@${a.host}` : '' }
-export const canSsh = (v: any) => ['laptop', 'desktop', 'server', 'storage'].includes(v.kind)
+/** Android phones count too, through Termux. An iPhone has nothing that could do this. */
+export const canSsh = (v: any) => ['laptop', 'desktop', 'server', 'storage'].includes(v.kind) || (v.kind === 'phone' && !/iphone|ipad|\bios\b|ipados/i.test([v.name, v.spec?.os, v.spec?.model].join(' ')))
+/** Termux listens on 8022, because Android keeps 22 to itself. So a phone without a port gets that one. */
+export const withPort = (v: any, s: string) => { const t = String(s ?? '').trim(); return v?.kind === 'phone' && readAddress(t) && !/:\d+$/.test(t) ? `${t}:8022` : t }
 
 /** A short name to type after "ssh", different for every device. */
 export const aliases = (all: Row[]) => {
@@ -25,29 +28,41 @@ export const aliases = (all: Row[]) => {
 }
 const safeKey = (pub: string) => { const m = PUB.exec(pub); return m ? `${m[1]} ${m[2]} ${(m[3] || '').replace(/[^\w@.\- ]/g, '')}`.trim() : '' }
 
-export interface SshPlan { keys: string[], targets: { alias: string, address: string }[] }
-const hosts = (p: SshPlan) => p.targets.flatMap(t => { const a = readAddress(t.address); return a && /^[a-z0-9-]+$/.test(t.alias) ? [`Host ${t.alias}`, `  HostName ${a.host}`, `  User ${a.user}`, `  Port ${a.port}`] : [] })
+/* A device has two roles, each with its own command and its own files, so doing one never changes the other.
+   Host: who may log in to it, in authorized_keys. Client: where it can log in to, in config and quest-base.conf. */
+export interface SshTarget { alias: string, address: string }
+const hosts = (to: SshTarget[]) => ['# Written by Quest base. Changes here are lost the next time.', ...to.flatMap(t => { const a = readAddress(t.address); return a && /^[a-z0-9-]+$/.test(t.alias) ? [`Host ${t.alias}`, `  HostName ${a.host}`, `  User ${a.user}`, `  Port ${a.port}`] : [] })].join('\n')
 
-export const unixCommand = (p: SshPlan) => {
-  const keys = p.keys.map(safeKey).filter(Boolean)
-  return `(umask 077; mkdir -p ~/.ssh && cd ~/.ssh || exit; touch authorized_keys config
+export type System = 'unix' | 'windows' | 'termux'
+/* It answers its own questions, because a command that is pasted has nobody to ask. */
+const INSTALL = `command -v sshd >/dev/null || pkg install -y -o Dpkg::Options::=--force-confold openssh </dev/null || { echo 'Could not install OpenSSH. Nothing was changed.'; exit 1; }`
+/** On a phone: makes a key when there is none yet, and shows the public half to paste on the website. */
+export const termuxKey = `(${INSTALL}
+umask 077; mkdir -p ~/.ssh; [ -f ~/.ssh/id_ed25519 ] || ssh-keygen -q -t ed25519 -N '' -C phone -f ~/.ssh/id_ed25519
+echo; echo 'Copy this line to Quest base:'; cat ~/.ssh/id_ed25519.pub)`
+
+/** Puts these keys in the list of who may log in, in place of the ones Quest base put there before. Windows needs its own SSH server first, so not there. */
+export const hostCommand = (pubs: string[], system: System = 'unix') => {
+  const keys = pubs.map(safeKey).filter(Boolean)
+  return `(${system === 'termux' ? INSTALL + '\n' : ''}umask 077; mkdir -p ~/.ssh && cd ~/.ssh || exit; touch authorized_keys
 sed -i.before-quest '/^# quest-base start$/,/^# quest-base end$/d' authorized_keys
 [ -z "$(tail -c1 authorized_keys)" ] || echo >> authorized_keys
 cat >> authorized_keys <<'QUEST'
 ${['# quest-base start', ...keys, '# quest-base end'].join('\n')}
 QUEST
-cat > quest-base.conf <<'QUEST'
-${['# Written by Quest base. Changes here are lost the next time.', ...hosts(p)].join('\n')}
-QUEST
-grep -qx 'Include quest-base.conf' config || { printf 'Include quest-base.conf\\n\\n' | cat - config > config.new && cat config.new > config; rm -f config.new; }
-chmod 600 authorized_keys config quest-base.conf; echo 'Done: ${keys.length} key${keys.length === 1 ? '' : 's'} may connect here.')`
+chmod 600 authorized_keys; echo 'Done: ${keys.length} key${keys.length === 1 ? '' : 's'} from Quest base may log in here.'${system === 'termux' ? "\npgrep -x sshd >/dev/null || sshd; echo \"SSH is on. The address of this phone starts with $(whoami)@ and ends with :8022\"" : ''})`
 }
-/** Windows can connect out with this. Connecting into Windows needs its own SSH server, so no keys here. */
-export const windowsCommand = (p: SshPlan) => `$d = "$env:USERPROFILE\\.ssh"; New-Item -ItemType Directory -Force $d | Out-Null
+/** Saves short names for the devices it can log in to. */
+export const clientCommand = (to: SshTarget[], system: System = 'unix') => system === 'windows' ? `$d = "$env:USERPROFILE\\.ssh"; New-Item -ItemType Directory -Force $d | Out-Null
 [IO.File]::WriteAllText("$d\\quest-base.conf", @'
-${['# Written by Quest base. Changes here are lost the next time.', ...hosts(p)].join('\n')}
+${hosts(to)}
 
 '@)
 $c = "$d\\config"; $t = @(); if (Test-Path $c) { $t = @([IO.File]::ReadAllLines($c)) }
 if ($t -notcontains 'Include quest-base.conf') { [IO.File]::WriteAllLines($c, [string[]](@('Include quest-base.conf', '') + $t)) }
-'Done.'`
+'Done.'` : `(umask 077; mkdir -p ~/.ssh && cd ~/.ssh || exit; touch config
+cat > quest-base.conf <<'QUEST'
+${hosts(to)}
+QUEST
+grep -qx 'Include quest-base.conf' config || { printf 'Include quest-base.conf\\n\\n' | cat - config > config.new && cat config.new > config; rm -f config.new; }
+chmod 600 config quest-base.conf; echo 'Done. The short names work now.')`
