@@ -17,17 +17,24 @@ import { api } from '@/lib/api'
 import type { AppTime, Day, Stay, Window } from '@/lib/day'
 import { appName, blocks, bounds, byGroup, clockTime, GROUPS, groupOf, hm, KINDS, isBrowser, kindOf, move, pageOf, placeAt, quarters, siteOf, span, stays, windowName } from '@/lib/day'
 import { clean, dayOf, hash, isDate, today } from '@/lib/model'
-import { app, change, fail, places, rules, say } from '@/lib/store'
+import { app, change, fail, hostHere, places, rules, say, trackerHere } from '@/lib/store'
 import { confirm, openDialog, ui } from '@/lib/ui'
 
 const day = ref(today()), typed = ref(day.value), data = ref<Day>(), all = ref<{ lat: number, lon: number, n: number, first: number, last: number }[]>()
 watch(typed, d => { if (isDate(d)) day.value = d })
 watch(day, d => { typed.value = d; load() })
+// Phones and computers of the side you are on.
+const mine_ = ref<{ devices: string[], hosts: string[] }>({ devices: [], hosts: [] })
+const onlyHere = (j: any) => {
+  const seen = [...new Set([...j.apps, ...j.days, ...j.slots, ...j.hours, ...j.hosts].map((x: any) => x.host))] as string[], hosts = seen.filter(hostHere), trackers = j.trackers.filter(trackerHere), devices = trackers.map((t: any) => t.id), h = (x: any) => hosts.includes(x.host)
+  mine_.value = { devices, hosts }
+  return { ...j, trackers, points: j.points.filter((p: any) => devices.includes(p.device)), apps: j.apps.filter(h), days: j.days.filter(h), slots: j.slots.filter(h), hours: j.hours.filter(h), hosts: j.hosts.filter(h) }
+}
 let asked = 0
 const load = async () => {
   if (app.mode !== 'server') return
   const mine = ++asked
-  try { const j = await api({ op: 'day', day: day.value, ...bounds(day.value) }); if (mine === asked) data.value = j }
+  try { const j = await api({ op: 'day', day: day.value, ...bounds(day.value) }); if (mine === asked) data.value = onlyHere(j) }
   catch (x) { if (mine === asked) fail(x) }
 }
 let timer = 0
@@ -46,7 +53,7 @@ const pins = computed(() => all.value
   ? all.value.map(p => ({ lat: p.lat, lon: p.lon, label: `${nameAt(p)}, ${dayOf(p.first)} to ${dayOf(p.last)}`, size: Math.min(16, 4 + Math.log2(p.n + 1)) }))
   : visits.value.map(s => ({ lat: s.lat, lon: s.lon, label: `${nameAt(s)}, ${hm(s.from)} to ${s.open ? 'now' : hm(s.to)}` })))
 const when = (s: Stay) => `${s.from <= range.value.from ? 'Since midnight' : hm(s.from)} to ${s.open && day.value === today() ? 'now' : s.to >= range.value.to ? 'midnight' : hm(s.to)}, ${span(s.to - s.from)}`
-const show = async () => { if (all.value) return void (all.value = undefined); try { all.value = await api({ op: 'everywhere' }) } catch (x) { fail(x) } }
+const show = async () => { if (all.value) return void (all.value = undefined); try { all.value = await api({ op: 'everywhere', devices: mine_.value.devices }) } catch (x) { fail(x) } }
 const namePlace = (s: Stay) => openDialog('place', JSON.stringify({ id: placeAt(s, places.value)?.id || '', lat: +s.lat.toFixed(6), lon: +s.lon.toFixed(6) }))
 
 /* apps */
@@ -115,12 +122,12 @@ const fortnight = computed(() => {
   return { days, top: Math.max(3600, ...days.map(d => d.seconds)) }
 })
 const wipe = async () => {
-  if (await confirm({ title: `Delete ${day.value}?`, text: 'The places and app time of this day are removed for good, for every device. This cannot be undone.', yes: 'Delete this day', danger: true }))
-    api({ op: 'day_delete', day: day.value, ...bounds(day.value) }).then(() => { say(`Deleted ${day.value}.`); load() }, fail)
+  if (await confirm({ title: `Delete ${day.value}?`, text: 'The places and app time of this day are removed for good, for every device on this side. This cannot be undone.', yes: 'Delete this day', danger: true }))
+    api({ op: 'day_delete', ...mine_.value, day: day.value, ...bounds(day.value) }).then(() => { say(`Deleted ${day.value}.`); load() }, fail)
 }
 const csv = async () => {
   try {
-    const j = await api({ op: 'places_csv' }), a = document.createElement('a')
+    const j = await api({ op: 'places_csv', devices: mine_.value.devices }), a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([j.csv], { type: 'text/csv' })); a.download = `places-${today()}.csv`; a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 5000)
   }

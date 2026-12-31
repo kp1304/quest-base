@@ -6,7 +6,7 @@ import { defineConfig } from 'vite'
 
 // File names stay the same between versions, so an update replaces them.
 export default defineConfig({
-  base: './',
+  base: '/', // the page lives at /personal/quests too, so its files need full addresses
   plugins: [vue(), tailwindcss()],
   define: { __APP_VERSION__: JSON.stringify(readFileSync(new URL('../VERSION', import.meta.url), 'utf8').trim()) },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },

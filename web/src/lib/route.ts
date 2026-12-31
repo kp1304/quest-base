@@ -1,7 +1,8 @@
-// The address says what is open: #/gear, #/gear/a-nova, #/gear/a-nova/edit, #/gear/new-asset
-import { reactive, readonly } from 'vue'
+// The address says which side you are on and what is open: /personal/gear, /work/gear/a-nova/edit,
+// /personal/gear/new-asset. Where the page cannot have addresses of its own, the same goes after a #.
+import { reactive, readonly, ref } from 'vue'
 
-export const PAGES = ['base', 'quests', 'gear', 'day', 'files', 'homelab', 'upkeep', 'keys', 'contacts', 'drives', 'sort', 'settings'] as const
+export const PAGES = ['base', 'quests', 'gear', 'day', 'files', 'servers', 'upkeep', 'keys', 'contacts', 'drives', 'sort', 'settings'] as const
 export type Page = typeof PAGES[number]
 export type Mode = 'view' | 'edit' | 'new'
 const state = reactive({ page: 'base' as Page, id: '', type: '', mode: 'view' as Mode, filter: 'all' })
@@ -9,13 +10,38 @@ let given: Record<string, any> = {}
 /** Fields that newItem or openItem filled in beforehand. */
 export const preset = () => given
 
+/* the side: personal or work. The last one is remembered on this device. */
+const SIDES = ['personal', 'work']
+let last = 'personal'
+try { last = localStorage.getItem('quest-area') === 'work' ? 'work' : 'personal' } catch {}
+export const area = ref(last)
+const put = (v: string) => {
+  area.value = document.documentElement.dataset.area = v
+  try { localStorage.setItem('quest-area', v) } catch {}
+}
+put(last)
+
+const PATHS = !(window as any).claude && /^https?:/.test(location.protocol) && /^\/(index\.html|(personal|work)(\/.*)?)?$/.test(location.pathname)
+/** The address of the server itself, for commands and phones. */
+export const SERVER = location.origin + (PATHS ? '' : location.pathname.replace(/\/[^/]*$/, ''))
+export const href = (rest: string, side = area.value) => `${PATHS ? '/' : '#/'}${side}/${rest}`
+const OLD: Record<string, string> = { licences: 'upkeep', homelab: 'servers' } // names from before
+
 const read = () => {
-  const [p, b = '', c = ''] = location.hash.replace(/^#\/?/, '').split('/'), page = p === 'licences' ? 'upkeep' : PAGES.includes(p as Page) ? p as Page : 'base' // licences used to have their own page
+  const parts = (PATHS && !location.hash.startsWith('#/') ? location.pathname : location.hash.replace(/^#/, '')).replace(/^\//, '').split('/')
+  if (SIDES.includes(parts[0])) put(parts.shift()!)
+  const [p = '', b = '', c = ''] = parts, page = (OLD[p] || (PAGES.includes(p as Page) ? p : 'base')) as Page
+  const clean = href([page, ...(page === p || OLD[p] ? [b, c] : [])].filter(Boolean).join('/'))
+  if ((PATHS ? location.pathname + location.hash : location.hash) !== clean) history.replaceState(null, '', clean)
   if (page !== state.page) state.filter = 'all'
   const isNew = b.startsWith('new-')
   Object.assign(state, { page, id: isNew ? '' : decodeURIComponent(b), type: isNew ? b.slice(4) : '', mode: isNew ? 'new' : c === 'edit' ? 'edit' : 'view' })
 }
-const go = (hash: string, replace = false) => { history[replace ? 'replaceState' : 'pushState'](null, '', '#/' + hash); read() }
+const go = (rest: string, replace = false, side = area.value) => { history[replace ? 'replaceState' : 'pushState'](null, '', href(rest, side)); read() }
+/** To the other side, on the same page. */
+export const goSide = (side: string) => { if (side !== area.value) { const f = state.filter; go(state.page, false, side); state.filter = f } }
+/** The same item, on the side it belongs to. */
+export const moveTo = (side: string) => go([state.page, encodeURIComponent(state.id), state.mode === 'edit' ? 'edit' : ''].filter(Boolean).join('/'), true, side)
 addEventListener('hashchange', read)
 addEventListener('popstate', read)
 read()

@@ -13,16 +13,6 @@ export const setSkin = (v: string) => {
   try { localStorage.setItem('quest-skin', v) } catch {}
 }
 
-/** The side you are on: personal or work. Kept on this device. Pages show it, plus what belongs to both. */
-let first = 'personal'
-try { first = localStorage.getItem('quest-area') === 'work' ? 'work' : 'personal' } catch {}
-export const area = ref(first)
-document.documentElement.dataset.area = first
-export const setArea = (v: string) => {
-  area.value = document.documentElement.dataset.area = v
-  try { localStorage.setItem('quest-area', v) } catch {}
-}
-
 export interface Question { title: string, text: string, yes: string, danger?: boolean }
 export const question = ref<Question & { answer: (ok: boolean) => void } | null>(null)
 /** Asks before something that cannot be undone. */

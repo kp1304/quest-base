@@ -21,6 +21,7 @@ import { api } from '@/lib/api'
 import type { Cloud, Entry } from '@/lib/files'
 import { byName, downloadUrl, join, list, sizeText, thumbUrl, upload } from '@/lib/files'
 import { clock, dayOf } from '@/lib/model'
+import { area } from '@/lib/route'
 import { app, fail, say } from '@/lib/store'
 import { confirm, openDialog, ui } from '@/lib/ui'
 
@@ -97,6 +98,10 @@ const leave = (e: BeforeUnloadEvent) => { if (jobs.some(j => !j.error)) e.preven
 onMounted(() => addEventListener('beforeunload', leave))
 onUnmounted(() => removeEventListener('beforeunload', leave))
 
+/* work can live in one folder of the personal Nextcloud */
+const sharing = ref(false)
+const share = async () => { if (!name.value.trim()) return void (wrong.value = 'Give the folder a name.'); try { const c = await api({ op: 'nc_same', path: name.value.trim() }); sharing.value = false; got(c) } catch (x: any) { wrong.value = x.message } }
+
 /* one box for a name: a new folder, or a rename */
 const naming = ref<{ old: string } | null>(null), name = ref(''), wrong = ref('')
 const ask = (old = '') => { naming.value = { old }; name.value = old; wrong.value = '' }
@@ -115,7 +120,7 @@ const remove = async (e: Entry) => {
 
 <template>
   <div class="grid gap-5" @dragover.prevent="over = !!cloud?.base" @dragleave.self="over = false" @drop.prevent="over = false; cloud?.base && add([...$event.dataTransfer?.files || []])">
-    <PageHeader title="Files" :description="cloud?.base ? `Your Nextcloud at ${cloud.base.replace(/^https?:\/\//, '')}` : ''">
+    <PageHeader title="Files" :description="cloud?.base ? `${cloud.root ? `The folder ${cloud.root} in your` : 'Your'} Nextcloud at ${cloud.base.replace(/^https?:\/\//, '')}` : ''">
       <template v-if="cloud?.base">
         <Button @click="picker?.click()"><Upload />Upload files</Button>
         <Button variant="secondary" class="max-md:hidden" @click="folderPicker?.click()"><FolderUp />Upload folder</Button>
@@ -126,8 +131,8 @@ const remove = async (e: Entry) => {
     <input ref="picker" type="file" multiple class="hidden" aria-label="Files to upload" @change="pick($event)">
     <input ref="folderPicker" type="file" webkitdirectory class="hidden" aria-label="Folder to upload" @change="pick($event, true)">
     <EmptyState v-if="app.mode !== 'server'" art="server" title="This page needs your own server" text="It connects your server to your Nextcloud." />
-    <EmptyState v-else-if="cloud && !cloud.base" art="storage" title="Your Nextcloud files, here" text="Look, download and upload without leaving this page, and back up Quest base there every day.">
-      <Button @click="openDialog('cloud')">Connect Nextcloud</Button>
+    <EmptyState v-else-if="cloud && !cloud.base" art="storage" :title="area === 'work' ? 'Files for work' : 'Your Nextcloud files, here'" :text="area === 'work' ? 'Work has files of its own. Connect another Nextcloud, or use one folder of your personal one. Nothing else in it shows here.' : 'Look, download and upload without leaving this page, and back up Quest base there every day.'">
+      <div class="flex flex-wrap justify-center gap-2"><Button @click="openDialog('cloud')">Connect Nextcloud</Button><Button v-if="cloud.other" variant="secondary" @click="sharing = true; name = 'Work'; wrong = ''">Use a folder of my personal one</Button></div>
     </EmptyState>
     <template v-else-if="cloud">
       <div class="flex flex-wrap items-center gap-3">
@@ -197,6 +202,10 @@ const remove = async (e: Entry) => {
 
     <MoveDialog v-if="moving" :name="moving" :from="dir" @close="moving = ''" @move="move" />
     <CloudDialog v-if="ui.dialog === 'cloud' && cloud" :model-value="cloud" @update:model-value="got" />
+    <AppDialog v-if="sharing" open title="Which folder is for work?" description="A folder in your personal Nextcloud. It is made when it is not there yet." @close="sharing = false">
+      <form id="sharing" novalidate @submit.prevent="share"><Field class="gap-1.5" :data-invalid="!!wrong || undefined"><FieldLabel for="share-name">Folder</FieldLabel><Input id="share-name" v-model="name" autocomplete="off" :aria-invalid="!!wrong || undefined" /><FieldError v-if="wrong">{{ wrong }}</FieldError></Field></form>
+      <template #footer><Button type="submit" form="sharing">Use this folder</Button><Button type="button" variant="secondary" @click="sharing = false">Cancel</Button></template>
+    </AppDialog>
     <AppDialog v-if="naming" open :title="naming.old ? `Rename ${naming.old}` : 'New folder'" @close="naming = null">
       <form id="naming" novalidate @submit.prevent="saveName"><Field class="gap-1.5" :data-invalid="!!wrong || undefined"><FieldLabel for="file-name">Name</FieldLabel><Input id="file-name" v-model="name" autocomplete="off" :aria-invalid="!!wrong || undefined" /><FieldError v-if="wrong">{{ wrong }}</FieldError></Field></form>
       <template #footer><Button type="submit" form="naming">Save</Button><Button type="button" variant="secondary" @click="naming = null">Cancel</Button></template>

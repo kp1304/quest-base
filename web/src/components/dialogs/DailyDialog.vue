@@ -5,11 +5,12 @@ import CopyField from '@/components/CopyField.vue'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { clock } from '@/lib/model'
+import { SERVER } from '@/lib/route'
 import { app, change, fail, say } from '@/lib/store'
 import { closeDialog, ui } from '@/lib/ui'
 
 const id = ui.arg, item = computed(() => app.items[id]), phone = computed(() => app.phones.find(p => p.host === item.value?.host))
-const key = ref(''), url = location.origin + location.pathname.replace(/[^/]*$/, '') + 'agent.php?do=phone'
+const key = ref(''), url = SERVER + '/agent.php?do=phone'
 const make = async () => {
   try {
     const j = await api({ op: 'phone_key', host: item.value.host })

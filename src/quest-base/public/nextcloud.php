@@ -36,9 +36,22 @@ function nc_open(string $s): string
     return is_string($p) ? $p : '';
 }
 
-function nc_account(): ?array
+/** Personal and work each have their own Nextcloud, or their own folder in one. This is the side a request is about. */
+function nc_side(?string $set = null): string
 {
-    $a = json_decode((string) setting('nextcloud'), true);
+    static $side = 'personal';
+    return $side = $set === null ? $side : ($set === 'work' ? 'work' : 'personal');
+}
+
+/** The name of a setting for a side. The personal one keeps the name it had before there were two. */
+function nc_name(string $name, ?string $side = null): string
+{
+    return $name . (($side ?? nc_side()) === 'work' ? '-work' : '');
+}
+
+function nc_account(?string $side = null): ?array
+{
+    $a = json_decode((string) setting(nc_name('nextcloud', $side)), true);
     if (!is_array($a) || !isset($a['pass'])) {
         return null;
     }
@@ -87,10 +100,21 @@ function nc_path(string $p): string
     return $parts ? '/' . implode('/', array_map('rawurlencode', $parts)) : '';
 }
 
+/** A path in your files, counted from the folder this side is limited to. */
+function nc_in(array $a, string $path): string
+{
+    return (($a['root'] ?? '') === '' ? '' : nc_path($a['root'])) . $path;
+}
+
+function nc_dest(array $a, string $path): string
+{
+    return "Destination: {$a['base']}/remote.php/dav/files/" . rawurlencode($a['user']) . nc_in($a, $path);
+}
+
 /** One request to your files, signed in. $where is "files" or "uploads". */
 function nc_dav(array $a, string $method, string $path, array $headers = [], ?string $body = null, string $where = 'files', int $timeout = 50): array
 {
-    return nc_send($method, "{$a['base']}/remote.php/dav/$where/" . rawurlencode($a['user']) . $path,
+    return nc_send($method, "{$a['base']}/remote.php/dav/$where/" . rawurlencode($a['user']) . ($where === 'files' ? nc_in($a, $path) : $path),
         ['Authorization: Basic ' . base64_encode("{$a['login']}:{$a['pass']}"), ...$headers], $body, $timeout);
 }
 
@@ -152,7 +176,9 @@ function nc_state(): array
 {
     $a = nc_account();
     $b = json_decode((string) setting('nextcloud_backup'), true) ?: [];
-    return ['base' => $a['base'] ?? '', 'user' => $a['user'] ?? '', 'backup' => ($b['on'] ?? true) === true, 'backed' => (int) ($b['at'] ?? 0), 'trouble' => (string) ($b['error'] ?? '')];
+    return ['base' => $a['base'] ?? '', 'user' => $a['user'] ?? '', 'backup' => ($b['on'] ?? true) === true, 'backed' => (int) ($b['at'] ?? 0), 'trouble' => (string) ($b['error'] ?? ''),
+        // The daily copy holds both sides, so it only goes to the personal one.
+        'can_backup' => nc_side() === 'personal', 'root' => $a['root'] ?? '', 'other' => nc_side() === 'work' && setting('nextcloud') !== null];
 }
 
 /** Sends the database to Nextcloud. Sign-ins and this login are taken out of the copy first, and so are
@@ -176,7 +202,7 @@ function nc_backup(array $a): void
             fclose($h);
         } else {
             $dir = '/quest-' . bin2hex(random_bytes(8));
-            $dest = "Destination: {$a['base']}/remote.php/dav/files/" . rawurlencode($a['user']) . $to;
+            $dest = nc_dest($a, $to);
             fclose(nc_dav($a, 'MKCOL', $dir, [$dest], null, 'uploads')[2]);
             for ($n = 1; !feof($in) && ($part = stream_get_contents($in, NC_CHUNK)) !== '' && $part !== false; $n++) {
                 [$status, , $h] = nc_dav($a, 'PUT', sprintf('%s/%05d', $dir, $n), [$dest, "OC-Total-Length: $size"], $part, 'uploads');
@@ -231,7 +257,7 @@ function nc_backup_now(array $b): void
     }
     set_time_limit(600);
     try {
-        nc_backup(nc_account() ?? throw new RuntimeException('Nextcloud is not connected'));
+        nc_backup(nc_account('personal') ?? throw new RuntimeException('Nextcloud is not connected'));
         $b['at'] = time();
         $b['error'] = '';
     } catch (Throwable $x) {
@@ -257,11 +283,11 @@ function nc_op(array $in): void
                 $path = is_string($j['login'] ?? null) ? parse_url($j['login'], PHP_URL_PATH) : null;
                 $status === 200 && is_string($token) && is_string($path) && preg_match('~/login/v2/flow/[\w]+\z~', $path, $m)
                     || out(502, ['error' => $status >= 300 && $status < 400 ? 'That address sends you somewhere else. Use the one you end up on' : 'There is no Nextcloud at that address']);
-                setting('nextcloud_pending', json_encode(['base' => $base, 'token' => nc_seal($token), 'until' => time() + 1200]));
+                setting(nc_name('nextcloud_pending'), json_encode(['base' => $base, 'token' => nc_seal($token), 'until' => time() + 1200]));
                 out(200, ['login' => "$base/index.php{$m[0]}"]);
 
             case 'nc_poll':
-                $p = json_decode((string) setting('nextcloud_pending'), true);
+                $p = json_decode((string) setting(nc_name('nextcloud_pending')), true);
                 is_array($p) && $p['until'] > time() || out(410, ['error' => 'That took too long. Start again']);
                 [$status, , $h] = nc_send('POST', "{$p['base']}/index.php/login/v2/poll", ['Content-Type: application/x-www-form-urlencoded'], 'token=' . rawurlencode(nc_open($p['token'])), 20);
                 $j = json_decode(nc_text($h, 65536), true);
@@ -269,22 +295,42 @@ function nc_op(array $in): void
                 // The name you sign in with can be a mail address. Files are kept under the real one.
                 [$status, , $h] = nc_send('GET', "{$p['base']}/ocs/v2.php/cloud/user?format=json", ['OCS-APIRequest: true', 'Authorization: Basic ' . base64_encode("{$j['loginName']}:{$j['appPassword']}")], null, 20);
                 $user = json_decode(nc_text($h, 65536), true)['ocs']['data']['id'] ?? $j['loginName'];
-                setting('nextcloud', json_encode(['base' => $p['base'], 'login' => $j['loginName'], 'user' => $user, 'pass' => nc_seal($j['appPassword'])]));
-                q("DELETE FROM settings WHERE name IN ('nextcloud_pending', 'nextcloud_backup')");
+                setting(nc_name('nextcloud'), json_encode(['base' => $p['base'], 'login' => $j['loginName'], 'user' => $user, 'pass' => nc_seal($j['appPassword'])]));
+                q('DELETE FROM settings WHERE name IN (?, ?)', [nc_name('nextcloud_pending'), nc_name('nextcloud_backup')]);
                 out(200, nc_state());
 
             case 'nc_off': // also tells Nextcloud to forget the app password
                 $a = nc_account();
-                if ($a) {
+                if ($a && !($a['shared'] ?? false)) {
                     try {
                         fclose(nc_send('DELETE', "{$a['base']}/ocs/v2.php/core/apppassword", ['OCS-APIRequest: true', 'Authorization: Basic ' . base64_encode("{$a['login']}:{$a['pass']}")], null, 15)[2]);
                     } catch (RuntimeException) {
                     }
                 }
-                q("DELETE FROM settings WHERE name LIKE 'nextcloud%'");
+                q('DELETE FROM settings WHERE name IN (?, ?, ?)', [nc_name('nextcloud'), nc_name('nextcloud_pending'), nc_name('nextcloud_backup')]);
+                if (nc_side() === 'personal' && (nc_account('work')['shared'] ?? false)) {
+                    q("DELETE FROM settings WHERE name = 'nextcloud-work'"); // it used the login that was just taken back
+                }
+                out(200, nc_state());
+
+            case 'nc_same': // the work side in a folder of the personal Nextcloud
+                $a = nc_account('personal') ?? out(409, ['error' => 'Connect Nextcloud on the personal side first']);
+                nc_side() === 'work' || out(422, ['error' => 'This is for the work side']);
+                $folder = nc_path($str('path')) ?: out(422, ['error' => 'Give the folder a name']);
+                [$status, , $h] = nc_dav($a, 'PROPFIND', $folder, ['Depth: 0']);
+                fclose($h);
+                if ($status === 404) {
+                    [$status, , $h] = nc_dav($a, 'MKCOL', $folder);
+                    fclose($h);
+                }
+                nc_ok($status, 'make that folder');
+                $a['root'] = trim(($a['root'] ?? '') . '/' . trim($str('path'), '/'), '/');
+                $a['pass'] = nc_seal($a['pass']);
+                setting('nextcloud-work', json_encode(['shared' => true] + $a));
                 out(200, nc_state());
 
             case 'nc_backup':
+                nc_side() === 'personal' || out(409, ['error' => 'The daily copy goes to the personal Nextcloud']);
                 $b = json_decode((string) setting('nextcloud_backup'), true) ?: [];
                 if (is_bool($in['on'] ?? null)) {
                     setting('nextcloud_backup', json_encode(['on' => $in['on'], 'try' => 0] + $b));
@@ -307,7 +353,7 @@ function nc_op(array $in): void
                 $a = nc_need();
                 [$from, $to] = [nc_path($str('path')), nc_path($str('to'))];
                 $from !== '' && $to !== '' || out(422, ['error' => 'Give it a name']);
-                [$status, , $h] = nc_dav($a, 'MOVE', $from, ["Destination: {$a['base']}/remote.php/dav/files/" . rawurlencode($a['user']) . $to, 'Overwrite: F']);
+                [$status, , $h] = nc_dav($a, 'MOVE', $from, [nc_dest($a, $to), 'Overwrite: F']);
                 fclose($h);
                 nc_ok($status, 'move that');
                 out(200, ['ok' => true]);

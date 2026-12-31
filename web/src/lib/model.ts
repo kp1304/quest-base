@@ -73,12 +73,24 @@ export const stateOf = (x: Item): Lamp => {
   if (x.term === 'ends' && d && days(d) < -30) return 'ok' // over and done with
   return !d ? 'ask' : days(d) < 0 ? 'late' : days(d) <= 30 ? 'soon' : 'ok'
 }
+/* Something that runs out is pointed out four times: a month, a week, three days and a day before.
+   Perpetual things never are, and what renews by itself only needs a look, so it stays in the list. */
+export const NUDGES: [number, string][] = [[1, '1 day'], [3, '3 days'], [7, '1 week'], [30, '1 month']]
+/** The reminder that counts now, or nothing. Putting it off lasts until the next one. */
+export const nudgeOf = (v: Item): { key: string, left: number } | null => {
+  if (!isTermed(v) || v.term === 'auto' || v.term === 'perpetual') return null
+  const d = endOf(v), left = d ? days(d) : 99, step = left < 0 ? 0 : NUDGES.find(n => left <= n[0])?.[0], key = `${d}:${step}`
+  return !d || step === undefined || left < -30 || v.later === key ? null : { key, left }
+}
+/** The dates it will be pointed out on. */
+export const nudgeDates = (v: Item): string[] => !isTermed(v) || ['auto', 'perpetual'].includes(v.term) || !endOf(v) ? [] : [...NUDGES].reverse().map(n => stamp(new Date(new Date(endOf(v) + 'T12:00').getTime() - n[0] * 864e5)))
+
 export const isDone = (q: Item) => !!q.done && (q.line !== 'daily' || q.done === today())
 export const isAuto = (host?: string) => /^phone-[0-9a-f]{8}$/.test(host || '')
 
 /* Personal or work. An item without its own answer follows the machine it belongs to. */
 export const AREAS: Record<string, string> = { personal: 'Personal', work: 'Work', both: 'Both' }
-export const SIDED = ['asset', 'upkeep', 'quest', 'service']
+export const SIDED = ['asset', 'upkeep', 'quest', 'service', 'key']
 export const areaOf = (v: Item | undefined, items: Items): string => !v ? '' : v.area || (v.asset && items[v.asset]?.area) || ''
 
 const cleanHw = (h: any) => {
@@ -104,7 +116,7 @@ export const clean = (t: string, v: any, old: any = {}): Item => {
   const o = { ...old, ...v }, b: Item = { t, name: s(o.name) || 'Untitled', note: s(o.note, 600) }
   if (SIDED.includes(t)) b.area = pick(o.area, Object.keys(AREAS), '')
   if (t === 'asset')
-    return { ...b, kind: pick(o.kind, KINDS, 'other'), where: s(o.where), bought: date(o.bought), term: pick(o.term, Object.keys(TERMS), ''), expires: date(o.expires), every: Math.max(0, Math.min(120, Math.round(+o.every) || 0)), asset: o.kind === 'license' ? s(o.asset) : '', host: s(o.host, 80).toLowerCase(), addr: /^[\d.]{7,15}$/.test(o.addr || '') ? o.addr : '', ssh: SSH.test(s(o.ssh, 250)) ? s(o.ssh, 250) : '', sshFrom: (Array.isArray(o.sshFrom) ? o.sshFrom : []).filter((x: any) => /^[\w-]{1,60}$/.test(x)).slice(0, 50), spec: Object.fromEntries(Object.keys(SPEC).map(k => [k, s(o.spec?.[k], 300)]).filter(x => x[1])), scanned: date(o.scanned), hw: cleanHw(o.hw) }
+    return { ...b, kind: pick(o.kind, KINDS, 'other'), where: s(o.where), bought: date(o.bought), term: pick(o.term, Object.keys(TERMS), ''), expires: date(o.expires), every: Math.max(0, Math.min(120, Math.round(+o.every) || 0)), asset: o.kind === 'license' ? s(o.asset) : '', host: s(o.host, 80).toLowerCase(), addr: /^[\d.]{7,15}$/.test(o.addr || '') ? o.addr : '', ssh: SSH.test(s(o.ssh, 250)) ? s(o.ssh, 250) : '', sshFrom: (Array.isArray(o.sshFrom) ? o.sshFrom : []).filter((x: any) => /^[\w-]{1,60}$/.test(x)).slice(0, 50), spec: Object.fromEntries(Object.keys(SPEC).map(k => [k, s(o.spec?.[k], 300)]).filter(x => x[1])), scanned: date(o.scanned), later: s(o.later, 20), hw: cleanHw(o.hw) }
   if (t === 'place') // a name for somewhere you go, used on My day
     return { ...b, lat: Math.max(-90, Math.min(90, +o.lat || 0)), lon: Math.max(-180, Math.min(180, +o.lon || 0)), r: Math.max(30, Math.min(5000, +o.r || 150)) }
   if (t === 'app') // what an app or window counts as, used on My day

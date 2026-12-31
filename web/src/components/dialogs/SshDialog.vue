@@ -9,10 +9,10 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { aliases, canSsh, readAddress, unixCommand, windowsCommand } from '@/lib/ssh'
-import { app, change, gear, keys } from '@/lib/store'
+import { app, change, gear, isHere, keys } from '@/lib/store'
 import { closeDialog, ui } from '@/lib/ui'
 
-const devices = computed(() => gear.value.filter(canSsh)), names = computed(() => aliases(gear.value))
+const devices = computed(() => gear.value.filter(g => canSsh(g) && isHere(g))), names = computed(() => aliases(gear.value))
 const id = ref(devices.value.some(d => d.id === ui.arg) ? ui.arg : devices.value[0]?.id || '')
 const device = computed(() => app.items[id.value]), others = computed(() => devices.value.filter(d => d.id !== id.value))
 const keysOf = (g: string) => keys.value.filter(k => k.asset === g)

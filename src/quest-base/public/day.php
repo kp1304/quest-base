@@ -87,6 +87,11 @@ function trackers(): array
 /** Everything the page asks about this. Returns only when the question was not for here. */
 function day_op(array $in): void
 {
+    // Only the phones and computers of the side you are on, when the page names them.
+    $some = function (string $k, string $col) use ($in) {
+        $l = is_array($in[$k] ?? null) ? array_values(array_filter($in[$k], fn ($x) => is_string($x) && preg_match('/\A[\w.-]{1,80}\z/', $x))) : null;
+        return $l === null ? '' : " AND $col IN ('" . implode("','", $l) . "')";
+    };
     $id = is_string($in['id'] ?? null) ? $in['id'] : '';
     switch ($in['op'] ?? '') {
         case 'day':
@@ -104,7 +109,7 @@ function day_op(array $in): void
                 'points' => $points,
                 'trackers' => trackers(),
                 'apps' => with_channels(q('SELECT a.host, a.app, a.title, a.seconds, n.site, n.about, n.grp FROM activity a LEFT JOIN activity_names n ON n.app = a.app AND n.title = a.title WHERE a.day = ? ORDER BY a.seconds DESC', [$day])),
-                'days' => q('SELECT a.day, a.app, a.title, SUM(a.seconds) AS seconds, n.site, n.grp FROM activity a LEFT JOIN activity_names n ON n.app = a.app AND n.title = a.title WHERE a.day > date(?, \'-14 days\') AND a.day <= ? GROUP BY a.day, a.app, a.title', [$day, $day]),
+                'days' => q('SELECT a.day, a.host, a.app, a.title, SUM(a.seconds) AS seconds, n.site, n.grp FROM activity a LEFT JOIN activity_names n ON n.app = a.app AND n.title = a.title WHERE a.day > date(?, \'-14 days\') AND a.day <= ? GROUP BY a.day, a.host, a.app, a.title', [$day, $day]),
                 'slots' => q('SELECT s.host, s.slot, n.app, n.title, n.site, n.grp, s.seconds FROM activity_slots s JOIN activity_names n ON n.id = s.name WHERE s.day = ? ORDER BY s.slot, s.seconds DESC', [$day]),
                 'hours' => q('SELECT day, host, slot / 4 AS hour, SUM(seconds) AS seconds FROM activity_slots WHERE day > date(?, \'-14 days\') AND day <= ? GROUP BY day, host, slot / 4', [$day, $day]),
                 'videos' => (int) q('SELECT COUNT(*) AS n FROM videos')[0]['n'],
@@ -122,7 +127,7 @@ function day_op(array $in): void
             out(200, sorter_state());
 
         case 'everywhere': // about 100 m wide squares, busiest first
-            out(200, q('SELECT ROUND(lat, 3) AS lat, ROUND(lon, 3) AS lon, COUNT(*) AS n, MIN(at) AS first, MAX(at) AS last FROM places WHERE acc IS NULL OR acc <= 1000 GROUP BY 1, 2 ORDER BY n DESC LIMIT 3000'));
+            out(200, q('SELECT ROUND(lat, 3) AS lat, ROUND(lon, 3) AS lon, COUNT(*) AS n, MIN(at) AS first, MAX(at) AS last FROM places WHERE (acc IS NULL OR acc <= 1000)' . $some('devices', 'device') . ' GROUP BY 1, 2 ORDER BY n DESC LIMIT 3000'));
 
         case 'track_key': // a new address for one phone; its old one stops working
             $key = bin2hex(random_bytes(24));
@@ -156,15 +161,15 @@ function day_op(array $in): void
             out(200, trackers());
 
         case 'day_delete': // one day, or one computer's or phone's part of it
-            q('DELETE FROM places WHERE at >= ? AND at < ?', [(int) ($in['from'] ?? 0), (int) ($in['to'] ?? 0)]);
-            q('DELETE FROM activity WHERE day = ?', [(string) ($in['day'] ?? '')]);
-            q('DELETE FROM activity_slots WHERE day = ?', [(string) ($in['day'] ?? '')]);
+            q('DELETE FROM places WHERE at >= ? AND at < ?' . $some('devices', 'device'), [(int) ($in['from'] ?? 0), (int) ($in['to'] ?? 0)]);
+            q('DELETE FROM activity WHERE day = ?' . $some('hosts', 'host'), [(string) ($in['day'] ?? '')]);
+            q('DELETE FROM activity_slots WHERE day = ?' . $some('hosts', 'host'), [(string) ($in['day'] ?? '')]);
             q('DELETE FROM activity_names WHERE id NOT IN (SELECT name FROM activity_slots)');
             out(200, ['ok' => true]);
 
         case 'places_csv':
             $rows = ["phone,time_utc,latitude,longitude,accuracy_m,battery"];
-            foreach (q('SELECT COALESCE(json_extract(i.data, \'$.name\'), t.name) AS name, p.* FROM places p LEFT JOIN trackers t ON t.id = p.device LEFT JOIN items i ON i.id = t.asset ORDER BY p.at') as $p) {
+            foreach (q('SELECT COALESCE(json_extract(i.data, \'$.name\'), t.name) AS name, p.* FROM places p LEFT JOIN trackers t ON t.id = p.device LEFT JOIN items i ON i.id = t.asset WHERE 1' . $some('devices', 'p.device') . ' ORDER BY p.at') as $p) {
                 // A leading quote stops spreadsheets from running a name as a formula.
                 $name = preg_replace('/\A([=+\-@])/', "'$1", (string) $p['name']);
                 $rows[] = '"' . str_replace('"', '""', $name) . '",' . gmdate('Y-m-d\TH:i:s\Z', $p['at']) . ",{$p['lat']},{$p['lon']},{$p['acc']},{$p['batt']}";

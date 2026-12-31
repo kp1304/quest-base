@@ -5,6 +5,7 @@ require __DIR__ . '/lib.php';
 require __DIR__ . '/nextcloud.php';
 
 need_login();
+nc_side(is_string($_GET['side'] ?? null) ? $_GET['side'] : '');
 $get = fn (string $k) => is_string($_GET[$k] ?? null) ? $_GET[$k] : '';
 $path = nc_path($get('path'));
 $path !== '' || out(422, ['error' => 'Choose a file']);
@@ -13,7 +14,7 @@ try {
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         if ($get('thumb') === '1') { // a small picture of it, made by Nextcloud
             $a = nc_need();
-            [$status, $got, $h] = nc_send('GET', "{$a['base']}/index.php/core/preview.png?file=" . rawurlencode(rawurldecode($path)) . '&x=256&y=256&a=1',
+            [$status, $got, $h] = nc_send('GET', "{$a['base']}/index.php/core/preview.png?file=" . rawurlencode(rawurldecode(nc_in($a, $path))) . '&x=256&y=256&a=1',
                 ['Authorization: Basic ' . base64_encode("{$a['login']}:{$a['pass']}")], null, 20);
             $type = strtolower(strtok((string) ($got['content-type'] ?? ''), ';'));
             // Only plain pictures. An SVG could carry a script.
@@ -63,7 +64,7 @@ try {
     $part = (int) $get('part');
     $size = (int) $get('size');
     $size > 0 && $part >= 0 && $part <= 10000 || out(422, ['error' => 'Too large']);
-    $heads = ["Destination: {$a['base']}/remote.php/dav/files/" . rawurlencode($a['user']) . $path, "OC-Total-Length: $size"];
+    $heads = [nc_dest($a, $path), "OC-Total-Length: $size"];
     if ($part === 1) {
         [$status, , $h] = nc_dav($a, 'MKCOL', "/$id", $heads, null, 'uploads');
         fclose($h);

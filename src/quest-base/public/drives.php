@@ -27,6 +27,7 @@ function drive_tables(PDO $pdo): void
     $has = fn (string $t) => array_column($pdo->query("PRAGMA table_info($t)")->fetchAll(), 'name');
     in_array('health', $has('drives'), true) || $pdo->exec("ALTER TABLE drives ADD COLUMN health TEXT NOT NULL DEFAULT ''");
     in_array('ignored', $has('drives'), true) || $pdo->exec('ALTER TABLE drives ADD COLUMN ignored INTEGER NOT NULL DEFAULT 0');
+    in_array('area', $has('drives'), true) || $pdo->exec("ALTER TABLE drives ADD COLUMN area TEXT NOT NULL DEFAULT ''");
     in_array('ghost', $has('drive_files'), true) || $pdo->exec('ALTER TABLE drive_files ADD COLUMN ghost INTEGER NOT NULL DEFAULT 0');
     $pdo->exec('CREATE INDEX IF NOT EXISTS drive_files_same ON drive_files (size, name)');
     // What you said about a folder: "keep" is important, "skip" can be lost.
@@ -258,15 +259,17 @@ function drive_check(array $mark, array $drives, array $skips): array
 }
 
 /** Folders with photos, videos and documents that are on one drive only. Kept until a list or a mark changes. */
-function drive_risk(array $drives, array $marks): array
+function drive_risk(array $drives, array $marks, string $only): array
 {
-    if ($kept = json_decode((string) setting('drive_risk'), true)) {
-        return $kept;
+    $kept = json_decode((string) setting('drive_risk'), true) ?: [];
+    $which = md5($only);
+    if (isset($kept[$which])) {
+        return $kept[$which];
     }
     $by = array_column($drives, null, 'listing');
     $sum = [];
     $st = db()->query("SELECT f.listing, d.path, f.type, COUNT(*) AS n, SUM(f.size) AS b FROM drive_files f JOIN drive_dirs d ON d.id = f.dir JOIN drives g ON g.listing = f.listing
-        WHERE f.type IN ('photo', 'video', 'document') AND f.size > 0 AND f.ghost = 0 AND NOT EXISTS (SELECT 1 FROM drive_files x JOIN drives o ON o.listing = x.listing WHERE x.size = f.size AND x.name = f.name AND x.ghost = 0 AND o.vol <> g.vol) GROUP BY f.listing, f.dir, f.type");
+        WHERE g.id IN ($only) AND f.type IN ('photo', 'video', 'document') AND f.size > 0 AND f.ghost = 0 AND NOT EXISTS (SELECT 1 FROM drive_files x JOIN drives o ON o.listing = x.listing WHERE x.size = f.size AND x.name = f.name AND x.ghost = 0 AND o.id IN ($only) AND o.vol <> g.vol) GROUP BY f.listing, f.dir, f.type");
     while ($r = $st->fetch()) {
         $d = $by[$r['listing']];
         foreach ($marks as $m) {
@@ -284,7 +287,7 @@ function drive_risk(array $drives, array $marks): array
     }
     usort($sum, fn ($a, $b) => $b['files'] <=> $a['files']);
     $sum = array_slice($sum, 0, 30);
-    setting('drive_risk', json_encode($sum, JSON_UNESCAPED_UNICODE));
+    setting('drive_risk', json_encode([$which => $sum] + array_slice($kept, 0, 3, true), JSON_UNESCAPED_UNICODE));
     return $sum;
 }
 
@@ -293,8 +296,9 @@ function drive_cloud(int $run): never
 {
     $a = nc_need();
     if (!$run) {
-        $run = drive_begin(['vol' => "nextcloud:{$a['base']}:{$a['user']}", 'rel' => '', 'name' => 'Nextcloud', 'kind' => 'cloud', 'mount' => $a['base']], '');
+        $run = drive_begin(['vol' => "nextcloud:{$a['base']}:{$a['user']}" . (nc_side() === 'work' ? ":work:" . ($a['root'] ?? '') : ''), 'rel' => '', 'name' => 'Nextcloud' . (nc_side() === 'work' ? ' for work' : ''), 'kind' => 'cloud', 'mount' => $a['base']], '');
         q("INSERT INTO drive_dirs (listing, parent, path, todo) VALUES (?, 0, '', 1)", [$run]);
+        q("UPDATE drives SET area = ? WHERE area = '' AND id = (SELECT drive FROM listings WHERE id = ?)", [nc_side(), $run]);
     }
     q("SELECT 1 FROM listings WHERE id = ? AND host = '' AND id NOT IN (SELECT listing FROM drives)", [$run]) || out(409, ['error' => 'Start this list again']);
     set_time_limit(120);
@@ -322,7 +326,11 @@ function drive_cloud(int $run): never
 function drives_op(array $in): void
 {
     $str = fn (string $k, int $n = 2000) => is_string($in[$k] ?? null) ? mb_substr(trim($in[$k]), 0, $n) : '';
-    $copies = '(SELECT COUNT(DISTINCT o.vol) FROM drive_files x JOIN drives o ON o.listing = x.listing WHERE x.size = f.size AND x.name = f.name AND x.ghost = 0) AS copies';
+    // The drives of the side you are on. The ids are made here from letters and digits only.
+    $ids = array_filter(is_array($in['only'] ?? null) ? $in['only'] : array_column(q('SELECT id FROM drives'), 'id'), fn ($i) => is_string($i) && preg_match('/\A[0-9a-f]{16}\z/', $i));
+    sort($ids);
+    $only = $ids ? "'" . implode("','", $ids) . "'" : "''";
+    $copies = '(SELECT COUNT(DISTINCT o.vol) FROM drive_files x JOIN drives o ON o.listing = x.listing WHERE x.size = f.size AND x.name = f.name AND x.ghost = 0 AND o.id IN (' . $only . ')) AS copies';
     switch ($in['op'] ?? '') {
         case 'drives':
             out(200, drives_state());
@@ -330,10 +338,10 @@ function drives_op(array $in): void
         case 'drive_check':
             set_time_limit(120);
             $s = drives_state();
-            $drives = array_column($s['drives'], null, 'id');
+            $drives = array_filter(array_column($s['drives'], null, 'id'), fn ($d) => in_array($d['id'], $ids, true));
             $skips = array_filter($s['marks'], fn ($m) => $m['level'] === 'skip');
             $keeps = array_filter($s['marks'], fn ($m) => $m['level'] === 'keep' && isset($drives[$m['drive']]));
-            out(200, ['checks' => array_values(array_map(fn ($m) => drive_check($m, $drives, $skips), $keeps)), 'risk' => drive_risk($s['drives'], $s['marks'])]);
+            out(200, ['checks' => array_values(array_map(fn ($m) => drive_check($m, $drives, $skips), $keeps)), 'risk' => drive_risk($s['drives'], $s['marks'], $only)]);
 
         case 'drive_open':
             $listing = (int) (q('SELECT listing FROM drives WHERE id = ?', [$str('id')])[0]['listing'] ?? 0);
@@ -354,9 +362,10 @@ function drives_op(array $in): void
             $name = $and("f.name LIKE ? ESCAPE '\\'");
             $type = isset(FILE_TYPES[$str('type')]) ? $str('type') : '';
             $on = $str('drive') !== '' ? [$str('drive')] : [];
+            $mine = " AND g.id IN ($only)";
             $files = q("SELECT g.id AS drive, d.path, f.name, f.size, f.at, f.ghost, $copies FROM drives g JOIN drive_files f ON f.listing = g.listing JOIN drive_dirs d ON d.id = f.dir WHERE " . $and("(f.name LIKE ? ESCAPE '\\' OR d.path LIKE ? ESCAPE '\\')")
-                . ($type ? ' AND f.type = ?' : '') . ($on ? ' AND g.id = ?' : '') . " ORDER BY ($name) DESC, f.at DESC LIMIT 200", [...array_merge(...array_map(fn ($l) => [$l, $l], $like)), ...($type ? [$type] : []), ...$on, ...$like]);
-            $folders = $type ? [] : q('SELECT g.id AS drive, d.path, d.files, d.bytes FROM drives g JOIN drive_dirs d ON d.listing = g.listing WHERE d.files > 0 AND ' . $and("d.path LIKE ? ESCAPE '\\'") . ($on ? ' AND g.id = ?' : '') . ' ORDER BY length(d.path) LIMIT 12', [...$like, ...$on]);
+                . ($type ? ' AND f.type = ?' : '') . $mine . ($on ? ' AND g.id = ?' : '') . " ORDER BY ($name) DESC, f.at DESC LIMIT 200", [...array_merge(...array_map(fn ($l) => [$l, $l], $like)), ...($type ? [$type] : []), ...$on, ...$like]);
+            $folders = $type ? [] : q('SELECT g.id AS drive, d.path, d.files, d.bytes FROM drives g JOIN drive_dirs d ON d.listing = g.listing WHERE d.files > 0 AND ' . $and("d.path LIKE ? ESCAPE '\\'") . $mine . ($on ? ' AND g.id = ?' : '') . ' ORDER BY length(d.path) LIMIT 12', [...$like, ...$on]);
             out(200, ['files' => $files, 'folders' => $folders]);
 
         case 'drive_mark':
@@ -367,7 +376,7 @@ function drives_op(array $in): void
 
         case 'drive_save':
             in_array($str('kind'), DRIVE_KINDS, true) && $str('name') !== '' || out(422, ['error' => 'Give it a name']);
-            q('UPDATE drives SET name = ?, kind = ?, place = ?, offsite = ? WHERE id = ?', [$str('name', 80), $str('kind'), $str('place', 120), (int) (($in['offsite'] ?? false) === true), $str('id')]);
+            q('UPDATE drives SET name = ?, kind = ?, place = ?, offsite = ?, area = ? WHERE id = ?', [$str('name', 80), $str('kind'), $str('place', 120), (int) (($in['offsite'] ?? false) === true), in_array($str('area'), ['personal', 'work', 'both'], true) ? $str('area') : '', $str('id')]);
             out(200, drives_state());
 
         case 'drive_delete':

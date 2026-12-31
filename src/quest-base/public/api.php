@@ -34,6 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     out(405, ['error' => 'Use GET or POST']);
 }
 
+nc_side(is_string($in['side'] ?? null) ? $in['side'] : '');
 day_op($in);
 nc_op($in);
 contacts_op($in);
@@ -48,6 +49,19 @@ switch ($in['op'] ?? 'save') {
         q('DELETE FROM sessions');
         set_session_cookie('', 1);
         out(200, ['ok' => true]);
+
+    case 'sessions': // the devices that are signed in, this one first
+    case 'session_name':
+    case 'session_off':
+        $which = (string) ($in['id'] ?? '');
+        if (preg_match('/\A[0-9a-f]{16}\z/', $which)) {
+            if ($in['op'] === 'session_name') {
+                q('UPDATE sessions SET name = ? WHERE substr(token_hash, 1, 16) = ?', [mb_substr(trim(is_string($in['name'] ?? null) ? $in['name'] : ''), 0, 60), $which]);
+            } elseif ($in['op'] === 'session_off') {
+                q('DELETE FROM sessions WHERE substr(token_hash, 1, 16) = ? AND token_hash <> ?', [$which, $session]);
+            }
+        }
+        out(200, q('SELECT substr(token_hash, 1, 16) AS id, name, device, address, created_at, seen_at, stay, token_hash = ? AS mine FROM sessions WHERE expires_at > ? ORDER BY mine DESC, seen_at DESC', [$session, time()]));
 
     case 'passkeys':
         show_passkeys();

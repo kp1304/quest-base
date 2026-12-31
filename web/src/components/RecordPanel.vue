@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The only place where an item is added, viewed or edited. Which one it is comes from the address.
-import { Check, Copy, Link, MapPin, Pencil, RefreshCw, RotateCcw, Smartphone, Trash2 } from '@lucide/vue'
+import { BellRing, Check, Copy, Link, MapPin, Pencil, RefreshCw, RotateCcw, Smartphone, Trash2 } from '@lucide/vue'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import Art from '@/components/Art.vue'
 import DataField from '@/components/DataField.vue'
@@ -17,11 +17,11 @@ import { api } from '@/lib/api'
 import { FIELDS, getField, setField } from '@/lib/fields'
 import { modelName, partsOf, size } from '@/lib/hardware'
 import type { Item } from '@/lib/model'
-import { cap, clean, isDone, isTermed, PUB, readDate, SIDED, TYPE_NAME, uid } from '@/lib/model'
+import { cap, clean, isDone, isTermed, nudgeDates, PUB, readDate, SIDED, today, TYPE_NAME, uid } from '@/lib/model'
 import { canSsh, readAddress, sshCommand } from '@/lib/ssh'
-import { closePanel, newItem, openItem, panelOpen, preset, route } from '@/lib/route'
+import { area, closePanel, newItem, openItem, panelOpen, preset, route } from '@/lib/route'
 import { app, checkKey, fail, HELPER_VERSION, linkedTo, nameOf, removeItem, renew, saveItem, say, tickStep, toggleDone } from '@/lib/store'
-import { area, confirm, openDialog } from '@/lib/ui'
+import { confirm, openDialog } from '@/lib/ui'
 
 const editing = computed(() => route.mode !== 'view')
 const saved = computed((): Item | undefined => app.items[route.id])
@@ -32,8 +32,7 @@ let before = '', newId = ''
 watch([() => route.id, () => route.mode, () => route.type, () => app.ready], () => {
   for (const k in errors) delete errors[k]
   if (route.mode === 'new' && FIELDS[route.type]) {
-    const side = SIDED.includes(route.type) && !preset().asset ? { area: area.value } : {} // new things go on the side you are on
-    draft.value = { ...clean(route.type, { ...side, ...preset(), name: ' ' }), ...side, ...preset(), name: preset().name || '' }
+    draft.value = { ...clean(route.type, { ...preset(), name: ' ' }), ...preset(), name: preset().name || '' }
     newId = uid()
   }
   else if (route.mode === 'edit' && saved.value) { draft.value = JSON.parse(JSON.stringify({ ...saved.value, ...preset() })) }
@@ -75,6 +74,8 @@ const save = async () => {
     await nextTick()
     return document.querySelector<HTMLElement>('[data-slot=sheet-content] [aria-invalid=true]')?.focus()
   }
+  // Where it goes is where you are. Something linked follows what it is linked to.
+  if (SIDED.includes(type.value) && !d.area && !d.asset) d.area = area.value
   const id = route.id || newId
   saveItem(id, type.value, d, route.mode === 'new')
   openItem(id)
@@ -129,6 +130,7 @@ const reload = (key: string, x: any) => { setField(draft.value, key, x); if (err
             </div>
           </section>
 
+          <p v-if="route.mode === 'view' && nudgeDates(v as Item).length" class="flex items-start gap-2 text-sm text-muted-foreground"><BellRing class="mt-0.5 size-4 shrink-0" />Your base reminds you 1 month, 1 week, 3 days and 1 day before: {{ nudgeDates(v as Item).filter(d => d >= today()).join(', ') || 'all of them have passed' }}.</p>
           <section v-if="route.mode === 'view' && type === 'key' && v.every" class="grid gap-2">
             <h3 class="text-lg font-bold">How to replace it</h3>
             <ol class="grid list-decimal gap-2 pl-5"><li>Make a new key on {{ nameOf(v.asset) || 'that device' }}, under a new file name, so the old one keeps working.</li><li>Scan that device again, then use Connect devices to put the new key on the others.</li><li>Check that you can still sign in with the new key.</li><li>Delete this one here, and run Connect devices once more to take it off.</li></ol>

@@ -84,7 +84,7 @@ say "Installed. What is left, in this order"
 cat <<X
 1. In Cloudflare, add a public hostname to your tunnel, pointing to:  http://localhost:$port
 2. Test it:  bash quest-install.sh check https://your-address
-3. Open it, sign in, go to Homelab, and press Connect a computer.
+3. Open it, sign in, go to Servers, and press Connect a computer.
 
 User:      $me
 X

@@ -39,7 +39,8 @@ const off = async () => { if (await confirm({ title: 'Disconnect Nextcloud?', te
 
 <template>
   <AppDialog open :title="cloud.base ? 'Nextcloud' : 'Connect Nextcloud'" :description="cloud.base ? `Connected to ${cloud.base.replace(/^https?:\/\//, '')} as ${cloud.user}.` : 'You sign in at Nextcloud itself. Quest base only gets its own app password, which you can take back there at any time.'" @close="closeDialog">
-    <template v-if="cloud.base">
+    <p v-if="cloud.base && !cloud.can_backup">The daily copy of Quest base goes to the personal Nextcloud, because it holds both sides.</p>
+    <template v-else-if="cloud.base">
       <label class="flex items-start gap-3"><Checkbox :model-value="cloud.backup" class="mt-1" @update:model-value="setBackup(!!$event)" /><span class="min-w-0">Back up Quest base there every day<span class="block text-sm text-muted-foreground">Everything, including places and app time, into “Quest base backups”. The last 14 days are kept, and one from each month.</span></span></label>
       <p class="text-sm" role="status">{{ cloud.trouble ? `The last backup did not work: ${cloud.trouble}. ` : '' }}{{ cloud.backed ? `Last backup: ${clock(cloud.backed)}` : 'No backup yet.' }}</p>
     </template>
@@ -52,7 +53,7 @@ const off = async () => { if (await confirm({ title: 'Disconnect Nextcloud?', te
       <Field class="gap-1.5" :data-invalid="!!error || undefined"><FieldLabel for="cloud-url">Address of your Nextcloud</FieldLabel><Input id="cloud-url" v-model="url" placeholder="cloud.example.com" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" :aria-invalid="!!error || undefined" /><FieldError v-if="error">{{ error }}</FieldError></Field>
     </form>
     <template #footer>
-      <template v-if="cloud.base"><Button type="button" :disabled="busy" @click="now">{{ busy ? 'Backing up' : 'Back up now' }}</Button><Button type="button" variant="destructive" @click="off">Disconnect</Button></template>
+      <template v-if="cloud.base"><Button v-if="cloud.can_backup" type="button" :disabled="busy" @click="now">{{ busy ? 'Backing up' : 'Back up now' }}</Button><Button type="button" variant="destructive" @click="off">Disconnect</Button></template>
       <Button v-else-if="!login" type="submit" form="cloud" :disabled="busy || !url.trim()">Continue</Button>
       <Button type="button" variant="secondary" @click="closeDialog">Close</Button>
     </template>

@@ -8,10 +8,11 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import type { Contact } from '@/lib/contacts'
 import { cleanContact } from '@/lib/contacts'
-import { cap } from '@/lib/model'
+import { AREAS, cap } from '@/lib/model'
 
 const props = defineProps<{ contact: Contact, isNew: boolean, busy: boolean }>()
 const emit = defineEmits<{ close: [], save: [c: Contact], remove: [] }>()
@@ -35,6 +36,7 @@ const save = () => { const c = cleanContact(d.value); d.value.name.trim() && c ?
         <Field class="gap-1.5"><FieldLabel for="c-org">Company</FieldLabel><Input id="c-org" v-model="d.org" /></Field>
         <Field class="gap-1.5"><FieldLabel for="c-bday">Birthday</FieldLabel><Input id="c-bday" v-model="d.bday" placeholder="yyyy-mm-dd" /></Field>
       </div>
+      <Field class="gap-1.5"><FieldLabel for="c-area">Personal or work</FieldLabel><NativeSelect id="c-area" v-model="d.area"><option value="">Not sorted yet</option><option v-for="(l, k) in AREAS" :key="k" :value="k">{{ l }}</option></NativeSelect></Field>
       <Field class="gap-1.5"><FieldLabel for="c-address">Address</FieldLabel><Input id="c-address" v-model="d.address" /></Field>
       <Field class="gap-1.5"><FieldLabel for="c-note">Notes</FieldLabel><Textarea id="c-note" v-model="d.note" class="max-h-48" /></Field>
     </form>

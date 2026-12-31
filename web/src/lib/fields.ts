@@ -2,7 +2,7 @@
 // has the same name and the same place everywhere.
 import { GROUPS } from './purpose'
 import { canSsh } from './ssh'
-import { AREAS, cap, isAuto, KINDS, isTermed, LINES, SERVICE_KINDS, SPEC, STATES, TERMS } from './model'
+import { cap, isAuto, KINDS, isTermed, LINES, SERVICE_KINDS, SPEC, STATES, TERMS } from './model'
 
 export interface FieldDef {
   key: string
@@ -18,14 +18,11 @@ const PARTS: Record<string, string[]> = {
   laptop: Object.keys(SPEC), desktop: Object.keys(SPEC), server: ['model', 'cpu', 'ram', 'disk', 'os'],
   phone: ['model', 'os', 'ram', 'disk', 'screen'], storage: ['model', 'disk', 'ram'], network: ['model'], screen: ['model', 'screen'], other: ['model'],
 }
-const area: FieldDef = { key: 'area', label: 'Personal or work', kind: 'select', options: [['', 'Not sorted yet'], ...Object.entries(AREAS)] }
-const follows: FieldDef = { ...area, options: [['', 'Same as its machine'], ...Object.entries(AREAS)] }
 const note: FieldDef = { key: 'note', label: 'Notes', kind: 'note', wide: true }
 
 export const FIELDS: Record<string, FieldDef[]> = {
   asset: [
     { key: 'kind', label: 'Kind', kind: 'select', options: kinds(KINDS) },
-    area,
     { key: 'where', label: 'Where it is', kind: 'text', show: v => !['domain', 'license'].includes(v.kind) },
     { key: 'where', label: 'Provider', kind: 'text', placeholder: 'Who sells it', show: v => ['domain', 'license'].includes(v.kind) },
     { key: 'term', label: 'How long it lasts', kind: 'select', options: [['', 'Not filled in'], ...Object.entries(TERMS)], show: v => isTermed(v) || v.kind === 'server' },
@@ -41,15 +38,12 @@ export const FIELDS: Record<string, FieldDef[]> = {
   upkeep: [
     { key: 'kind', label: 'Kind', kind: 'select', options: kinds(['maintenance', 'renewal']) },
     { key: 'asset', label: 'For', kind: 'gear' },
-    { ...follows, show: v => !!v.asset },
-    { ...area, show: v => !v.asset },
     { key: 'due', label: 'Due', kind: 'date' },
     { key: 'every', label: 'Repeats', kind: 'repeat' },
     note,
   ],
   quest: [
     { key: 'line', label: 'Quest type', kind: 'select', options: Object.entries(LINES) },
-    area,
     { key: 'due', label: 'Due', kind: 'date' },
     { key: 'steps', label: 'Steps', kind: 'steps', wide: true },
     note,
@@ -59,8 +53,6 @@ export const FIELDS: Record<string, FieldDef[]> = {
     { key: 'group', label: 'Group', kind: 'select', options: [['', 'Automatic'], ...Object.entries(GROUPS).map(([k, g]): [string, string] => [k, g.name])] },
     { key: 'kind', label: 'Kind', kind: 'select', options: kinds(SERVICE_KINDS) },
     { key: 'asset', label: 'Runs on', kind: 'gear' },
-    { ...follows, show: v => !!v.asset },
-    { ...area, show: v => !v.asset },
     { key: 'state', label: 'State', kind: 'select', options: [['', 'Unknown'], ...Object.entries(STATES)] },
     { key: 'schedule', label: 'Schedule', kind: 'text' },
     { key: 'ports', label: 'Ports', kind: 'text', placeholder: '8080' },

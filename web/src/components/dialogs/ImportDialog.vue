@@ -9,7 +9,8 @@ import { Input } from '@/components/ui/input'
 import { api } from '@/lib/api'
 import type { Contacts } from '@/lib/contacts'
 import { decode, findGroups, plan, readContacts } from '@/lib/contacts'
-import { uid } from '@/lib/model'
+import { AREAS, uid } from '@/lib/model'
+import { area } from '@/lib/route'
 import { gear } from '@/lib/store'
 import { closeDialog } from '@/lib/ui'
 
@@ -19,7 +20,7 @@ const source = ref(''), error = ref(''), busy = ref(false), cloud = ref(false), 
 const known = computed(() => [...new Set([...gear.value.filter(g => g.kind === 'phone').map(g => g.name), ...Object.values(props.contacts).flatMap(c => c.sources), 'Gmail', 'Outlook'])])
 onMounted(() => api({ op: 'nc' }).then(c => { cloud.value = !!c.base }, () => {}))
 const take = async (texts: string[], from: string) => {
-  const p = plan(props.contacts, texts.flatMap(readContacts), from, uid), twice = findGroups({ ...props.contacts, ...p.save }).length
+  const p = plan(props.contacts, texts.flatMap(readContacts), from, uid, area.value), twice = findGroups({ ...props.contacts, ...p.save }).length
   if (await props.save(p.save, [], `${p.fresh} new from ${from}${p.known ? `, ${p.known} were already here` : ''}. ${twice ? `${twice} possible ${twice > 1 ? 'duplicates' : 'duplicate'} to look at.` : 'No duplicates.'}`)) { emit('done'); closeDialog() }
 }
 const run = async (what: () => Promise<void>) => { error.value = ''; busy.value = true; try { await what() } catch (x: any) { error.value = x.message } finally { busy.value = false } }
@@ -28,7 +29,7 @@ const read = (e: Event) => { const i = e.target as HTMLInputElement, l = [...i.f
 </script>
 
 <template>
-  <AppDialog open title="Import contacts" description="Do this once for each phone and each mail account. Nothing changes on the phone or in the account." @close="closeDialog">
+  <AppDialog open title="Import contacts" :description="`They go under ${AREAS[area]}. Do this once for each phone and each mail account. Nothing changes on the phone or in the account.`" @close="closeDialog">
     <Field class="gap-1.5" :data-invalid="!!error || undefined">
       <FieldLabel for="source">Where they come from</FieldLabel>
       <Input id="source" v-model="source" list="sources" placeholder="My iPhone, or Gmail work" autocomplete="off" :aria-invalid="!!error || undefined" />

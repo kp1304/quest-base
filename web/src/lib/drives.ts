@@ -1,7 +1,7 @@
 // The lists of files on your drives, kept on the server. See drives.php.
 import { api } from './api'
 
-export interface Drive { id: string, name: string, kind: string, place: string, offsite: boolean, host: string, mount: string, rel: string, listing: number, files: number, bytes: number, total: number, free: number, seen_at: number, listed_at: number, here: boolean, health: Health | null }
+export interface Drive { id: string, name: string, kind: string, place: string, area: string, offsite: boolean, host: string, mount: string, rel: string, listing: number, files: number, bytes: number, total: number, free: number, seen_at: number, listed_at: number, here: boolean, health: Health | null }
 export interface Health { state: 'good' | 'warn' | 'bad', temp: number | null, hours: number | null, sectors: number | null, wear: number | null, disk: string, at: number }
 export interface Mark { drive: string, path: string, level: 'keep' | 'skip' }
 export interface State { drives: Drive[], marks: Mark[], auto: string[], removed: { id: string, name: string }[] }

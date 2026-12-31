@@ -12,16 +12,17 @@ import { api } from '@/lib/api'
 import type { Sorter } from '@/lib/day'
 import { bounds } from '@/lib/day'
 import { today } from '@/lib/model'
-import { app, fail, gear, HELPER_VERSION, say } from '@/lib/store'
+import { app, fail, gear, HELPER_VERSION, hostHere, say } from '@/lib/store'
 import { closeDialog, openDialog } from '@/lib/ui'
 
-const host = ref(app.helpers[0]?.host || ''), titles = ref(true), picked = ref<Record<string, string>>({})
+const helpers = computed(() => app.helpers.filter(h => hostHere(h.host)))
+const host = ref(app.helpers.find(h => hostHere(h.host))?.host || ''), titles = ref(true), picked = ref<Record<string, string>>({})
 const one = computed(() => app.helpers.find(h => h.host === host.value))
 const system = computed({ get: () => picked.value[host.value] || (/windows/i.test(gear.value.find(g => g.host === host.value)?.spec?.os || '') ? 'windows' : 'unix'), set: v => { picked.value = { ...picked.value, [host.value]: v } } })
 const command = (word: string) => system.value === 'windows' ? `powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\\QuestHelper\\quest-helper.ps1" activity-${word}` : `bash ~/.local/share/quest-helper/quest-helper.sh activity ${word}`
 
 /* sorting window names with your own AI */
-const videos = ref(0), sorter = ref<Sorter>(), models = computed(() => app.helpers.flatMap(h => h.models.map(m => ({ value: `${h.host}|${m}`, name: `${m} on ${h.host}` }))))
+const videos = ref(0), sorter = ref<Sorter>(), models = computed(() => helpers.value.flatMap(h => h.models.map(m => ({ value: `${h.host}|${m}`, name: `${m} on ${h.host}` }))))
 onMounted(() => api({ op: 'day', day: today(), ...bounds(today()) }).then(j => { sorter.value = j.sorter; videos.value = j.videos }, fail))
 const choose = async (v: string, again = false) => {
   const i = v.indexOf('|')
@@ -32,10 +33,10 @@ const choose = async (v: string, again = false) => {
 
 <template>
   <AppDialog open title="App time" description="Shows how long you used each app and window. You turn it on at each computer yourself." @close="closeDialog">
-    <p v-if="!app.helpers.length">Connect a computer first.</p>
+    <p v-if="!helpers.length">Connect a computer first.</p>
     <template v-else>
       <div class="grid items-start gap-4 min-[24rem]:grid-cols-2">
-        <Field class="gap-1.5"><FieldLabel for="watch-host">Computer</FieldLabel><NativeSelect id="watch-host" v-model="host"><option v-for="h in app.helpers" :key="h.host" :value="h.host">{{ h.host }}</option></NativeSelect></Field>
+        <Field class="gap-1.5"><FieldLabel for="watch-host">Computer</FieldLabel><NativeSelect id="watch-host" v-model="host"><option v-for="h in helpers" :key="h.host" :value="h.host">{{ h.host }}</option></NativeSelect></Field>
         <Field class="gap-1.5"><FieldLabel for="watch-os">It runs</FieldLabel><NativeSelect id="watch-os" v-model="system"><option value="unix">Linux or Mac</option><option value="windows">Windows</option></NativeSelect></Field>
       </div>
       <p v-if="one && one.version < HELPER_VERSION">The helper on {{ one.host }} is older. It updates by itself within half an hour if you turned that on. Otherwise use Connect a computer there again.</p>
@@ -65,6 +66,6 @@ const choose = async (v: string, again = false) => {
         </template>
       </section>
     </template>
-    <template #footer><Button v-if="!app.helpers.length" type="button" @click="openDialog('computer')">Connect a computer</Button><Button type="button" variant="secondary" @click="closeDialog">Close</Button></template>
+    <template #footer><Button v-if="!helpers.length" type="button" @click="openDialog('computer')">Connect a computer</Button><Button type="button" variant="secondary" @click="closeDialog">Close</Button></template>
   </AppDialog>
 </template>

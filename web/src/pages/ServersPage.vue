@@ -16,7 +16,7 @@ import { clock } from '@/lib/model'
 import { GROUPS, groupOf, purposeOf } from '@/lib/purpose'
 import { newItem, openItem, route, setFilter } from '@/lib/route'
 import type { Helper } from '@/lib/store'
-import { app, fail, gear as machines, HELPER_VERSION, isHere, nameOf, say, scans, services as running, sync } from '@/lib/store'
+import { app, fail, gear as machines, HELPER_VERSION, hostHere, isHere, nameOf, say, scans, services as running, sync } from '@/lib/store'
 import { confirm, openDialog } from '@/lib/ui'
 
 const gear = computed(() => machines.value.filter(isHere)), services = computed(() => running.value.filter(isHere))
@@ -47,7 +47,7 @@ const disconnect = async (h: Helper) => {
 
 <template>
   <div class="grid gap-5">
-    <PageHeader title="Homelab">
+    <PageHeader title="Servers">
       <Button v-if="app.mode === 'server'" variant="secondary" @click="openDialog('computer')"><Monitor />Connect a computer</Button>
       <Button @click="newItem('service')"><Plus />Add service</Button>
     </PageHeader>
@@ -71,7 +71,7 @@ const disconnect = async (h: Helper) => {
     <OtherSide :count="elsewhere" />
     <Section v-if="app.mode === 'server'" title="Connected computers" :description="app.helpers.length ? '' : 'None yet. A connected computer reports its specs and services every day, and can lend its AI models.'">
       <div class="fluid-grid gap-3 [--min:26rem]">
-        <Item v-for="h in app.helpers" :key="h.host" variant="outline" size="sm">
+        <Item v-for="h in app.helpers.filter(h => hostHere(h.host))" :key="h.host" variant="outline" size="sm">
           <ItemContent>
             <ItemTitle class="flex-wrap text-base">{{ h.host }}<Badge :variant="h.online ? 'success' : 'destructive'">{{ h.online ? 'Online' : 'Offline' }}</Badge><Badge v-if="h.version < HELPER_VERSION" variant="warning">Helper is outdated</Badge></ItemTitle>
             <ItemDescription>{{ about(h) }}</ItemDescription>

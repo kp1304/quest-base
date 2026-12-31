@@ -10,14 +10,14 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { cap, repeats } from '@/lib/model'
 import { openItem } from '@/lib/route'
-import { gear, nameOf } from '@/lib/store'
+import { gear, isHere, nameOf } from '@/lib/store'
 
 const props = defineProps<{ field: FieldDef, editing: boolean, error?: string }>()
 defineEmits<{ tick: [index: number, done: boolean] }>()
 const value = defineModel<any>({ required: true })
 const id = useId()
 const options = computed((): [string | number, string][] => props.field.kind === 'gear'
-  ? [['', 'Nothing linked'], ...gear.value.map((g): [string, string] => [g.id, g.name])]
+  ? [['', 'Nothing linked'], ...gear.value.filter(g => isHere(g) || g.id === value.value).map((g): [string, string] => [g.id, g.name])]
   : props.field.kind === 'repeat'
     ? [...new Set([0, 1, 2, 3, 6, 12, 24, 36, 60, +value.value || 0])].sort((a, b) => a - b).map(n => [n, props.field.key === 'every' && props.field.label === 'Renewed for' ? n ? n % 12 ? `${n} month${n > 1 ? 's' : ''}` : `${n / 12} year${n > 12 ? 's' : ''}` : 'Not filled in' : n ? n % 12 || n === 12 ? cap(repeats(n)) : `Every ${n / 12} years` : props.field.label === 'Repeats' ? 'Does not repeat' : 'Never'])
     : props.field.options || [])

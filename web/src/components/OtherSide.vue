@@ -3,11 +3,11 @@
 import { ArrowLeftRight } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { AREAS } from '@/lib/model'
-import { area, setArea } from '@/lib/ui'
+import { area, goSide } from '@/lib/route'
 
 defineProps<{ count: number }>()
 </script>
 
 <template>
-  <Button v-if="count" variant="secondary" class="w-fit" @click="setArea(area === 'work' ? 'personal' : 'work')"><ArrowLeftRight />{{ count }} more under {{ AREAS[area === 'work' ? 'personal' : 'work'] }}</Button>
+  <Button v-if="count" variant="secondary" class="w-fit" @click="goSide(area === 'work' ? 'personal' : 'work')"><ArrowLeftRight />{{ count }} more under {{ AREAS[area === 'work' ? 'personal' : 'work'] }}</Button>
 </template>

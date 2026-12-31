@@ -20,20 +20,26 @@ import { api } from '@/lib/api'
 import type { Check, Drive, Folder, Found, Mark, Risk, State } from '@/lib/drives'
 import { DRIVE_KINDS, drives, HEALTH, healthText, markOf, placeOf } from '@/lib/drives'
 import { downloadUrl, sizeText } from '@/lib/files'
-import { dayOf } from '@/lib/model'
-import { app, fail, say } from '@/lib/store'
+import { areaOf, dayOf } from '@/lib/model'
+import { area } from '@/lib/route'
+import { app, fail, gear, hostHere, say } from '@/lib/store'
 import { closeDialog, confirm, openDialog, ui } from '@/lib/ui'
 
 const state = ref<State>(), checks = ref<{ checks: Check[], risk: Risk[] }>(), cloud = ref(false)
+// A drive is on the side of its computer, unless you chose one for it.
+const sideOfDrive = (d: Drive) => d.area || areaOf(gear.value.find(g => g.host === d.host), app.items)
+const keep = (s: State): State => { const l = s.drives.filter(d => ['', 'both', area.value].includes(sideOfDrive(d))), ids = l.map(d => d.id); return { ...s, drives: l, marks: s.marks.filter(m => ids.includes(m.drive)) } }
+const get = async (op = 'drives', more: Record<string, any> = {}) => keep(await drives(op, more))
+const only = () => state.value!.drives.map(d => d.id)
 const byId = computed(() => Object.fromEntries((state.value?.drives || []).map(d => [d.id, d])))
 const HEALTH_LOOK = { good: 'success', warn: 'warning', bad: 'destructive' } as const
-const lazy = computed(() => app.helpers.filter(h => !state.value?.auto.includes(h.host)).map(h => h.host))
-const bringBack = (id: string) => drives('drive_back', { id }).then(s => { state.value = s; say('It is listed again within a day, while it is connected.') }, fail)
+const lazy = computed(() => app.helpers.filter(h => hostHere(h.host) && !state.value?.auto.includes(h.host)).map(h => h.host))
+const bringBack = (id: string) => get('drive_back', { id }).then(s => { state.value = s; say('It is listed again within a day, while it is connected.') }, fail)
 const count = (n: number, one = 'file', many = 'files') => `${n.toLocaleString('en')} ${n === 1 ? one : many}`
 const last = (p: string) => p.slice(p.lastIndexOf('/') + 1)
 
-const recheck = () => state.value?.drives.length ? api({ op: 'drive_check' }).then(c => checks.value = c, fail) : checks.value = undefined
-const load = async () => { state.value = await drives(); await recheck() }
+const recheck = () => state.value?.drives.length ? api({ op: 'drive_check', only: only() }).then(c => checks.value = c, fail) : checks.value = undefined
+const load = async () => { state.value = await get(); await recheck() }
 let timer = 0
 onMounted(async () => {
   if (app.mode !== 'server') return
@@ -44,7 +50,7 @@ onMounted(async () => {
   // A list that arrives while you look, for example after pasting the command.
   timer = window.setInterval(async () => {
     if (document.hidden || !state.value) return
-    const s = await drives().catch(() => null), sign = (x: State) => x.drives.map(d => d.id + d.listing).join()
+    const s = await get().catch(() => null), sign = (x: State) => x.drives.map(d => d.id + d.listing).join()
     if (!s) return
     const fresh = sign(s) !== sign(state.value), on = s.auto.find(h => !state.value!.auto.includes(h))
     state.value = s
@@ -74,7 +80,7 @@ const open = async (id: string, path = '') => {
   const mine = ++asked
   text.value = ''; found.value = undefined; at.value = { id, path }; inside.value = undefined; problem.value = ''
   scrollTo(0, 0)
-  try { const r = await api({ op: 'drive_open', id, path }); if (mine === asked) inside.value = { ...r, folders: r.folders.sort((a: Folder, b: Folder) => a.path.localeCompare(b.path, undefined, { numeric: true })) } }
+  try { const r = await api({ op: 'drive_open', id, path, only: only() }); if (mine === asked) inside.value = { ...r, folders: r.folders.sort((a: Folder, b: Folder) => a.path.localeCompare(b.path, undefined, { numeric: true })) } }
   catch (x: any) { if (mine === asked) problem.value = x.message }
 }
 const drive = computed(() => at.value && byId.value[at.value.id])
@@ -87,11 +93,11 @@ let wait = 0
 watch([text, type], () => {
   clearTimeout(wait)
   if (text.value.trim().length < 2) return void (found.value = undefined)
-  wait = window.setTimeout(async () => { const mine = ++asked; try { const r = await api({ op: 'drive_find', text: text.value, type: type.value, drive: at.value?.id || '' }); if (mine === asked) found.value = r } catch (x) { fail(x) } }, 300)
+  wait = window.setTimeout(async () => { const mine = ++asked; try { const r = await api({ op: 'drive_find', text: text.value, type: type.value, drive: at.value?.id || '', only: only() }); if (mine === asked) found.value = r } catch (x) { fail(x) } }, 300)
 })
 
 /* what matters */
-const mark = async (id: string, path: string, level: '' | Mark['level']) => { try { state.value = await drives('drive_mark', { id, path, level }); await recheck() } catch (x) { fail(x) } }
+const mark = async (id: string, path: string, level: '' | Mark['level']) => { try { state.value = await get('drive_mark', { id, path, level }); await recheck() } catch (x) { fail(x) } }
 const own = (id: string, path: string) => state.value!.marks.find(m => m.drive === id && m.path === path)?.level
 const level = (id: string, path: string) => markOf(state.value!.marks, id, path)?.level
 const copyText = (s: string) => navigator.clipboard.writeText(s).then(() => say(`Copied ${s}`), () => fail('This browser does not allow copying here.'))
@@ -109,10 +115,10 @@ const RULES: [keyof Check & ('copies' | 'kinds' | 'away'), string, string][] = [
 const missing = ref(''), moreRisk = ref(false)
 
 const editing = ref('')
-const saveDrive = async (v: Record<string, any>) => { try { state.value = await drives('drive_save', { id: editing.value, ...v }); editing.value = ''; await recheck() } catch (x) { fail(x) } }
+const saveDrive = async (v: Record<string, any>) => { try { state.value = await get('drive_save', { id: editing.value, ...v }); editing.value = ''; await recheck() } catch (x) { fail(x) } }
 const removeDrive = async () => {
   const id = editing.value
-  if (await confirm({ title: `Remove ${byId.value[id].name}?`, text: 'Its list goes from this page, and it is not listed again by itself. The files on it are not touched.', yes: 'Remove', danger: true })) { editing.value = ''; at.value = undefined; drives('drive_delete', { id }).then(s => { state.value = s; recheck() }, fail) }
+  if (await confirm({ title: `Remove ${byId.value[id].name}?`, text: 'Its list goes from this page, and it is not listed again by itself. The files on it are not touched.', yes: 'Remove', danger: true })) { editing.value = ''; at.value = undefined; get('drive_delete', { id }).then(s => { state.value = s; recheck() }, fail) }
 }
 const ART: Record<string, string> = { cloud: 'domain', nas: 'server', internal: 'desktop' }
 </script>
@@ -188,7 +194,7 @@ const ART: Record<string, string> = { cloud: 'domain', nas: 'server', internal: 
           </div>
         </div>
 
-        <p class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground"><span v-if="state.auto.length">New drives are listed by themselves on {{ state.auto.join(', ') }}.</span><Button v-if="lazy.length" size="sm" variant="secondary" @click="openDialog('drive')">Do that on {{ lazy.join(', ') }} too</Button></p>
+        <p class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground"><span v-if="state.auto.filter(hostHere).length">New drives are listed by themselves on {{ state.auto.filter(hostHere).join(', ') }}.</span><Button v-if="lazy.length" size="sm" variant="secondary" @click="openDialog('drive')">Do that on {{ lazy.join(', ') }} too</Button></p>
         <Section title="Are your important files safe?" description="The 3-2-1 rule: 3 copies, on 2 kinds of storage, with 1 away from home.">
           <p v-if="!checks" class="px-2 text-muted-foreground" role="status">Comparing your drives</p>
           <p v-else-if="!checks.checks.length" class="px-2">Nothing is marked as important yet. Open a drive, and press the star on a folder you would hate to lose.</p>

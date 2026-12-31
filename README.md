@@ -30,7 +30,7 @@ Do not forward a port on the router, and do not add this to a public Traefik ent
 - Lost a device: remove its passkey there. That also signs out every other device.
 - Passkeys belong to one address. After moving to another address, sign in with the password and add them again.
 - Five wrong tries from one address, or 40 in total, block new sign-ins for 15 minutes. Devices that are signed in keep working.
-- **Sign out on every device** is in **Settings** too.
+- **Settings** lists every device that is signed in. Give each one a name, and sign out one of them or all.
 - Lost your phone or password: `sudo bash quest-install.sh login` on the server.
 - The page itself and `agent.php` can be reached by anyone, but give nothing without a login or a computer's own key. Keep the server updated with `sudo apt upgrade`.
 
@@ -58,7 +58,7 @@ Nothing the AI fills in is saved until you have checked it. Quest base shows eac
 
 ### What runs where
 
-**Homelab** groups services by purpose: websites and apps, AI, games, scheduled jobs, databases, network, and what runs behind the scenes. **By computer** shows the same list per machine. Each one says what it is for first, then where it runs and its address.
+**Servers** groups services by purpose: websites and apps, AI, games, scheduled jobs, databases, network, and what runs behind the scenes. **By computer** shows the same list per machine. Each one says what it is for first, then where it runs and its address.
 
 - Known programs are described by themselves. For your own, open it and fill in **What it is for**. Scans never overwrite that.
 - `192.168.1.10:8080` can be opened from your network. "That machine only" means the port is closed to everything else.
@@ -117,11 +117,12 @@ After `quest-install.sh login` makes a new authenticator, connect Nextcloud agai
 
 ### Personal and work
 
-The switch at the top of the menu changes sides. Quests, Upkeep, Gear and Homelab show that side only, plus what is on both. The dashboard shows both sides next to each other, and opening something there takes you to its side. My day, Files, Drives, Contacts and SSH keys are the same on both.
+Two sides, each with its own address: `/personal/base` and `/work/base`. The switch at the top of the menu changes sides. Quests, Upkeep, Gear, Servers, SSH keys, My day, Drives, Contacts and Files only show the side you are on.
 
-- New things go on the side you are on. Reminders and services follow the machine they belong to, unless you choose otherwise.
-- **Sort them** on the dashboard, or **Sort my things** in Settings, puts many things on a side at once. Until then they show on both sides.
-- A dot on the other side means something there is late.
+- What you add goes on the side you are on, and can only be linked to gear of that side. Reminders, services and keys follow the machine they belong to. A computer you use for both can be on both sides.
+- **Warnings come from both sides**: whatever is late, due within 30 days, stopped or failing is on both dashboards, with a label when it is from the other side.
+- **Files**: work has its own Nextcloud, or one folder of your personal one. The daily copy of Quest base goes to the personal one only, because it holds both sides.
+- **Sort my things** in Settings moves things between sides, many at once. What is not sorted yet shows on both.
 - This only separates what you see. Everybody who can sign in sees both sides.
 
 ### Drives
@@ -159,6 +160,7 @@ Everybody from all your phones and mail accounts in one list. Press **Import**, 
 Everything with a date is on one page: licences, domains, rented servers, maintenance, warranties and SSH keys. What is late comes first, then the next 30 days. The same things show up on the dashboard.
 
 - A licence, domain or server has a term: you renew it, it renews by itself, it ends on a date, or it is perpetual. **Renewed** moves the date on.
+- One that you have to renew, or that ends, is pointed out on the dashboard 1 month, 1 week, 3 days and 1 day before. **Later** puts it away until the next one. Perpetual things and those that renew by themselves are not.
 - **Remind me yearly** adds a yearly look at every SSH key. Change it per key. **Checked today** starts the year again.
 - Dates are always yyyy-mm-dd.
 

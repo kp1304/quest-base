@@ -74,7 +74,7 @@ function start_session(bool $stay): never
 {
     q('DELETE FROM sessions WHERE expires_at < ?', [time()]);
     $token = bin2hex(random_bytes(32));
-    q('INSERT INTO sessions VALUES (?, ?, ?, ?)', [hash('sha256', $token), time(), time() + ($stay ? 90 * 86400 : 43200), (int) $stay]);
+    q('INSERT INTO sessions (token_hash, created_at, expires_at, stay, device, address, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [hash('sha256', $token), time(), time() + ($stay ? 90 * 86400 : 43200), (int) $stay, device_name(), visitor(), time()]);
     set_session_cookie($token, $stay ? time() + 90 * 86400 : 0);
     out(200, ['ok' => true]);
 }
@@ -96,6 +96,23 @@ function login(array $in): never
     start_session(($in['stay'] ?? false) === true);
 }
 
+/** What the browser says it is, such as "Chrome on Windows". */
+function device_name(): string
+{
+    $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
+    $first = function (array $l) use ($ua) {
+        foreach ($l as $find => $name) {
+            if (str_contains($ua, $find)) {
+                return $name;
+            }
+        }
+        return '';
+    };
+    $browser = $first(['Edg' => 'Edge', 'OPR/' => 'Opera', 'SamsungBrowser' => 'Samsung Internet', 'Firefox' => 'Firefox', 'FxiOS' => 'Firefox', 'CriOS' => 'Chrome', 'Chrome/' => 'Chrome', 'Safari/' => 'Safari']);
+    $system = $first(['iPhone' => 'iPhone', 'iPad' => 'iPad', 'Android' => 'Android', 'Windows' => 'Windows', 'CrOS' => 'a Chromebook', 'Mac OS X' => 'Mac', 'Linux' => 'Linux']);
+    return trim(($browser ?: 'A browser') . ($system ? " on $system" : ''));
+}
+
 /** Lets only a signed-in device through, and returns its session. */
 function need_login(): string
 {
@@ -104,6 +121,9 @@ function need_login(): string
     $s = q('SELECT * FROM sessions WHERE token_hash = ? AND expires_at > ?', [$id, time()])[0] ?? null;
     if ($token === '' || !$s) {
         out(401, ['error' => 'Sign in', 'login' => true, 'passkeys' => (bool) q('SELECT 1 FROM passkeys LIMIT 1')]);
+    }
+    if ($s['seen_at'] < time() - 300) {
+        q('UPDATE sessions SET seen_at = ?, device = ?, address = ? WHERE token_hash = ?', [time(), device_name(), visitor(), $id]);
     }
     if ($s['stay'] && $s['expires_at'] < time() + 89 * 86400) { // used today: 90 more days
         q('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', [time() + 90 * 86400, $id]);
@@ -132,6 +152,10 @@ function db(): PDO
     $pdo->exec('CREATE TABLE IF NOT EXISTS pair_codes (code_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)');
     $pdo->exec("CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, host TEXT NOT NULL, model TEXT NOT NULL, label TEXT NOT NULL, request TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0, started_at INTEGER, content TEXT, error TEXT)");
     $pdo->exec('CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, stay INTEGER NOT NULL)');
+    $cols = array_column($pdo->query('PRAGMA table_info(sessions)')->fetchAll(), 'name');
+    foreach (["name TEXT NOT NULL DEFAULT ''", "device TEXT NOT NULL DEFAULT ''", "address TEXT NOT NULL DEFAULT ''", 'seen_at INTEGER NOT NULL DEFAULT 0'] as $c) {
+        in_array(strtok($c, ' '), $cols, true) || $pdo->exec("ALTER TABLE sessions ADD COLUMN $c");
+    }
     $pdo->exec('CREATE TABLE IF NOT EXISTS login_tries (ip TEXT NOT NULL, at INTEGER NOT NULL)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, site TEXT NOT NULL, name TEXT NOT NULL, public_key TEXT NOT NULL, counter INTEGER NOT NULL, created_at INTEGER NOT NULL, used_at INTEGER NOT NULL)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS used_challenges (hash TEXT PRIMARY KEY, until INTEGER NOT NULL)');

@@ -14,12 +14,17 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { NativeSelect } from '@/components/ui/native-select'
 import type { Contact, Contacts, Group } from '@/lib/contacts'
 import { blank, findGroups, loadContacts, merge, phoneKey, sendContacts, toCards } from '@/lib/contacts'
-import { today, uid } from '@/lib/model'
+import { AREAS, today, uid } from '@/lib/model'
+import { area } from '@/lib/route'
 import { app, fail, sayUndo } from '@/lib/store'
 import { confirm, openDialog, ui } from '@/lib/ui'
 
-const all = ref<Contacts>(), open = ref(''), draft = ref<Contact>(), search = ref(''), filter = ref('all'), room = ref(100), busy = ref(false)
-onMounted(() => { if (app.mode === 'server') loadContacts().then(c => all.value = c, fail) })
+// Everybody, and below that the ones on the side you are on. Duplicates are only looked for on one side.
+const every = ref<Contacts>(), all = computed(() => every.value && Object.fromEntries(Object.entries(every.value).filter(([, c]) => ['', 'both', area.value].includes(c.area))) as Contacts)
+const loose = computed(() => Object.entries(every.value || {}).filter(([, c]) => !c.area))
+const putAll = (side: string) => apply(Object.fromEntries(loose.value.map(([i, c]) => [i, { ...c, area: side }])), [], `${loose.value.length} contacts are now under ${AREAS[side]}.`)
+const open = ref(''), draft = ref<Contact>(), search = ref(''), filter = ref('all'), room = ref(100), busy = ref(false)
+onMounted(() => { if (app.mode === 'server') loadContacts().then(c => every.value = c, fail) })
 const sources = computed(() => [...new Set(Object.values(all.value || {}).flatMap(c => c.sources))].sort())
 const groups = computed(() => findGroups(all.value || {}))
 const total = computed(() => Object.keys(all.value || {}).length)
@@ -35,14 +40,14 @@ const first = (n: string) => ([...n.replace(/[^\p{L}\p{N}]/gu, '')][0] || '?').t
 
 /* every change goes through here, so every change can be undone */
 const apply = async (save: Contacts, drop: string[], message = '', canUndo = true) => {
-  const was = all.value!, back: Contacts = {}, gone: string[] = []
+  const was = every.value!, back: Contacts = {}, gone: string[] = []
   for (const i of [...Object.keys(save), ...drop]) was[i] ? back[i] = JSON.parse(JSON.stringify(was[i])) : gone.push(i)
   busy.value = true
   try {
     await sendContacts(JSON.parse(JSON.stringify(save)), drop)
     const n = { ...was, ...save }
     drop.forEach(i => delete n[i])
-    all.value = n
+    every.value = n
     if (message) sayUndo(message, canUndo ? () => apply(back, gone, 'Undone.', false) : undefined)
     return true
   }
@@ -63,7 +68,7 @@ const mergeCertain = async () => {
     apply(Object.fromEntries(l.map(g => [g.ids[0], merge(g.ids.map(i => all.value![i]))])), drop, `Merged ${l.length} ${l.length > 1 ? 'groups' : 'group'}.`)
 }
 
-const add = () => { draft.value = blank(); open.value = uid() }
+const add = () => { draft.value = { ...blank(), area: area.value }; open.value = uid() }
 const show = (id: string) => { draft.value = undefined; open.value = id }
 const save = async (c: Contact) => { if (await apply({ [open.value]: c }, [], `Saved ${c.name}.`)) { draft.value = undefined; open.value = '' } }
 const remove = async () => { const id = open.value, n = all.value![id].name; if (await confirm({ title: `Delete ${n}?`, text: 'It goes from this list only, not from your phone or account. You can undo this right after.', yes: 'Delete', danger: true })) { open.value = ''; apply({}, [id], `Deleted ${n}.`) } }
@@ -87,6 +92,7 @@ const write = () => {
     <EmptyState v-else-if="!total" art="phone" title="All your contacts in one place" text="Bring in the list from each phone and each mail account. Then see who is in there twice, and merge them."><Button @click="openDialog('import')"><Import />Import contacts</Button></EmptyState>
     <template v-else>
       <FilterBar v-model:filter="filter" v-model:search="search" :options="options" />
+      <div v-if="loose.length" class="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-4"><p class="min-w-0 flex-1 basis-60">{{ loose.length }} {{ loose.length > 1 ? 'contacts are' : 'contact is' }} not under personal or work yet, and shown on both sides.</p><div class="flex flex-wrap gap-2"><Button v-for="(l, k) in AREAS" :key="k" size="sm" variant="secondary" :disabled="busy" @click="putAll(String(k))">All {{ l.toLowerCase() }}</Button></div></div>
 
       <template v-if="filter === 'twice'">
         <EmptyState v-if="!groups.length" art="phone" title="No duplicates" text="Nobody shares a number, a mail address or a name." />

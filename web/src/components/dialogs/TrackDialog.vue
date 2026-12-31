@@ -12,10 +12,12 @@ import { api } from '@/lib/api'
 import type { Tracker } from '@/lib/day'
 import { bounds } from '@/lib/day'
 import { clock, today } from '@/lib/model'
-import { fail, gear } from '@/lib/store'
+import { SERVER } from '@/lib/route'
+import { fail, gear as all, isHere, trackerHere } from '@/lib/store'
 import { closeDialog, confirm, openDialog } from '@/lib/ui'
 
-const list = ref<Tracker[]>(), address = ref(''), who = ref('')
+const gear = computed(() => all.value.filter(isHere)), list = ref<Tracker[]>(), address = ref(''), who = ref('')
+const shown = computed(() => list.value?.filter(trackerHere))
 const load = () => api({ op: 'day', day: today(), ...bounds(today()) }).then(j => list.value = j.trackers, fail)
 onMounted(load)
 // Phones in Gear that do not report yet.
@@ -24,7 +26,7 @@ const link = async (x: { name: string, id?: string, asset?: string }) => {
   try {
     const j = await api({ op: 'track_key', id: x.id, asset: x.asset })
     who.value = x.name; list.value = j.trackers
-    address.value = `${location.origin}${location.pathname.replace(/[^/]*$/, '')}agent.php?do=where&key=${j.key}`
+    address.value = `${SERVER}/agent.php?do=where&key=${j.key}`
   }
   catch (e) { fail(e) }
 }
@@ -49,8 +51,8 @@ const remove = async (t: Tracker) => { if (await confirm({ title: `Delete ${t.na
       <p class="text-sm text-muted-foreground">Treat the address like a password. It can only add places, never read them.</p>
     </template>
     <template v-else>
-      <div v-if="list?.length || rest.length" class="grid gap-2">
-        <Item v-for="t in list" :key="t.id" variant="outline" size="sm">
+      <div v-if="shown?.length || rest.length" class="grid gap-2">
+        <Item v-for="t in shown" :key="t.id" variant="outline" size="sm">
           <ItemContent><ItemTitle class="flex-wrap text-base">{{ t.name }}<Badge :variant="!t.linked || t.paused ? 'warning' : t.seen ? 'success' : 'secondary'">{{ !t.linked ? 'Disconnected' : t.paused ? 'Paused' : t.seen ? 'Reporting' : 'Waiting' }}</Badge></ItemTitle><ItemDescription>{{ t.points }} places saved{{ t.seen ? `, last on ${clock(t.seen)}` : '' }}</ItemDescription>
             <NativeSelect v-if="!t.asset && rest.length" :model-value="''" :aria-label="`Which phone in Gear is ${t.name}?`" class="mt-1" @update:model-value="$event && send('track_link', t, { asset: $event })"><option value="">Which phone in Gear is this?</option><option v-for="g in rest" :key="g.id" :value="g.id">{{ g.name }}</option></NativeSelect>
           </ItemContent>
@@ -69,7 +71,7 @@ const remove = async (t: Tracker) => { if (await confirm({ title: `Delete ${t.na
     </template>
     <template #footer>
       <Button v-if="address" type="button" @click="address = '', load()">Done</Button>
-      <template v-else><Button v-if="list && !list.length && !rest.length" type="button" @click="openDialog('phone')">Add a phone to Gear</Button><Button type="button" variant="secondary" @click="closeDialog">Close</Button></template>
+      <template v-else><Button v-if="shown && !shown.length && !rest.length" type="button" @click="openDialog('phone')">Add a phone to Gear</Button><Button type="button" variant="secondary" @click="closeDialog">Close</Button></template>
     </template>
   </AppDialog>
 </template>

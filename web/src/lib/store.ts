@@ -6,12 +6,12 @@ import { computed, reactive, toRaw } from 'vue'
 import { toast } from 'vue-sonner'
 import { prompt, readAnswer, SCHEMA, toEdits } from './ai'
 import { api } from './api'
-import { addMonths, areaOf, AREAS, clean, dateOf, endOf, endText, finish, hash, isAuto, isDone, isTermed, LINES, PUB, SERVICE_KINDS, SIDED, stateOf, today, TYPES, when } from './model'
+import { addMonths, areaOf, AREAS, clean, dateOf, endOf, endText, finish, hash, isAuto, isDone, isTermed, LINES, nudgeOf, PUB, SERVICE_KINDS, SIDED, stateOf, today, TYPES, when } from './model'
 import { canPasskey } from './passkeys'
 import { rememberPhone } from './phone'
-import { panelOpen, route } from './route'
+import { area, panelOpen, route } from './route'
 import { readScan, scanEdits } from './scans'
-import { area, closeDialog, openDialog, ui } from './ui'
+import { closeDialog, openDialog, ui } from './ui'
 
 export interface Helper { host: string, models: string[], seen: number, version: number, paired: number, online: boolean }
 export interface Job { id: number, host: string, label: string, status: string }
@@ -53,12 +53,18 @@ export const linkedTo = (id: string) => TYPES.flatMap(rows).filter(x => x.asset 
 /* personal and work */
 export const sideOf = (x?: Item) => areaOf(x, app.items)
 export const isHere = (x: Item) => ['', 'both', area.value].includes(sideOf(x))
+/** A computer that reports, by its name: it is on the side of the gear it belongs to. */
+export const hostHere = (host: string) => { const g = gear.value.find(x => x.host === host); return !g || isHere(g) }
+export const trackerHere = (t: { asset?: string }) => !t.asset || !app.items[t.asset] || isHere(app.items[t.asset])
 /** Late things on the other side, so changing sides never hides something that has run out. */
 export const lateElsewhere = computed(() => dated.value.filter(x => stateOf(x) === 'late' && !isHere(x)).length)
 const current = (x: Row) => !x.closed && !(x.t === 'quest' && isDone(x)) && x.state !== 'gone'
 export const sortable = computed(() => SIDED.flatMap(rows).filter(current))
 export const unsorted = computed(() => sortable.value.filter(x => !sideOf(x)))
 export const putOn = (ids: string[], side: string) => change(ids.map((id): Edit => [id, { ...app.items[id], area: side }]), `${ids.length > 1 ? `${ids.length} things are` : `${app.items[ids[0]].name} is`} now under ${AREAS[side]}.`)
+
+/** The items of the side you are on. The AI only gets to see these. */
+const here = (): Items => Object.fromEntries(Object.entries(app.items).filter(([, v]) => isHere(v)))
 
 /* telling */
 export const say = (message: string, list: string[] = [], canUndo = false) => toast(message, {
@@ -95,13 +101,15 @@ export const toggleDone = (id: string) => {
   const n = finish(v)
   change([[id, n]], v.t === 'quest' ? `${LINES[v.line]} complete: ${v.name}` : `${v.name} done.${n.closed ? '' : ' Next: ' + n.due + '.'}`)
 }
+export const nudges = computed(() => gear.value.map(x => ({ x, nudge: nudgeOf(x)! })).filter(n => n.nudge).sort((a, b) => a.nudge.left - b.nudge.left))
+export const putOff = (id: string) => { const v = app.items[id], n = nudgeOf(v); if (n) change([[id, { ...v, later: n.key }]], n.left > 1 ? `You will hear about ${v.name} again before it ends.` : `Put away. ${v.name} stays under Upkeep.`) }
 /** Renewed: it now runs for one more period. */
 export const renew = (id: string) => {
   const v = app.items[id], expires = addMonths(endOf(v) || today(), v.every)
   change([[id, { ...v, expires }]], `${v.name} now runs until ${expires}.`)
 }
 /** SSH keys nobody is reminded about, and a yearly reminder for all of them in one go. */
-export const quietKeys = computed(() => keys.value.filter(k => !k.every))
+export const quietKeys = computed(() => keys.value.filter(k => !k.every && isHere(k)))
 export const remindKeys = () => change(quietKeys.value.map(({ id, ...k }): Edit => [id, { ...k, made: k.made || today(), every: 12 } as any]), 'You will be reminded once a year.')
 export const checkKey = (id: string) => { const v = app.items[id], n = { ...v, made: today() }; change([[id, n]], `${v.name} is checked. Next: ${dateOf(n)}.`) }
 /** Renewal reminders from before, whose date belongs on the domain, licence or server itself. */
@@ -196,16 +204,16 @@ export const tellAi = async (text: string): Promise<boolean> => {
     if (app.mode === 'server') {
       const [host, ...m] = app.model.split('|')
       if (!host) throw new Error('Connect a computer that runs Ollama first. You can still add things by hand.')
-      await api({ op: 'ask', host, model: m.join('|'), label: text, prompt: prompt(text, app.items), format: SCHEMA })
+      await api({ op: 'ask', host, model: m.join('|'), label: text, prompt: prompt(text, here()), format: SCHEMA })
       app.jobs.push({ id: 0, host, label: text, status: 'queued' })
       sync().catch(() => {})
     }
     else if (app.mode === 'claude') {
       if (!sample) throw new Error('Claude is not available in this view. You can still add things by hand.')
-      showLocal(await sample.json(prompt(text, app.items), { cache: false }), text)
+      showLocal(await sample.json(prompt(text, here()), { cache: false }), text)
     }
     else {
-      const r = await fetch('http://localhost:11434/api/chat', { method: 'POST', body: JSON.stringify({ model: app.model, stream: false, think: false, format: SCHEMA, options: { temperature: 0, num_ctx: 16384 }, messages: [{ role: 'user', content: prompt(text, app.items) }] }) }).catch(() => { throw new Error('Could not reach Ollama at localhost:11434. Is it running?') })
+      const r = await fetch('http://localhost:11434/api/chat', { method: 'POST', body: JSON.stringify({ model: app.model, stream: false, think: false, format: SCHEMA, options: { temperature: 0, num_ctx: 16384 }, messages: [{ role: 'user', content: prompt(text, here()) }] }) }).catch(() => { throw new Error('Could not reach Ollama at localhost:11434. Is it running?') })
       const j = await r.json()
       if (!r.ok) throw new Error(j.error || 'Ollama returned an error.')
       showLocal(JSON.parse(j.message.content), text)

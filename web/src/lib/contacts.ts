@@ -3,12 +3,12 @@
 import { api } from './api'
 
 export interface Way { v: string, label: string }
-export interface Contact { name: string, phones: Way[], emails: Way[], org: string, bday: string, address: string, note: string, sources: string[], apart: string[] }
+export interface Contact { name: string, phones: Way[], emails: Way[], org: string, bday: string, address: string, note: string, sources: string[], apart: string[], area: string }
 export type Contacts = Record<string, Contact>
 export interface Group { ids: string[], why: string, sure: boolean, same: boolean }
 
 const s = (x: any, n = 200) => String(x ?? '').trim().slice(0, n)
-export const blank = (): Contact => ({ name: '', phones: [], emails: [], org: '', bday: '', address: '', note: '', sources: [], apart: [] })
+export const blank = (): Contact => ({ name: '', phones: [], emails: [], org: '', bday: '', address: '', note: '', sources: [], apart: [], area: '' })
 const LABELS: Record<string, string> = { cell: 'mobile', iphone: 'mobile', 'work mobile': 'work', business: 'work', main: 'main' }
 const label = (x: string) => { const l = s(x, 30).toLowerCase().replace(/^\*\s*/, '').replace(/^x-/, ''); return LABELS[l] || (['pref', 'voice', 'internet', 'text', 'msg', ''].includes(l) ? '' : l) }
 
@@ -30,7 +30,7 @@ const unique = (l: Way[], key: (v: string) => string) => { const seen = new Map<
 export const cleanContact = (c: any): Contact | null => {
   const ways = (l: any): Way[] => (Array.isArray(l) ? l : []).map((w: any) => ({ v: s(w?.v), label: label(w?.label) })).filter(w => w.v).slice(0, 40), list = (l: any) => [...new Set((Array.isArray(l) ? l : []).map((x: any) => s(x, 80)).filter(Boolean))] as string[]
   const phones = unique(ways(c.phones), phoneKey), emails = unique(ways(c.emails), mailKey), org = s(c.org), name = s(c.name) || org || emails[0]?.v || phones[0]?.v || ''
-  return name && (s(c.name) || org || phones.length || emails.length) ? { name, phones, emails, org: org === name ? '' : org, bday: s(c.bday, 10), address: s(c.address, 400), note: s(c.note, 4000), sources: list(c.sources), apart: list(c.apart) } : null
+  return name && (s(c.name) || org || phones.length || emails.length) ? { name, phones, emails, org: org === name ? '' : org, bday: s(c.bday, 10), address: s(c.address, 400), note: s(c.note, 4000), sources: list(c.sources), apart: list(c.apart), area: ['personal', 'work', 'both'].includes(c.area) ? c.area : '' } : null
 }
 
 /* reading a file */
@@ -147,11 +147,11 @@ export const merge = (list: Contact[], name = ''): Contact => {
   const all = (k: 'org' | 'bday' | 'address') => [...new Set(best.map(c => c[k]).filter(Boolean))]
   const [org, bday, address] = (['org', 'bday', 'address'] as const).map(all), names = [...new Set(list.map(c => c.name))].filter(n => nameKey(n) !== nameKey(main))
   const notes = [...new Set(best.flatMap(c => c.note ? [c.note] : []))]
-  return cleanContact({ name: main, phones: best.flatMap(c => c.phones), emails: best.flatMap(c => c.emails), org: org[0], bday: bday[0], address: address[0], sources: list.flatMap(c => c.sources), apart: list.flatMap(c => c.apart),
+  return cleanContact({ name: main, phones: best.flatMap(c => c.phones), emails: best.flatMap(c => c.emails), org: org[0], bday: bday[0], address: address[0], sources: list.flatMap(c => c.sources), apart: list.flatMap(c => c.apart), area: new Set(list.map(c => c.area)).size === 1 ? list[0].area : list.some(c => c.area === 'both') ? 'both' : list.map(c => c.area).find(Boolean) || '',
     note: [...notes, names.length && 'Also known as: ' + names.join(', '), org[1] && 'Also at: ' + org.slice(1).join('; '), bday[1] && 'Other birthday: ' + bday.slice(1).join(', '), address[1] && 'Other address: ' + address.slice(1).join('; ')].filter(Boolean).join('\n') })!
 }
 /** What to save when these come in. Somebody who is already here with the same details is not added again. */
-export const plan = (all: Contacts, incoming: Contact[], source: string, id: () => string) => {
+export const plan = (all: Contacts, incoming: Contact[], source: string, id: () => string, area = '') => {
   const save: Contacts = {}, at = new Map<string, string[]>()
   let known = 0
   const note = (i: string, c: Contact) => at.set(nameKey(c.name), [...at.get(nameKey(c.name)) || [], i])
@@ -159,7 +159,7 @@ export const plan = (all: Contacts, incoming: Contact[], source: string, id: () 
   for (const c of incoming) {
     const keys = keysOf(c), old = (at.get(nameKey(c.name)) || []).find(i => { const have = keysOf(save[i] || all[i]); return keys.every(k => have.includes(k)) && (keys.length || !have.length) })
     if (old) { known++; const o = save[old] || all[old], sources = [...new Set([...o.sources, source])]; if (sources.length !== o.sources.length) save[old] = { ...o, sources }; continue }
-    const n = id(); save[n] = { ...c, sources: [source] }; note(n, c)
+    const n = id(); save[n] = { ...c, sources: [source], area }; note(n, c)
   }
   return { save, known, fresh: Object.keys(save).filter(i => !all[i]).length }
 }

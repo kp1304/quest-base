@@ -5,13 +5,14 @@ import { computed } from 'vue'
 import Art from '@/components/Art.vue'
 import DoneButton from '@/components/DoneButton.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
+import { Badge } from '@/components/ui/badge'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item'
-import { cap, endText, isDone, isTermed, LINES, repeats, TYPE_NAME, when } from '@/lib/model'
+import { AREAS, cap, endText, isDone, isTermed, LINES, repeats, TYPE_NAME, when } from '@/lib/model'
 import { addressesOf, purposeOf, schedule } from '@/lib/purpose'
 import { openItem } from '@/lib/route'
-import { app, nameOf, toggleDone } from '@/lib/store'
+import { app, isHere, nameOf, sideOf, toggleDone } from '@/lib/store'
 
-const props = withDefaults(defineProps<{ item: Row, tick?: boolean, picture?: boolean, showType?: boolean, hideLine?: boolean, place?: boolean }>(), { place: false, tick: false, picture: false, showType: false, hideLine: false })
+const props = withDefaults(defineProps<{ item: Row, tick?: boolean, picture?: boolean, showType?: boolean, hideLine?: boolean, place?: boolean, showSide?: boolean }>(), { showSide: false, place: false, tick: false, picture: false, showType: false, hideLine: false })
 const detail = computed(() => {
   const v = props.item, on = nameOf(v.asset), steps = v.steps?.length ? `${v.steps.filter((s: any) => s.d).length} of ${v.steps.length} steps` : ''
   const parts = v.t === 'quest' ? [!props.hideLine && LINES[v.line], steps]
@@ -41,6 +42,7 @@ const place = computed(() => {
       <ItemDescription v-if="detail" class="line-clamp-none text-wrap">{{ detail }}</ItemDescription>
       <ItemDescription v-if="place" class="line-clamp-none text-xs text-wrap wrap-anywhere">{{ place }}</ItemDescription>
     </ItemContent>
+    <Badge v-if="showSide && !isHere(item)" variant="outline">{{ AREAS[sideOf(item)] }}</Badge>
     <ItemActions><slot><StatusBadge :item="item" /></slot></ItemActions>
   </Item>
 </template>

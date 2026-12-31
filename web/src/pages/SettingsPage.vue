@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { KeyRound, LogOut } from '@lucide/vue'
+import { KeyRound, LogOut, Monitor, Pencil, Smartphone } from '@lucide/vue'
 import { onMounted, ref, watch } from 'vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PasskeyDialog from '@/components/dialogs/PasskeyDialog.vue'
 import Section from '@/components/Section.vue'
+import AppDialog from '@/components/AppDialog.vue'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
-import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
+import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item'
+import { Input } from '@/components/ui/input'
+import { api } from '@/lib/api'
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { dayOf } from '@/lib/model'
+import { clock, dayOf } from '@/lib/model'
 import type { PasskeyList } from '@/lib/passkeys'
 import { canPasskey, listPasskeys, removePasskey } from '@/lib/passkeys'
 import { goTo } from '@/lib/route'
@@ -25,6 +29,12 @@ const remove = async (k: { id: string, name: string }) => {
   if (await confirm({ title: `Remove ${k.name}?`, text: 'It can no longer sign in, and every other device is signed out.', yes: 'Remove', danger: true }))
     removePasskey(k.id).then(j => { keys.value = j.passkeys; app.passkeys = j.passkeys.length; say('Passkey removed, and every other device is signed out.') }, fail)
 }
+interface Device { id: string, name: string, device: string, address: string, created_at: number, seen_at: number, mine: number }
+const devices = ref<Device[]>([]), renaming = ref<Device>(), label = ref('')
+const loadDevices = () => app.mode === 'server' && api({ op: 'sessions' }).then(l => devices.value = l, fail)
+onMounted(loadDevices); watch(() => app.mode, loadDevices)
+const rename = () => api({ op: 'session_name', id: renaming.value!.id, name: label.value }).then(l => { devices.value = l; renaming.value = undefined }, fail)
+const signOff = async (d: Device) => { if (await confirm({ title: `Sign out ${d.name || d.device}?`, text: 'It has to sign in again to open your base. Lost it? Then remove its passkey above as well.', yes: 'Sign out', danger: true })) api({ op: 'session_off', id: d.id }).then(l => { devices.value = l; say('That device is signed out.') }, fail) }
 const everywhere = async () => { if (await confirm({ title: 'Sign out on every device?', text: 'This one too. You then sign in again with a passkey, or your password and code.', yes: 'Sign out everywhere', danger: true })) signOut(true) }
 const paste = ref(''), error = ref('')
 const copy = () => navigator.clipboard.writeText(backup()).then(() => say('Copied everything.'), () => { paste.value = backup(); say('Copy the text from the box.') })
@@ -53,6 +63,15 @@ const loadBackup = () => { error.value = ''; try { restore(paste.value); paste.v
           <p v-if="!keys.length" class="px-2 py-2 text-muted-foreground">No passkeys yet.</p>
         </div>
       </Section>
+      <Section title="Signed-in devices" description="Everything that can open your base. Give each one a name you recognise.">
+        <div class="divided">
+          <Item v-for="d in devices" :key="d.id" size="sm" class="px-2">
+            <ItemMedia><component :is="/iPhone|iPad|Android/.test(d.device) ? Smartphone : Monitor" class="size-6 text-muted-foreground" /></ItemMedia>
+            <ItemContent class="min-w-0"><ItemTitle class="flex-wrap text-base wrap-anywhere">{{ d.name || d.device || 'Unknown device' }}<Badge v-if="d.mine" variant="success">This one</Badge></ItemTitle><ItemDescription class="line-clamp-none">{{ [d.name && d.device, d.mine ? '' : d.seen_at ? `last used ${clock(d.seen_at)}` : '', `signed in ${dayOf(d.created_at)}`, d.address.includes('.') && `from ${d.address}`].filter(Boolean).join(', ') }}</ItemDescription></ItemContent>
+            <ItemActions><Button size="icon" variant="ghost" :aria-label="`Rename ${d.name || d.device}`" @click="renaming = d; label = d.name"><Pencil /></Button><Button v-if="!d.mine" size="sm" variant="ghost" :aria-label="`Sign out ${d.name || d.device}`" @click="signOff(d)">Sign out</Button></ItemActions>
+          </Item>
+        </div>
+      </Section>
       <Section title="Sign out"><div class="flex flex-wrap gap-2 px-2"><Button variant="secondary" @click="signOut()"><LogOut />Sign out</Button><Button variant="destructive" @click="everywhere">Sign out on every device</Button></div></Section>
     </template>
     <Section title="Backup" description="Copy puts everything on your clipboard. Loading a backup adds its items, and overwrites ones with the same id.">
@@ -64,6 +83,10 @@ const loadBackup = () => { error.value = ''; try { restore(paste.value); paste.v
     </Section>
     </div>
     <p class="text-sm text-muted-foreground">Quest base version {{ version }}</p>
+    <AppDialog v-if="renaming" open title="Name this device" :description="renaming.device" @close="renaming = undefined">
+      <form id="device" @submit.prevent="rename"><Field class="gap-1.5"><FieldLabel for="device-name">Name</FieldLabel><Input id="device-name" v-model="label" maxlength="60" placeholder="infy, at work" autocomplete="off" /></Field></form>
+      <template #footer><Button type="submit" form="device">Save</Button><Button type="button" variant="secondary" @click="renaming = undefined">Cancel</Button></template>
+    </AppDialog>
     <PasskeyDialog v-if="ui.dialog === 'passkey'" @added="keys = $event.passkeys" />
   </div>
 </template>
