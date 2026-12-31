@@ -66,7 +66,7 @@ const command = computed(() => {
       </section>
 
       <CopyField v-if="!keysOf(id).length" :label="`${device.name} has no key known here. Make one there first, then scan it again`" text="ssh-keygen -t ed25519" />
-      <CopyField :key="command" :label="`Paste this on ${device.name}, as your normal user`" :text="command" :rows="5" />
+      <CopyField :key="command" :label="`Paste this on ${device.name}, as your normal user`" :text="command" />
       <p v-if="os === 'unix'" class="text-sm text-muted-foreground">Your own keys and settings there stay. Run it again after a change: it replaces only the list from Quest base, so unticked devices lose access.</p>
     </template>
     <template #footer><Button type="button" variant="secondary" @click="closeDialog">Close</Button></template>

@@ -5,6 +5,7 @@ import CopyField from '@/components/CopyField.vue'
 import DoneButton from '@/components/DoneButton.vue'
 import FilterBar from '@/components/FilterBar.vue'
 import Meter from '@/components/Meter.vue'
+import StoreLink from '@/components/StoreLink.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 
@@ -26,3 +27,4 @@ export const Meters: StoryObj = {
   render: () => ({ components: { Meter }, template: `<div class="grid max-w-md gap-4 rounded-lg bg-card p-4"><Meter :value="60" :segments="5" label="Steps done" /><Meter :value="45" tone="shelf" label="Disk used" /><Meter :value="94" tone="destructive" label="Disk nearly full" /></div>` }),
 }
 export const Copy: StoryObj = { render: () => ({ components: { CopyField }, template: `<CopyField label="Address" text="https://quest.example.com" class="max-w-md" />` }) }
+export const Stores: StoryObj = { render: () => ({ components: { StoreLink }, template: `<div class="flex flex-wrap gap-3"><StoreLink href="#" icon="apple" note="iPhone, from the" store="App Store" /><StoreLink href="#" icon="play" note="Android, from" store="Google Play" /><StoreLink href="#" icon="browser" note="Brave, Chrome or Edge" store="Chrome Web Store" /><StoreLink href="#" icon="download" note="Download" store="ActivityWatch" /></div>` }) }

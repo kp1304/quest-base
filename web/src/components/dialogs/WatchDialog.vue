@@ -3,6 +3,7 @@
 import { computed, onMounted, ref } from 'vue'
 import AppDialog from '@/components/AppDialog.vue'
 import CopyField from '@/components/CopyField.vue'
+import StoreLink from '@/components/StoreLink.vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldLabel } from '@/components/ui/field'
@@ -40,19 +41,24 @@ const choose = async (v: string, again = false) => {
       <p v-if="one && one.version < HELPER_VERSION">The helper on {{ one.host }} is older. It updates by itself within half an hour if you turned that on. Otherwise use Connect a computer there again.</p>
       <template v-else>
         <ol class="grid list-decimal gap-4 pl-5">
-          <li>Install ActivityWatch on {{ host }} from <a href="https://activitywatch.net/downloads/" target="_blank" rel="noopener" class="underline underline-offset-4">activitywatch.net</a>, start it, and let it start with the computer. It keeps its record there.</li>
+          <li>Install ActivityWatch on {{ host }}, start it, and let it start with the computer. It keeps its record there.
+            <div class="mt-2 flex flex-wrap gap-3"><StoreLink href="https://activitywatch.net/downloads/" icon="download" note="Download" store="ActivityWatch" /></div>
+          </li>
           <li class="grid gap-3">
             <label class="flex items-start gap-3"><Checkbox v-model="titles" class="mt-1" /><span class="min-w-0">Include window and browser tab names<span class="block text-sm text-muted-foreground">They show what the time was for. They can also show private things, such as a mail subject. Private browser windows are left out.</span></span></label>
-            <CopyField :key="command(titles ? 'titles' : 'on')" :label="`Paste this on ${host}, as your normal user`" :text="command(titles ? 'titles' : 'on')" :rows="2" />
+            <CopyField :key="command(titles ? 'titles' : 'on')" :label="`Paste this on ${host}, as your normal user`" :text="command(titles ? 'titles' : 'on')" />
           </li>
-          <li v-if="titles">For YouTube channel names, add ActivityWatch's extension to each browser you use there: <a href="https://chromewebstore.google.com/detail/activitywatch-web-watcher/nglaklhklhcoonedhgnpgddginnjdadi" target="_blank" rel="noopener" class="underline underline-offset-4">Brave, Chrome or Edge</a>, or <a href="https://addons.mozilla.org/firefox/addon/aw-watcher-web/" target="_blank" rel="noopener" class="underline underline-offset-4">Firefox</a>. Only YouTube addresses leave that computer, and YouTube is asked once who made each video.<span v-if="videos" class="block text-sm text-muted-foreground">{{ videos }} videos known so far.</span></li>
+          <li v-if="titles">For YouTube channel names, add its extension to each browser you use on {{ host }}. Open this page in that browser first.
+            <div class="mt-2 flex flex-wrap gap-3"><StoreLink href="https://chromewebstore.google.com/detail/activitywatch-web-watcher/nglaklhklhcoonedhgnpgddginnjdadi" icon="browser" note="Brave, Chrome or Edge" store="Chrome Web Store" /><StoreLink href="https://addons.mozilla.org/firefox/addon/aw-watcher-web/" icon="browser" note="Firefox" store="Firefox Add-ons" /></div>
+            <p class="mt-2 text-sm text-muted-foreground">Only YouTube addresses leave that computer, and YouTube is asked once who made each video.<template v-if="videos"> {{ videos }} videos known so far.</template></p>
+          </li>
         </ol>
-        <CopyField :key="command('off')" label="To stop, paste this there" :text="command('off')" :rows="2" />
+        <CopyField :key="command('off')" label="To stop, paste this there" :text="command('off')" />
       </template>
       <section v-if="sorter" class="grid gap-3 border-t pt-4">
         <h3 class="font-bold">Let your own AI explain the names</h3>
         <p class="text-sm text-muted-foreground">It adds the site, a few words on what it was about, and a group. Names go to that computer only. It works in small batches while nobody has used that computer for 5 minutes and no Steam game is open, and each batch is forgotten afterwards.</p>
-        <p v-if="!models.length">No AI is connected yet. Install Ollama with a model on a connected computer, and it shows up here.</p>
+        <div v-if="!models.length" class="grid justify-items-start gap-3"><p>No AI is connected yet. Install Ollama with a model on a connected computer, and it shows up here.</p><StoreLink href="https://ollama.com/download" icon="download" note="Download" store="Ollama" /></div>
         <template v-else>
           <Field class="gap-1.5"><FieldLabel for="sorter">Model</FieldLabel><NativeSelect id="sorter" :model-value="sorter.model ? `${sorter.host}|${sorter.model}` : ''" @update:model-value="choose(String($event || ''))"><option value="">Off</option><option v-for="m in models" :key="m.value" :value="m.value">{{ m.name }}</option></NativeSelect></Field>
           <div v-if="sorter.model" class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm"><span role="status">{{ sorter.done }} names explained, {{ sorter.waiting }} waiting.</span><Button v-if="sorter.done" type="button" size="sm" variant="ghost" @click="choose(`${sorter.host}|${sorter.model}`, true)">Start over</Button></div>

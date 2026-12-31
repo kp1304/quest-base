@@ -22,8 +22,8 @@ onUnmounted(() => waitForComputer(0))
 
 <template>
   <AppDialog :open="!!sh" title="Connect or update a computer" description="Run one of these on that computer, as your normal user. The command works once, for 15 minutes." @close="closeDialog">
-    <CopyField label="Linux or Mac, in a terminal" :text="sh" :rows="4" />
-    <CopyField label="Windows, in PowerShell" :text="ps" :rows="4" />
+    <CopyField label="Linux or Mac, in a terminal" :text="sh" />
+    <CopyField label="Windows, in PowerShell" :text="ps" />
     <p class="text-sm text-muted-foreground" role="status">Waiting for it to connect. This window closes by itself.</p>
     <template #footer><Button type="button" variant="secondary" @click="closeDialog">Close</Button></template>
   </AppDialog>

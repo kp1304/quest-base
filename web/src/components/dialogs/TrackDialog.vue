@@ -3,6 +3,7 @@
 import { computed, onMounted, ref } from 'vue'
 import AppDialog from '@/components/AppDialog.vue'
 import CopyField from '@/components/CopyField.vue'
+import StoreLink from '@/components/StoreLink.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
@@ -35,10 +36,12 @@ const remove = async (t: Tracker) => { if (await confirm({ title: `Delete ${t.na
   <AppDialog open :title="address ? `Set up ${who}` : 'Phones that report where they are'" :description="address ? 'Do this on the phone. Open this page there too, so you can copy.' : 'They use OwnTracks, a free app. It sends its position here and to nobody else, and only after you moved a fair bit, so it is light on the battery.'" @close="closeDialog">
     <template v-if="address">
       <ol class="grid list-decimal gap-3 pl-5">
-        <li>Install <b>OwnTracks</b> from the App Store or Play Store, open it, and allow notifications if it asks.</li>
+        <li>On the phone, install <b>OwnTracks</b>, open it, and allow notifications if it asks.
+          <div class="mt-2 flex flex-wrap gap-3"><StoreLink href="https://apps.apple.com/app/id692424691" icon="apple" note="iPhone, from the" store="App Store" /><StoreLink href="https://play.google.com/store/apps/details?id=org.owntracks.android" icon="play" note="Android, from" store="Google Play" /></div>
+        </li>
         <li>Open its settings. On iPhone, press the <b>i</b> at the top left, then <b>Settings</b>. On Android, open the menu, then <b>Preferences</b> and <b>Connection</b>.</li>
         <li>Set <b>Mode</b> to <b>HTTP</b>.</li>
-        <li>Paste this as the <b>URL</b> (on Android it can be called <b>Host</b>).<CopyField class="mt-2" label="Address, shown only now" :text="address" :rows="3" /></li>
+        <li>Paste this as the <b>URL</b> (on Android it can be called <b>Host</b>).<CopyField class="mt-2" label="Address, shown only now" :text="address" /></li>
         <li>Allow its location <b>Always</b>. On iPhone: the Settings app, Privacy, Location Services, OwnTracks, <b>Always</b>, with <b>Precise Location</b> on. This is asked once.</li>
         <li>Keep the mode on the map screen on <b>Significant</b>. <b>Move</b> is more exact, but uses a lot of battery.</li>
         <li>Press the send button on the map once. The first place shows up here within a minute.</li>
