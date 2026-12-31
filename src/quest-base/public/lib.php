@@ -12,6 +12,7 @@ function out(int $code, mixed $body): never
     http_response_code($code);
     header('Content-Type: application/json');
     header('Cache-Control: no-store');
+    header('X-Quest-Version: ' . (int) @file_get_contents(__DIR__ . '/../VERSION')); // so an open page notices an update
     echo json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }

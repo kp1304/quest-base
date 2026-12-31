@@ -19,7 +19,7 @@ export interface Helper { host: string, models: string[], seen: number, version:
 export interface Job { id: number, host: string, label: string, status: string }
 export interface ModelGroup { label: string, models: { value: string, name: string }[] }
 
-const LS = 'quest-base-v1', VERSION: number = +__APP_VERSION__
+const LS = 'quest-base-v1'
 export const HELPER_VERSION = 17
 export const app = reactive({
   mode: '' as '' | 'server' | 'claude' | 'browser', ready: false, problem: '',
@@ -75,7 +75,30 @@ export const say = (message: string, list: string[] = [], canUndo = false) => to
 })
 /** Like say, for things that are not items and know how to undo themselves. */
 export const sayUndo = (message: string, back?: () => void) => toast(message, { duration: 10000, action: back ? { label: 'Undo', onClick: back } : undefined })
-export const fail = (x: any) => toast.error(x?.message || String(x))
+export const fail = (x: any) => {
+  // This page is older than the server, so it may not understand an answer. Reloading solves that.
+  if (newer && x instanceof TypeError) return void console.warn(x)
+  toast.error(x?.message || String(x))
+}
+
+/* updates: a page that stays open keeps running the old version, so it loads the new one by itself, */
+/* or asks first when that could lose something */
+let newer = 0, told = false
+const typed = new Set<HTMLInputElement | HTMLTextAreaElement>()
+addEventListener('input', e => { const x = e.target; if (x instanceof HTMLTextAreaElement || x instanceof HTMLInputElement && !/^(checkbox|radio|range|date)$/.test(x.type)) typed.add(x) }, true)
+const unsaved = () => !!ui.dialog || panelOpen() || pend > 0 || [...typed].some(x => x.isConnected && x.value) || !dispatchEvent(new Event('beforeunload', { cancelable: true }))
+api.onNewer = version => {
+  newer = version
+  let tried = true // once by itself, so it can never go round in circles
+  try { tried = sessionStorage.getItem('v') === String(version) } catch {}
+  if (!tried && !unsaved()) {
+    try { sessionStorage.setItem('v', String(version)) } catch {}
+    return location.reload()
+  }
+  if (told) return
+  told = true
+  toast('Quest base was updated', { id: 'newer', description: 'Reload to use the new version. Finish what you are typing first.', duration: Infinity, action: { label: 'Reload', onClick: () => location.reload() } })
+}
 
 /* writing: one document per item */
 const write = (id: string, v: Item | null) => {
@@ -247,11 +270,6 @@ export const sync = async () => {
     if (JSON.stringify(app.helpers) !== JSON.stringify(j.helpers)) app.helpers = j.helpers
     app.phones = j.phones || []; app.sick = j.sick || []; app.standby = j.standby || null; app.passkeys = canPasskey() ? j.passkeys : -1
     setModels(app.helpers.filter(h => h.models.length).map(h => ({ label: h.host + (h.online ? '' : ' (offline)'), models: h.models.map(m => ({ value: h.host + '|' + m, name: m })) })), 'No AI computer connected')
-    if (VERSION && j.version > VERSION && !ui.dialog && !panelOpen()) {
-      let done = true
-      try { done = sessionStorage.getItem('v') === String(j.version); sessionStorage.setItem('v', j.version) } catch {}
-      if (!done) return location.reload()
-    }
     if (j.contacts_due?.length) followContacts(j.contacts_due)
     if (joining) {
       const h = app.helpers.find(x => x.online && x.paired >= joining)
@@ -268,13 +286,13 @@ export const sync = async () => {
   finally { asking = false }
 }
 /** Known machines update on their own. A new one waits until somebody says which gear it is. */
-const told = new Set<string>()
+const known = new Set<string>()
 const inbox = () => {
   for (const x of rows('scan')) {
     try {
       const j = readScan(x.data), a = gear.value.find(v => v.host === String(j.host).toLowerCase())
       if (a) { for (const [i, v] of [...scanEdits(app.items, j, a.id), [x.id, null] as Edit]) write(i, v); say(`Updated ${a.name} from its latest scan.`) }
-      else if (!told.has(x.id)) { told.add(x.id); toast(`New scan from ${j.host}.`, { duration: 20000, action: { label: 'Choose gear', onClick: () => openDialog('scan', x.id) } }) }
+      else if (!known.has(x.id)) { known.add(x.id); toast(`New scan from ${j.host}.`, { duration: 20000, action: { label: 'Choose gear', onClick: () => openDialog('scan', x.id) } }) }
     }
     catch { write(x.id, null) }
   }
