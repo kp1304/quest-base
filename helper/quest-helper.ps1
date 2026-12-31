@@ -545,33 +545,59 @@ function Get-SshKey { # the key to renew: the one from last time, or the first n
 function Get-Body([string]$f) { if ((Test-Path $f) -and "$(Get-Content $f -TotalCount 1)" -match '^([a-z0-9@.-]+ [A-Za-z0-9+/=]+)') { $Matches[1] } }
 function Get-SshPlace([string]$name) { $h = @{}; foreach ($l in (Invoke-Exe 'ssh' "-G $name").text -split "`r?`n") { $k, $v = $l -split ' ', 2; if ($k -and -not $h.ContainsKey($k)) { $h[$k] = $v } }; $h }
 # Runs a script on another computer, with one certain key and none of the others.
-function Invoke-With([string]$key, [string]$name, [string]$script) {
+# With $win it is a script for Windows, which has no sh. Code 255 means ssh itself failed.
+function Invoke-With([string]$key, [string]$name, [string]$script, [bool]$win) {
   $g = Get-SshPlace $name; $none = Join-Path $dir 'ssh-none'; if (-not (Test-Path $none)) { [IO.File]::WriteAllText($none, '') }
   $more = ''; foreach ($o in 'ProxyJump', 'ProxyCommand', 'HostKeyAlias') { $v = $g[$o.ToLower()]; if ($v -and $v -ne 'none') { $more += " -o `"$o=$($v -replace '"', '\"')`"" } }
-  $code = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($script -replace "`r", '')))
-  (Invoke-Exe 'ssh' "-n -F `"$none`" -i `"$key`" -l `"$($g.user)`" -p $($g.port) -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o PreferredAuthentications=publickey -o ConnectTimeout=8 -o ServerAliveInterval=5 -o LogLevel=ERROR$more `"$($g.hostname)`" `"echo $code | base64 -d | sh`"").text
+  $script = $script -replace "`r", ''
+  $run = if ($win) { "powershell.exe -NoProfile -NonInteractive -EncodedCommand $([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ProgressPreference='SilentlyContinue';$script")))" } else { "echo $([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($script))) | base64 -d | sh" }
+  Invoke-Exe 'ssh' "-n -F `"$none`" -i `"$key`" -l `"$($g.user)`" -p $($g.port) -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o PreferredAuthentications=publickey -o ConnectTimeout=8 -o ServerAliveInterval=5 -o LogLevel=ERROR$more `"$($g.hostname)`" `"$run`""
 }
 function Test-Opens([string]$key, [string]$name) { # 0 it opens, 1 no answer, 2 it answers but refuses this key, 3 its own identity is not known here
-  switch -Regex (Invoke-With $key $name 'echo quest-opens') { 'quest-opens' { return 0 } 'Permission denied|Too many authentication' { return 2 } 'Host key verification failed|IDENTIFICATION HAS CHANGED' { return 3 } }
+  $said = Invoke-With $key $name 'echo quest-opens'
+  switch -Regex ($said.text) { 'quest-opens' { return 0 } 'Permission denied|Too many authentication' { return 2 } 'Host key verification failed|IDENTIFICATION HAS CHANGED' { return 3 } }
+  if ($said.code -ne 255 -and (Invoke-With $key $name 'echo quest-opens' $true).text -match 'quest-opens') { return 0 }
   1
 }
 # Both scripts work on a copy and then put it in place at once, so a full disk or a lost connection breaks nothing.
-function Get-PutIn([string]$o, [string]$n) { "o='$o'; n='$n'`n" + @'
+$notWin = 'case $(uname) in MINGW*|MSYS*|CYGWIN*) exit 1;; esac' # sh on Windows does not see every list there
+function Get-PutIn([string]$o, [string]$n) { "o='$o'; n='$n'`n$notWin`n" + @'
 cd "$HOME/.ssh" || exit 1; f=authorized_keys; [ -f $f ] && [ ! -L $f ] || exit 1; grep -qF "$o" $f || exit 1
 grep -qF "$n" $f || { cp -p $f $f.quest && awk -v o="$o" -v n="$n" '{print} i=index($0,o){if($0!~/^[ \t]*#/)print substr($0,1,i-1) n substr($0,i+length(o))}' $f > $f.quest && grep -qF "$n" $f.quest && [ "$(wc -l < $f.quest)" -ge "$(wc -l < $f)" ] && mv -f $f.quest $f || { rm -f $f.quest; exit 1; }; }
 echo quest-in
 '@ }
-function Get-TakeOut([string]$o, [string]$n) { "o='$o'; n='$n'`n" + @'
+function Get-TakeOut([string]$o, [string]$n) { "o='$o'; n='$n'`n$notWin`n" + @'
 cd "$HOME/.ssh" || exit 1; f=authorized_keys; [ -f $f ] && [ ! -L $f ] && grep -qF "$n" $f || exit 1
 if grep -qF "$o" $f; then cp -p $f $f.quest && { grep -vF "$o" $f > $f.quest; grep -qF "$n" $f.quest; } && mv -f $f.quest $f || { rm -f $f.quest; exit 1; }; fi
 echo quest-out
 '@ }
+# The same two steps for Windows, where administrators have a list of their own. It writes in the file itself, because
+# Windows refuses a list with another owner or other rights. A copy lies next to it until that went well.
+function Get-WinList([int]$put, [string]$o, [string]$n) { "`$put=$put;`$o='$o';`$n='$n';`$ok=0;`$bad=0;`$e=[Text.Encoding]::GetEncoding(28591)`n" + @'
+foreach($f in "$env:ProgramData\ssh\administrators_authorized_keys","$env:USERPROFILE\.ssh\authorized_keys"){
+try{$t=[IO.File]::ReadAllText($f,$e)}catch{continue}
+$l=$t -split '\r?\n';$h=@($l|?{$_ -notmatch '^\s*#'});$io=@($h|?{$_.Contains($o)}).Count;$in=@($h|?{$_.Contains($n)}).Count
+if(!$io){if($in){$ok++};continue}
+if($put){if($in){$ok++;continue};$w=@($l|%{$_;if($_ -notmatch '^\s*#' -and $_.Contains($o)){$_.Replace($o,$n)}})}else{if(!$in){$bad++;continue};$w=@($l|?{!$_.Contains($o)})}
+$b="$f.quest";$s=$null
+try{if([int][IO.File]::GetAttributes($f) -band 1024){throw 'link'}
+[IO.File]::Copy($f,$b,$true);$d=$e.GetBytes(($w -join $(if($t.Contains("`r`n")){"`r`n"}else{"`n"})))
+try{$s=[IO.File]::Open($f,'Open','Write','Read');$s.Write($d,0,$d.Length);$s.SetLength($d.Length);$s.Close()}catch{if($s){$s.Close();[IO.File]::WriteAllBytes($f,[IO.File]::ReadAllBytes($b))};throw}
+[IO.File]::Delete($b);$ok++}catch{$bad++}}
+if($ok -and !$bad){'quest-'+$(if($put){'in'}else{'out'})}
+'@ }
+function Set-HostKey([bool]$in, [string]$key, [string]$name, [string]$old, [string]$new) { # true when the new key is in, or the old one out
+  $word = if ($in) { 'quest-in' } else { 'quest-out' }
+  $said = Invoke-With $key $name $(if ($in) { Get-PutIn $old $new } else { Get-TakeOut $old $new })
+  if ($said.text -match "(?m)^$word\r?$") { return $true }
+  $said.code -ne 255 -and (Invoke-With $key $name (Get-WinList ([int]$in) $old $new) $true).text -match "(?m)^$word\r?$"
+}
 function Move-SshHost([string]$name, [string]$oldFile, [string]$newFile, [string]$old, [string]$new) { # 0 done, 1 no answer, 2 the new key could not be put in, 3 it refuses both keys
   if ((Test-Opens $newFile $name) -ne 0) {
     $was = Test-Opens $oldFile $name; if ($was -eq 2) { return 3 } elseif ($was -ne 0) { return 1 }
-    if ((Invoke-With $oldFile $name (Get-PutIn $old $new)) -notmatch 'quest-in' -or (Test-Opens $newFile $name) -ne 0) { return 2 }
+    if (-not (Set-HostKey $true $oldFile $name $old $new) -or (Test-Opens $newFile $name) -ne 0) { return 2 }
   }
-  if ((Invoke-With $newFile $name (Get-TakeOut $old $new)) -notmatch 'quest-out' -or (Test-Opens $newFile $name) -ne 0) { return 2 }
+  if (-not (Set-HostKey $false $newFile $name $old $new) -or (Test-Opens $newFile $name) -ne 0) { return 2 }
   0
 }
 function Get-SshHosts { # the names in your SSH settings, without patterns
@@ -611,15 +637,17 @@ function Update-SshKey([bool]$auto, [string[]]$names) {
   if ((Invoke-Exe 'ssh-keygen' "-q -t ed25519 -N `"`" -C `"$note`" -f `"$new`"").code -ne 0) { return 'ssh-keygen could not make a new key. Nothing was changed.' }
   $fresh = Get-Body "$new.pub"; if (-not $fresh) { return 'ssh-keygen did not make a normal key. Nothing was changed.' }
   # First everywhere in, and tried. Nothing old is gone until this went well on at least one computer.
-  foreach ($x in $open) { if ((Invoke-With $key $x (Get-PutIn $old $fresh)) -match 'quest-in' -and (Test-Opens $new $x) -eq 0) { $good += $x } else { $left += $x; Write-Host "  ${x}: could not put the new key in" } }
+  foreach ($x in $open) { if ((Set-HostKey $true $key $x $old $fresh) -and (Test-Opens $new $x) -eq 0) { $good += $x } else { $left += $x; Write-Host "  ${x}: could not put the new key in" } }
   if (-not $good.Count) { Remove-Item $new, "$new.pub"; return 'The new key did not work anywhere, so it is gone again and your old one stays.' }
-  # Swap here. Both keys are offered from now on, so what this does not know about still opens.
+  # Swap here. Both keys are offered from now on, so what this does not know about still opens. Everything is on
+  # the list until it is done, so nothing is forgotten when this stops halfway.
+  [IO.File]::WriteAllLines($sshTodo, [string[]]($good + $left)); Set-Content $sshUsed $key
   Move-Item $key "$key.old"; Move-Item "$key.pub" "$key.pub-old"; Move-Item $new $key; Move-Item "$new.pub" "$key.pub"
   $ids = @($key, "$key.old") + @('id_ed25519', 'id_ecdsa', 'id_rsa' | ForEach-Object { Join-Path $sshDir $_ }) | Where-Object { Test-Path $_ } | Select-Object -Unique | ForEach-Object { "IdentityFile `"$($_ -replace '\\', '/')`"" }
   [IO.File]::WriteAllLines((Join-Path $sshDir 'quest-renew'), [string[]](@('# Written by the Quest base helper. It goes away with: ssh-forget') + $ids)); Reset-SshConfig $true
-  Set-Content $sshUsed $key; Remove-Item $sshTodo -ErrorAction SilentlyContinue; try { Invoke-Exe 'ssh-add' "-d `"$key.old`"" 5 | Out-Null } catch { }
+  try { Invoke-Exe 'ssh-add' "-d `"$key.old`"" 5 | Out-Null } catch { }
   foreach ($x in $good) { if ((Move-SshHost $x "$key.old" $key $old $fresh) -eq 0) { Write-Host "  ${x}: new key works, old one is gone" } else { $left += $x } }
-  if ($left.Count) { [IO.File]::WriteAllLines($sshTodo, [string[]]$left) }
+  if ($left.Count) { [IO.File]::WriteAllLines($sshTodo, [string[]]$left) } else { Remove-Item $sshTodo -ErrorAction SilentlyContinue }
   ''; Show-Ssh
 }
 function Complete-Ssh { # the computers that were off

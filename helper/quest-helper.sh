@@ -281,34 +281,68 @@ ssh_key() { # the key to renew: the one from last time, or the first normal one
   for k in id_ed25519 id_ecdsa id_rsa; do [ -f "$S/$k" ] && [ -f "$S/$k.pub" ] && { echo "$S/$k"; return; }; done
 }
 body() { awk '{print $1" "$2;exit}' "$1" 2>/dev/null | grep -xE '[a-z0-9@.-]+ [A-Za-z0-9+/=]+'; }
-# Runs a script on another computer, with one certain key and none of the others.
-ssh_with() { # KEY HOST SCRIPT
+# Runs a command on another computer, with one certain key and none of the others. 255 means ssh itself failed.
+ssh_run() { # KEY HOST COMMAND
   g=$(ssh -G "$2" 2>/dev/null) || return 1; opt() { printf '%s\n' "$g" | sed -n "s/^$1 //p" | head -n 1; }
   set -- "$1" "$2" "$3" -F /dev/null -i "$1" -l "$(opt user)" -p "$(opt port)" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o PreferredAuthentications=publickey -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o ControlPath=none -o LogLevel=ERROR
   for o in ProxyJump ProxyCommand HostKeyAlias UserKnownHostsFile; do x=$(opt "$(printf %s $o | tr 'A-Z' 'a-z')"); case $x in ''|none) ;; *) set -- "$@" -o "$o=$x";; esac; done
-  h=$(opt hostname); code=$(printf %s "$3" | base64 | tr -d '\n'); shift 3
-  ssh -n "$@" "$h" "echo $code | base64 -d | sh" 2>&1
+  h=$(opt hostname); run=$3; shift 3
+  ssh -n "$@" "$h" "$run" 2>&1
+}
+ssh_with() { ssh_run "$1" "$2" "echo $(printf %s "$3" | base64 | tr -d '\n') | base64 -d | sh"; } # KEY HOST SCRIPT
+ssh_win() { # KEY HOST SCRIPT: the same for Windows, which has no sh. This way of passing it on needs no quotes.
+  # Two bytes per letter: fold puts a line end after each one, and that becomes the zero.
+  code=$({ printf %s "\$ProgressPreference='SilentlyContinue';$3" | tr '\n' '\r' | fold -b -w1; echo; } | tr '\n' '\0' | base64 | tr -d '\n')
+  ssh_run "$1" "$2" "powershell.exe -NoProfile -NonInteractive -EncodedCommand $code" | tr -d '\r'
 }
 OPENS='echo quest-opens'
 opens() { # 0 it opens, 1 no answer, 2 it answers but refuses this key, 3 its own identity is not known here
-  case $(ssh_with "$1" "$2" "$OPENS") in *quest-opens*) return 0;; *'Permission denied'*|*'Too many authentication'*) return 2;; *'Host key verification failed'*|*'IDENTIFICATION HAS CHANGED'*) return 3;; esac; return 1
+  said=$(ssh_with "$1" "$2" "$OPENS"); how=$?
+  case $said in *quest-opens*) return 0;; *'Permission denied'*|*'Too many authentication'*) return 2;; *'Host key verification failed'*|*'IDENTIFICATION HAS CHANGED'*) return 3;; esac
+  [ $how != 255 ] && case $(ssh_win "$1" "$2" "$OPENS") in *quest-opens*) return 0;; esac; return 1
 }
 # Both scripts work on a copy and then put it in place at once, so a full disk or a lost connection breaks nothing.
+NOT_WIN='case $(uname) in MINGW*|MSYS*|CYGWIN*) exit 1;; esac' # sh on Windows does not see every list there
 put_in() { # OLD NEW: every line with the old key is repeated with the new one, with the same limits
-  printf '%s\n' "o='$1'; n='$2'" 'cd "$HOME/.ssh" || exit 1; f=authorized_keys; [ -f $f ] && [ ! -L $f ] || exit 1; grep -qF "$o" $f || exit 1' \
+  printf '%s\n' "o='$1'; n='$2'" "$NOT_WIN" 'cd "$HOME/.ssh" || exit 1; f=authorized_keys; [ -f $f ] && [ ! -L $f ] || exit 1; grep -qF "$o" $f || exit 1' \
     'grep -qF "$n" $f || { cp -p $f $f.quest && awk -v o="$o" -v n="$n" '"'"'{print} i=index($0,o){if($0!~/^[ \t]*#/)print substr($0,1,i-1) n substr($0,i+length(o))}'"'"' $f > $f.quest && grep -qF "$n" $f.quest && [ "$(wc -l < $f.quest)" -ge "$(wc -l < $f)" ] && mv -f $f.quest $f || { rm -f $f.quest; exit 1; }; }' 'echo quest-in'
 }
 take_out() { # OLD NEW
-  printf '%s\n' "o='$1'; n='$2'" 'cd "$HOME/.ssh" || exit 1; f=authorized_keys; [ -f $f ] && [ ! -L $f ] && grep -qF "$n" $f || exit 1' \
+  printf '%s\n' "o='$1'; n='$2'" "$NOT_WIN" 'cd "$HOME/.ssh" || exit 1; f=authorized_keys; [ -f $f ] && [ ! -L $f ] && grep -qF "$n" $f || exit 1' \
     'if grep -qF "$o" $f; then cp -p $f $f.quest && { grep -vF "$o" $f > $f.quest; grep -qF "$n" $f.quest; } && mv -f $f.quest $f || { rm -f $f.quest; exit 1; }; fi' 'echo quest-out'
+}
+# The same two steps for Windows, where administrators have a list of their own. It writes in the file itself, because
+# Windows refuses a list with another owner or other rights. A copy lies next to it until that went well.
+win_list() { # 1|0 OLD NEW: 1 puts the new key in, 0 takes the old one out
+  printf '%s\n' "\$put=$1;\$o='$2';\$n='$3';\$ok=0;\$bad=0;\$e=[Text.Encoding]::GetEncoding(28591)"; cat <<'WIN'
+foreach($f in "$env:ProgramData\ssh\administrators_authorized_keys","$env:USERPROFILE\.ssh\authorized_keys"){
+try{$t=[IO.File]::ReadAllText($f,$e)}catch{continue}
+$l=$t -split '\r?\n';$h=@($l|?{$_ -notmatch '^\s*#'});$io=@($h|?{$_.Contains($o)}).Count;$in=@($h|?{$_.Contains($n)}).Count
+if(!$io){if($in){$ok++};continue}
+if($put){if($in){$ok++;continue};$w=@($l|%{$_;if($_ -notmatch '^\s*#' -and $_.Contains($o)){$_.Replace($o,$n)}})}else{if(!$in){$bad++;continue};$w=@($l|?{!$_.Contains($o)})}
+$b="$f.quest";$s=$null
+try{if([int][IO.File]::GetAttributes($f) -band 1024){throw 'link'}
+[IO.File]::Copy($f,$b,$true);$d=$e.GetBytes(($w -join $(if($t.Contains("`r`n")){"`r`n"}else{"`n"})))
+try{$s=[IO.File]::Open($f,'Open','Write','Read');$s.Write($d,0,$d.Length);$s.SetLength($d.Length);$s.Close()}catch{if($s){$s.Close();[IO.File]::WriteAllBytes($f,[IO.File]::ReadAllBytes($b))};throw}
+[IO.File]::Delete($b);$ok++}catch{$bad++}}
+if($ok -and !$bad){'quest-'+$(if($put){'in'}else{'out'})}
+WIN
+}
+key_in() { # KEY HOST OLD NEW
+  said=$(ssh_with "$1" "$2" "$(put_in "$3" "$4")"); how=$?; printf '%s\n' "$said" | grep -qx quest-in && return 0
+  [ $how != 255 ] && ssh_win "$1" "$2" "$(win_list 1 "$3" "$4")" | grep -qx quest-in
+}
+key_out() { # KEY HOST OLD NEW
+  said=$(ssh_with "$1" "$2" "$(take_out "$3" "$4")"); how=$?; printf '%s\n' "$said" | grep -qx quest-out && return 0
+  [ $how != 255 ] && ssh_win "$1" "$2" "$(win_list 0 "$3" "$4")" | grep -qx quest-out
 }
 # One computer: 0 done, 1 it cannot be reached now, 2 the new key could not be put in, 3 it refuses both keys.
 move_host() { # HOST OLDFILE NEWFILE OLD NEW
   if ! opens "$3" "$1"; then
     opens "$2" "$1" || { [ $? = 2 ] && return 3; return 1; }
-    ssh_with "$2" "$1" "$(put_in "$4" "$5")" | grep -qx quest-in && opens "$3" "$1" || return 2
+    key_in "$2" "$1" "$4" "$5" && opens "$3" "$1" || return 2
   fi
-  ssh_with "$3" "$1" "$(take_out "$4" "$5")" | grep -qx quest-out && opens "$3" "$1" || return 2
+  key_out "$3" "$1" "$4" "$5" && opens "$3" "$1" || return 2
 }
 ssh_hosts() { # the names in your SSH settings, without patterns
   cat "$S/config" "$S"/*.conf "$S"/config.d/* 2>/dev/null | awk 'tolower($1)=="host"{for(i=2;i<=NF;i++)if($i!~/[*?!"]/)print $i}' | grep -E '^[A-Za-z0-9_][A-Za-z0-9_.@:-]*$' | sort -u
@@ -337,18 +371,20 @@ ssh_renew() { # auto|"" [user@host ...]
   done_=""; left="$shut"
   # First everywhere in, and tried. Nothing old is gone until this went well on at least one computer.
   for x in $open; do
-    if ssh_with "$key" "$x" "$(put_in "$old" "$fresh")" | grep -qx quest-in && opens "$new" "$x"; then done_="$done_ $x"; else left="$left $x"; echo "  $x: could not put the new key in"; fi
+    if key_in "$key" "$x" "$old" "$fresh" && opens "$new" "$x"; then done_="$done_ $x"; else left="$left $x"; echo "  $x: could not put the new key in"; fi
   done
   if [ -z "$done_" ]; then rm -f "$new" "$new.pub"; echo "The new key did not work anywhere, so it is gone again and your old one stays."; return 1; fi
   if [ -f "$S/authorized_keys" ] && grep -qF "$old" "$S/authorized_keys"; then sh -c "$(put_in "$old" "$fresh")" >/dev/null && sh -c "$(take_out "$old" "$fresh")" >/dev/null; fi
-  # Swap here. Both keys are offered from now on, so what this does not know about still opens.
+  # Swap here. Both keys are offered from now on, so what this does not know about still opens. Everything is on
+  # the list until it is done, so nothing is forgotten when this stops halfway.
+  printf '%s\n' $done_ $left > "$todo"; echo "$key" > "$used"
   mv "$key" "$key.old" && mv "$key.pub" "$key.pub-old" && mv "$new" "$key" && mv "$new.pub" "$key.pub" || { echo "Could not move the files in $S. Your old key is $key.old or $key."; return 1; }
   { echo "# Written by the Quest base helper. It goes away with: ssh forget"; for k in "$key" "$key.old" "$S/id_ed25519" "$S/id_ecdsa" "$S/id_rsa"; do [ -f "$k" ] && echo "IdentityFile $k"; done | awk '!a[$0]++'; } > "$S/quest-renew"
   touch "$S/config"
   grep -qx 'Include quest-renew' "$S/config" || { { echo 'Include quest-renew'; echo; cat "$S/config"; } > "$S/.quest.new" && swap "$S/config" "$S/.quest.new"; }
-  echo "$key" > "$used"; : > "$todo"; ssh-add -d "$key.old" >/dev/null 2>&1
+  ssh-add -d "$key.old" >/dev/null 2>&1
   for x in $done_; do move_host "$x" "$key.old" "$key" "$old" "$fresh" && echo "  $x: new key works, old one is gone" || left="$left $x"; done
-  for x in $left; do echo "$x" >> "$todo"; done
+  for x in $left; do echo "$x"; done > "$todo.new"; mv -f "$todo.new" "$todo"
   echo; ssh_status
 }
 ssh_finish() { # the computers that were off
@@ -379,6 +415,19 @@ ssh_auto() { # once a day, from the helper itself
   [ -f "$conf/ssh-auto" ] || return 0; key=$(ssh_key); [ -n "$key" ] && [ -n "$(find "$key" -mtime +364 2>/dev/null)" ] || return 0
   if [ -f "$key.old" ]; then ssh_forget >/dev/null || return 0; fi
   ssh_renew auto
+}
+# Termux on Android runs nothing in the background by itself, so there it looks each time you open Termux.
+in_termux() { case ${PREFIX:-} in */com.termux/*) return 0;; esac; return 1; }
+termux_hook() { # on|off
+  for f in "$HOME/.bashrc" "$HOME/.zshrc"; do
+    [ -f "$f" ] || { [ "$1" = on ] && [ "$f" = "$HOME/.bashrc" ]; } || continue
+    { grep -v '# quest-base$' "$f" 2>/dev/null; [ "$1" = off ] || echo "(bash '$app' ssh check </dev/null >/dev/null 2>&1 &) # quest-base"; } > "$f.quest"; cat "$f.quest" > "$f"; rm -f "$f.quest"
+  done
+}
+ssh_check() { # at most once an hour, and never twice at the same time
+  [ -z "$(find "$conf/ssh-checked" -mmin -60 2>/dev/null)" ] || return 0
+  rm -f "$conf/ssh-checked"; (set -C; : > "$conf/ssh-checked") 2>/dev/null || return 0
+  ssh_finish; ssh_auto
 }
 
 # Fetches a newer helper from GitHub and switches to it.
@@ -703,9 +752,11 @@ case ${1:-} in
       *) echo "Use: activity on, activity titles, or activity off"; exit 1;; esac;;
   ssh) mkdir -p "$conf"; shift; what=${1:-}; [ $# -eq 0 ] || shift
     case $what in
-      renew) ssh_renew "" "$@";; finish) ssh_finish; ssh_status;; status) ssh_status;; forget) ssh_forget;;
+      renew) ssh_renew "" "$@";; finish) ssh_finish; ssh_status;; check) ssh_check;; status) ssh_status;; forget) ssh_forget;;
       skip) if [ -s "$todo" ]; then grep -vxF "${1:-}" "$todo" > "$todo.new"; mv -f "$todo.new" "$todo"; fi; ssh_status;;
-      auto) if [ "${1:-}" = off ]; then rm -f "$conf/ssh-auto"; echo "Your key is no longer renewed by itself."
+      auto) if [ "${1:-}" = off ]; then rm -f "$conf/ssh-auto"; ! in_termux || termux_hook off; echo "Your key is no longer renewed by itself."
+        elif in_termux; then touch "$conf/ssh-auto"; mkdir -p "$(dirname "$app")"; [ "$src" -ef "$app" ] || { cat "$src" > "$app.new" && mv -f "$app.new" "$app"; } || exit 1
+          termux_hook on; echo "Your key is renewed by itself when it is a year old. It looks each time you open Termux."
         else touch "$conf/ssh-auto"; echo "Your key is renewed by itself when it is a year old, while this helper runs."; fi;;
       *) echo "Use: ssh renew, ssh status, ssh skip NAME, ssh forget, ssh auto, or ssh auto off"; exit 1;; esac;;
   ai) [ -d "$conf" ] || { echo "Connect this computer to the website first."; exit 1; }
@@ -716,7 +767,7 @@ case ${1:-} in
       heat) case ${3:-} in [6-9][0-9]|10[0-5]) echo "$3" > "$conf/ai-heat"; echo "AI now stops at $3 degrees. It is $(heat) now.";; *) echo "Give a number from 60 to 105. Now: $(heat) degrees, and AI stops at $(cat "$conf/ai-heat" 2>/dev/null || echo 85).";; esac;;
       *) [ -f "$conf/ai-off" ] && echo "AI work is off on this computer." || echo "AI work is on for this computer."; ai_open && echo "Other devices can reach Ollama here. To close that, remove OLLAMA_HOST from its settings and start it again."; h=$(heat); [ -n "$h" ] && echo "It is $h degrees now, and AI stops at $(cat "$conf/ai-heat" 2>/dev/null || echo 85)." || echo "Its temperature cannot be read here."; echo "Use: ai on, ai off, ai game NAME, or ai heat DEGREES";; esac;;
   health) health_all | awk -F'\t' 'BEGIN{print "state, degrees, hours, damaged sectors, wear, disk"} {print $2", "$3", "$4", "$5", "$6", "$7;n++} END{if(!n)print "No disk here says anything about its health."}';;
-  uninstall) [ ! -f "$conf/ssh" ] || ssh_remove; stop; rm -rf "$conf" "$(dirname "$app")"; rm -f "$unit" "$plist"; echo "Removed. Also press Disconnect on the website.";;
+  uninstall) [ ! -f "$conf/ssh" ] || ssh_remove; ! in_termux || termux_hook off; stop; rm -rf "$conf" "$(dirname "$app")"; rm -f "$unit" "$plist"; echo "Removed. Also press Disconnect on the website.";;
   files) [ -r "$conf/curl" ] || { echo "Connect this computer to the website first."; exit 1; }
     case ${2:-} in
       add) files_add "${3:-}" "${4:-}";;

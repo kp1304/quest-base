@@ -268,7 +268,12 @@ A key is worth changing now and then: if someone ever copied it, the copy stops 
 - For every computer in your SSH settings, the old key puts the new one in, the new one is tried, and only then the old one is taken out. Limits on a line, such as `no-pty`, stay. If the new key works nowhere, nothing changes.
 - A computer that is off is tried again every hour. `ssh status` shows what is left, `ssh skip NAME` leaves one out.
 - The old key stays as `id_ed25519.old`, and SSH offers both, so a place it does not know about keeps working. Add the new key to GitHub yourself. After a few days, `ssh forget` deletes the old one.
-- Keys with a passphrase, and Windows computers you connect into, are left alone.
+- Computers you connect into can run Linux, macOS, Windows (with its OpenSSH server) or Termux. Put your key there once yourself; from then on it is renewed. On Windows it looks in both lists: `administrators_authorized_keys` and the one in your user folder.
+- Keys with a passphrase are left alone.
+- **Termux on Android** can renew its own key too, without connecting it to the website. It looks each time you open Termux, because Android stops programs in the background. Every server needs a `Host` name in `~/.ssh/config` there. Run this again for a newer version:
+
+      curl -fsSL https://raw.githubusercontent.com/kp1304/quest-base/main/helper/quest-helper.sh -o quest-helper.sh
+      bash quest-helper.sh ssh auto
 
 ### On your home screen
 
