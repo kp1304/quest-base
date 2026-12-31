@@ -56,6 +56,14 @@ Use `uninstall` in place of `show` to remove it. Log on Linux: `journalctl --use
 
 Nothing the AI fills in is saved until you have checked it. Quest base shows each entry first, and you can correct it, leave it out or discard it. Answers wait for you, also when the page is closed. The AI only copies what you said, such as "2 years"; Quest base works out the dates itself.
 
+### The dashboard
+
+**Base** goes from urgent to just there.
+
+- **Needs you** has everything that waits for you, each thing once: what is overdue or due this week, then computers and drives, then the rest of the month. Things from the other side have a label. Long lists are cut off with a count, but what you are being reminded of always shows.
+- Next to it are your main quest and the other quests, daily ones first, and the news picked for you. On a phone they come below each other in that order.
+- **Your things**, the shelves with your gear, are at the bottom.
+
 ### What runs where
 
 **Servers** has one card per computer, with what runs on it grouped by use: websites and apps, AI, games, scheduled jobs, databases, network, and what runs behind the scenes. The buttons above show one of those kinds on every computer.
