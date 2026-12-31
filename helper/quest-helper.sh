@@ -18,7 +18,7 @@
 # it also sends app time, and after "files add" or "files auto" a list of file names and the health of its disks. It cannot run commands for the website. With --updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys, and for cron
 # jobs it reads the schedule and program name only.
-VER=16
+VER=17
 set -u
 export LC_ALL=C
 OLLAMA=${OLLAMA_URL:-http://127.0.0.1:11434}
@@ -29,7 +29,7 @@ short() { printf %s "${1%%.*}" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_-' '-'; }
 if [ -r "$conf/name" ]; then host=$(cat "$conf/name"); else host=$(short "$(hostname -s 2>/dev/null || hostname)"); fi
 q() { printf %s "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/' ; [ -n "$1" ] || printf '""'; }
 gb() { awk -v b="$1" 'BEGIN{printf "%.0f GB", b/1073741824}'; }
-svc() { svcs="$svcs${svcs:+,}{\"name\":$(q "$1"),\"kind\":\"$2\",\"state\":\"$3\",\"schedule\":$(q "${4:-}"),\"image\":$(q "${5:-}"),\"ports\":[$(ports "${6:-}")],\"about\":$(q "${7:-}")}"; }
+svc() { svcs="$svcs${svcs:+,}{\"name\":$(q "$1"),\"kind\":\"$2\",\"state\":\"$3\",\"schedule\":$(q "${4:-}"),\"image\":$(q "${5:-}"),\"ports\":[$(ports "${6:-}")],\"about\":$(q "${7:-}"),\"last\":$(q "${8:-}")}"; }
 # Ports from any text: "8080" when others can reach it, "127.0.0.1:8080" when only this machine can.
 ports() { printf %s "$1" | tr ', ' '\n\n' | sed 's/->.*//; s/\(:[0-9]*\)-[0-9]*$/\1/; s/%[^:]*:/:/' | awk -F: 'NF>1&&$NF~/^[0-9]+$/{p=$NF;h=substr($0,1,length($0)-length(p)-1); if(h~/^127\.|^\[?::1\]?$/){if(!(p in l)){l[p]=1;o[++n]=p}} else {if(!(p in l))o[++n]=p;l[p]=2}} END{for(i=1;i<=n&&i<=12;i++)printf "%s\"%s%s\"",(i>1?",":""),(l[o[i]]==1?"127.0.0.1:":""),o[i]}'; }
 up() { pgrep -x "$1" >/dev/null 2>&1; }
@@ -133,10 +133,16 @@ else
     [ -f "$f" ] && [ ! -L "$f" ] || continue; n=$(basename "$f" .service)
     case $n in snap*|*@) continue;; esac
     done_="$done_$n "; p=$(printf '%s\n' "$listen" | awk -v n="$n" '$1==n{print $2}')
-    # A job that runs on a timer is not broken when it is idle.
-    if systemctl is-active -q "$n" 2>/dev/null; then svc "$n" system running "" "" "$p" "$(about "$n")"
-    elif systemctl is-active -q "$n.timer" 2>/dev/null; then svc "$n" cron running "On a timer" "" "" "$(about "$n")"
-    else svc "$n" system stopped "" "" "" "$(about "$n")"; fi
+    Type=""; ActiveState=""; UnitFileState=""; ExecMainExitTimestamp=""
+    while IFS='=' read -r k v; do case $k in Type|ActiveState|UnitFileState|ExecMainExitTimestamp) printf -v "$k" %s "$v";; esac; done < <(systemctl show -p Type,ActiveState,UnitFileState,ExecMainExitTimestamp "$n.service" 2>/dev/null)
+    last=$(printf %s "$ExecMainExitTimestamp" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}' | head -n 1)
+    # A job on a timer is not broken when it is idle, and neither is something that ran once or that you turned off.
+    st=stopped
+    case $ActiveState in active|reloading|activating) st=running;; failed) st=failed;; *) if [ "$Type" = oneshot ] || case $UnitFileState in enabled*) false;; *) true;; esac; then st=idle; fi;; esac
+    if { [ "$Type" = oneshot ] || [ "$st" != running ]; } && systemctl is-active -q "$n.timer" 2>/dev/null; then
+      [ "$st" = failed ] || st=running
+      svc "$n" cron "$st" "On a timer" "" "" "$(about "$n")" "$last"
+    else svc "$n" system "$st" "" "" "$p" "$(about "$n")"; fi
   done
   # Installed programs that others can talk to, such as Apache or a database.
   for n in $(printf '%s\n' "$listen" | awk '!s[$1]++{print $1}'); do
@@ -147,10 +153,16 @@ else
 fi
 
 if command -v docker >/dev/null 2>&1; then
-  while IFS='|' read -r n st im po; do [ -n "$n" ] || continue
-    [ "$st" = running ] || st=stopped
+  while IFS='|' read -r n st im po up_; do [ -n "$n" ] || continue
+    # One that finished without an error and is not told to start again has done its work.
+    case $st in
+      running) ;;
+      created) st=idle;;
+      exited) st=stopped; case $up_ in 'Exited (0)'*) case $(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$n" 2>/dev/null) in no|on-failure) st=idle;; esac;; esac;;
+      *) st=stopped;;
+    esac
     svc "$n" container "$st" "" "$im" "$(printf %s "$po" | tr ',' '\n' | grep -e '->')"
-  done < <(docker ps -a --format '{{.Names}}|{{.State}}|{{.Image}}|{{.Ports}}' 2>/dev/null)
+  done < <(docker ps -a --format '{{.Names}}|{{.State}}|{{.Image}}|{{.Ports}}|{{.Status}}' 2>/dev/null)
 fi
 while IFS='|' read -r when n; do [ -n "$n" ] && svc "$n" cron running "$when"; done < <(crontab -l 2>/dev/null | awk '
   /^[ \t]*(#|$)/ || /^[ \t]*[A-Za-z_]+[ \t]*=/ {next}
@@ -269,34 +281,68 @@ ssh_key() { # the key to renew: the one from last time, or the first normal one
   for k in id_ed25519 id_ecdsa id_rsa; do [ -f "$S/$k" ] && [ -f "$S/$k.pub" ] && { echo "$S/$k"; return; }; done
 }
 body() { awk '{print $1" "$2;exit}' "$1" 2>/dev/null | grep -xE '[a-z0-9@.-]+ [A-Za-z0-9+/=]+'; }
-# Runs a script on another computer, with one certain key and none of the others.
-ssh_with() { # KEY HOST SCRIPT
+# Runs a command on another computer, with one certain key and none of the others. 255 means ssh itself failed.
+ssh_run() { # KEY HOST COMMAND
   g=$(ssh -G "$2" 2>/dev/null) || return 1; opt() { printf '%s\n' "$g" | sed -n "s/^$1 //p" | head -n 1; }
   set -- "$1" "$2" "$3" -F /dev/null -i "$1" -l "$(opt user)" -p "$(opt port)" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o PreferredAuthentications=publickey -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o ControlPath=none -o LogLevel=ERROR
   for o in ProxyJump ProxyCommand HostKeyAlias UserKnownHostsFile; do x=$(opt "$(printf %s $o | tr 'A-Z' 'a-z')"); case $x in ''|none) ;; *) set -- "$@" -o "$o=$x";; esac; done
-  h=$(opt hostname); code=$(printf %s "$3" | base64 | tr -d '\n'); shift 3
-  ssh -n "$@" "$h" "echo $code | base64 -d | sh" 2>&1
+  h=$(opt hostname); run=$3; shift 3
+  ssh -n "$@" "$h" "$run" 2>&1
+}
+ssh_with() { ssh_run "$1" "$2" "echo $(printf %s "$3" | base64 | tr -d '\n') | base64 -d | sh"; } # KEY HOST SCRIPT
+ssh_win() { # KEY HOST SCRIPT: the same for Windows, which has no sh. This way of passing it on needs no quotes.
+  # Two bytes per letter: fold puts a line end after each one, and that becomes the zero.
+  code=$({ printf %s "\$ProgressPreference='SilentlyContinue';$3" | tr '\n' '\r' | fold -b -w1; echo; } | tr '\n' '\0' | base64 | tr -d '\n')
+  ssh_run "$1" "$2" "powershell.exe -NoProfile -NonInteractive -EncodedCommand $code" | tr -d '\r'
 }
 OPENS='echo quest-opens'
 opens() { # 0 it opens, 1 no answer, 2 it answers but refuses this key, 3 its own identity is not known here
-  case $(ssh_with "$1" "$2" "$OPENS") in *quest-opens*) return 0;; *'Permission denied'*|*'Too many authentication'*) return 2;; *'Host key verification failed'*|*'IDENTIFICATION HAS CHANGED'*) return 3;; esac; return 1
+  said=$(ssh_with "$1" "$2" "$OPENS"); how=$?
+  case $said in *quest-opens*) return 0;; *'Permission denied'*|*'Too many authentication'*) return 2;; *'Host key verification failed'*|*'IDENTIFICATION HAS CHANGED'*) return 3;; esac
+  [ $how != 255 ] && case $(ssh_win "$1" "$2" "$OPENS") in *quest-opens*) return 0;; esac; return 1
 }
 # Both scripts work on a copy and then put it in place at once, so a full disk or a lost connection breaks nothing.
+NOT_WIN='case $(uname) in MINGW*|MSYS*|CYGWIN*) exit 1;; esac' # sh on Windows does not see every list there
 put_in() { # OLD NEW: every line with the old key is repeated with the new one, with the same limits
-  printf '%s\n' "o='$1'; n='$2'" 'cd "$HOME/.ssh" || exit 1; f=authorized_keys; [ -f $f ] && [ ! -L $f ] || exit 1; grep -qF "$o" $f || exit 1' \
+  printf '%s\n' "o='$1'; n='$2'" "$NOT_WIN" 'cd "$HOME/.ssh" || exit 1; f=authorized_keys; [ -f $f ] && [ ! -L $f ] || exit 1; grep -qF "$o" $f || exit 1' \
     'grep -qF "$n" $f || { cp -p $f $f.quest && awk -v o="$o" -v n="$n" '"'"'{print} i=index($0,o){if($0!~/^[ \t]*#/)print substr($0,1,i-1) n substr($0,i+length(o))}'"'"' $f > $f.quest && grep -qF "$n" $f.quest && [ "$(wc -l < $f.quest)" -ge "$(wc -l < $f)" ] && mv -f $f.quest $f || { rm -f $f.quest; exit 1; }; }' 'echo quest-in'
 }
 take_out() { # OLD NEW
-  printf '%s\n' "o='$1'; n='$2'" 'cd "$HOME/.ssh" || exit 1; f=authorized_keys; [ -f $f ] && [ ! -L $f ] && grep -qF "$n" $f || exit 1' \
+  printf '%s\n' "o='$1'; n='$2'" "$NOT_WIN" 'cd "$HOME/.ssh" || exit 1; f=authorized_keys; [ -f $f ] && [ ! -L $f ] && grep -qF "$n" $f || exit 1' \
     'if grep -qF "$o" $f; then cp -p $f $f.quest && { grep -vF "$o" $f > $f.quest; grep -qF "$n" $f.quest; } && mv -f $f.quest $f || { rm -f $f.quest; exit 1; }; fi' 'echo quest-out'
+}
+# The same two steps for Windows, where administrators have a list of their own. It writes in the file itself, because
+# Windows refuses a list with another owner or other rights. A copy lies next to it until that went well.
+win_list() { # 1|0 OLD NEW: 1 puts the new key in, 0 takes the old one out
+  printf '%s\n' "\$put=$1;\$o='$2';\$n='$3';\$ok=0;\$bad=0;\$e=[Text.Encoding]::GetEncoding(28591)"; cat <<'WIN'
+foreach($f in "$env:ProgramData\ssh\administrators_authorized_keys","$env:USERPROFILE\.ssh\authorized_keys"){
+try{$t=[IO.File]::ReadAllText($f,$e)}catch{continue}
+$l=$t -split '\r?\n';$h=@($l|?{$_ -notmatch '^\s*#'});$io=@($h|?{$_.Contains($o)}).Count;$in=@($h|?{$_.Contains($n)}).Count
+if(!$io){if($in){$ok++};continue}
+if($put){if($in){$ok++;continue};$w=@($l|%{$_;if($_ -notmatch '^\s*#' -and $_.Contains($o)){$_.Replace($o,$n)}})}else{if(!$in){$bad++;continue};$w=@($l|?{!$_.Contains($o)})}
+$b="$f.quest";$s=$null
+try{if([int][IO.File]::GetAttributes($f) -band 1024){throw 'link'}
+[IO.File]::Copy($f,$b,$true);$d=$e.GetBytes(($w -join $(if($t.Contains("`r`n")){"`r`n"}else{"`n"})))
+try{$s=[IO.File]::Open($f,'Open','Write','Read');$s.Write($d,0,$d.Length);$s.SetLength($d.Length);$s.Close()}catch{if($s){$s.Close();[IO.File]::WriteAllBytes($f,[IO.File]::ReadAllBytes($b))};throw}
+[IO.File]::Delete($b);$ok++}catch{$bad++}}
+if($ok -and !$bad){'quest-'+$(if($put){'in'}else{'out'})}
+WIN
+}
+key_in() { # KEY HOST OLD NEW
+  said=$(ssh_with "$1" "$2" "$(put_in "$3" "$4")"); how=$?; printf '%s\n' "$said" | grep -qx quest-in && return 0
+  [ $how != 255 ] && ssh_win "$1" "$2" "$(win_list 1 "$3" "$4")" | grep -qx quest-in
+}
+key_out() { # KEY HOST OLD NEW
+  said=$(ssh_with "$1" "$2" "$(take_out "$3" "$4")"); how=$?; printf '%s\n' "$said" | grep -qx quest-out && return 0
+  [ $how != 255 ] && ssh_win "$1" "$2" "$(win_list 0 "$3" "$4")" | grep -qx quest-out
 }
 # One computer: 0 done, 1 it cannot be reached now, 2 the new key could not be put in, 3 it refuses both keys.
 move_host() { # HOST OLDFILE NEWFILE OLD NEW
   if ! opens "$3" "$1"; then
     opens "$2" "$1" || { [ $? = 2 ] && return 3; return 1; }
-    ssh_with "$2" "$1" "$(put_in "$4" "$5")" | grep -qx quest-in && opens "$3" "$1" || return 2
+    key_in "$2" "$1" "$4" "$5" && opens "$3" "$1" || return 2
   fi
-  ssh_with "$3" "$1" "$(take_out "$4" "$5")" | grep -qx quest-out && opens "$3" "$1" || return 2
+  key_out "$3" "$1" "$4" "$5" && opens "$3" "$1" || return 2
 }
 ssh_hosts() { # the names in your SSH settings, without patterns
   cat "$S/config" "$S"/*.conf "$S"/config.d/* 2>/dev/null | awk 'tolower($1)=="host"{for(i=2;i<=NF;i++)if($i!~/[*?!"]/)print $i}' | grep -E '^[A-Za-z0-9_][A-Za-z0-9_.@:-]*$' | sort -u
@@ -325,18 +371,20 @@ ssh_renew() { # auto|"" [user@host ...]
   done_=""; left="$shut"
   # First everywhere in, and tried. Nothing old is gone until this went well on at least one computer.
   for x in $open; do
-    if ssh_with "$key" "$x" "$(put_in "$old" "$fresh")" | grep -qx quest-in && opens "$new" "$x"; then done_="$done_ $x"; else left="$left $x"; echo "  $x: could not put the new key in"; fi
+    if key_in "$key" "$x" "$old" "$fresh" && opens "$new" "$x"; then done_="$done_ $x"; else left="$left $x"; echo "  $x: could not put the new key in"; fi
   done
   if [ -z "$done_" ]; then rm -f "$new" "$new.pub"; echo "The new key did not work anywhere, so it is gone again and your old one stays."; return 1; fi
   if [ -f "$S/authorized_keys" ] && grep -qF "$old" "$S/authorized_keys"; then sh -c "$(put_in "$old" "$fresh")" >/dev/null && sh -c "$(take_out "$old" "$fresh")" >/dev/null; fi
-  # Swap here. Both keys are offered from now on, so what this does not know about still opens.
+  # Swap here. Both keys are offered from now on, so what this does not know about still opens. Everything is on
+  # the list until it is done, so nothing is forgotten when this stops halfway.
+  printf '%s\n' $done_ $left > "$todo"; echo "$key" > "$used"
   mv "$key" "$key.old" && mv "$key.pub" "$key.pub-old" && mv "$new" "$key" && mv "$new.pub" "$key.pub" || { echo "Could not move the files in $S. Your old key is $key.old or $key."; return 1; }
   { echo "# Written by the Quest base helper. It goes away with: ssh forget"; for k in "$key" "$key.old" "$S/id_ed25519" "$S/id_ecdsa" "$S/id_rsa"; do [ -f "$k" ] && echo "IdentityFile $k"; done | awk '!a[$0]++'; } > "$S/quest-renew"
   touch "$S/config"
   grep -qx 'Include quest-renew' "$S/config" || { { echo 'Include quest-renew'; echo; cat "$S/config"; } > "$S/.quest.new" && swap "$S/config" "$S/.quest.new"; }
-  echo "$key" > "$used"; : > "$todo"; ssh-add -d "$key.old" >/dev/null 2>&1
+  ssh-add -d "$key.old" >/dev/null 2>&1
   for x in $done_; do move_host "$x" "$key.old" "$key" "$old" "$fresh" && echo "  $x: new key works, old one is gone" || left="$left $x"; done
-  for x in $left; do echo "$x" >> "$todo"; done
+  for x in $left; do echo "$x"; done > "$todo.new"; mv -f "$todo.new" "$todo"
   echo; ssh_status
 }
 ssh_finish() { # the computers that were off
@@ -368,6 +416,19 @@ ssh_auto() { # once a day, from the helper itself
   if [ -f "$key.old" ]; then ssh_forget >/dev/null || return 0; fi
   ssh_renew auto
 }
+# Termux on Android runs nothing in the background by itself, so there it looks each time you open Termux.
+in_termux() { case ${PREFIX:-} in */com.termux/*) return 0;; esac; return 1; }
+termux_hook() { # on|off
+  for f in "$HOME/.bashrc" "$HOME/.zshrc"; do
+    [ -f "$f" ] || { [ "$1" = on ] && [ "$f" = "$HOME/.bashrc" ]; } || continue
+    { grep -v '# quest-base$' "$f" 2>/dev/null; [ "$1" = off ] || echo "(bash '$app' ssh check </dev/null >/dev/null 2>&1 &) # quest-base"; } > "$f.quest"; cat "$f.quest" > "$f"; rm -f "$f.quest"
+  done
+}
+ssh_check() { # at most once an hour, and never twice at the same time
+  [ -z "$(find "$conf/ssh-checked" -mmin -60 2>/dev/null)" ] || return 0
+  rm -f "$conf/ssh-checked"; (set -C; : > "$conf/ssh-checked") 2>/dev/null || return 0
+  ssh_finish; ssh_auto
+}
 
 # Fetches a newer helper from GitHub and switches to it.
 RAW=https://raw.githubusercontent.com
@@ -398,20 +459,30 @@ send_videos() {
 # Lists of files. Only names, sizes and dates leave this computer. Left out: names that start with a
 # dot, bins, node_modules, and the system's own folders.
 # A drive is known by its own number, so it is the same one in another computer or at another letter.
-drive_of() { # sets vol, mount, kind, label, total, free for the folder $1
-  mount=""; vol=""; kind=other; label=""
+cloud_of() { # whose cloud an rclone remote such as gdrive: is, or nothing. Asks for its type only, never for its settings.
+  case $(rclone listremotes --long 2>/dev/null </dev/null | awk -v r="${1%%:*}:" '$1==r{print $2;exit}') in drive) echo google;; onedrive) echo onedrive;; dropbox) echo dropbox;; iclouddrive) echo icloud;; esac
+}
+drive_of() { # sets vol, mount, kind, media, label, total, free for the folder $1; media stays empty when it is not known
+  mount=""; vol=""; kind=other; label=""; media=""
   if [ "$(uname)" = Darwin ]; then
     mount=$(df -P "$1" | awk 'NR==2{sub(/^.*% +/,"");print}'); i=$(diskutil info "$mount" 2>/dev/null); f_() { printf '%s\n' "$i" | sed -n "s/^ *$1: *//p" | head -n 1; }
     vol=$(f_ 'Volume UUID'); label=$(f_ 'Volume Name'); fs=$(mount | grep -F " on $mount (" | sed 's/.*(\([^,)]*\).*/\1/;q')
-    case $fs in smbfs|nfs|afpfs|webdav) kind=nas; vol=$(df -P "$1" | awk 'NR==2{print $1}');; *) case "$(f_ 'Device Location')" in Internal) kind=internal;; External) kind=external; case "$(f_ 'Removable Media')" in Removable) kind=flash;; esac;; esac;; esac
+    case $fs in smbfs|nfs|afpfs|webdav) kind=nas; vol=$(df -P "$1" | awk 'NR==2{print $1}');; *) case "$(f_ 'Device Location')" in Internal) kind=internal;; External) kind=external; case "$(f_ 'Removable Media')" in Removable) kind=flash;; esac;; esac
+      case "$(f_ 'Solid State')" in Yes*) media=ssd;; No*) media=hdd;; esac; [ $kind != flash ] || media=flash;; esac
   else
     t_() { findmnt -nro "$1" --target "$2" 2>/dev/null | tail -n 1; }
     mount=$(printf '%b' "$(t_ TARGET "$1")"); from=$(t_ SOURCE "$1"); from=${from%%[*}; fs=$(t_ FSTYPE "$1"); vol=$(t_ UUID "$1"); sub=$(t_ FSROOT "$1")
     case $fs in
       nfs*|cifs|smb*|fuse.sshfs|fuse.gvfsd*) kind=nas; vol=$(printf '%b' "$from");;
-      fuse.rclone|fuse.*drive*) kind=cloud; vol="rclone:$from";;
-      *) read -r _ rm_ tran < <(lsblk -snro TYPE,RM,TRAN "$from" 2>/dev/null | awk '$1=="disk"' | head -n 1)
+      fuse.rclone|fuse.*drive*) kind=cloud; vol="rclone:$from"; case $fs in *google*) media=google;; *onedrive*) media=onedrive;; fuse.rclone) media=$(cloud_of "$from");; esac;;
+      *) read -r _ dev_ rm_ rota_ tran < <(lsblk -snro TYPE,NAME,RM,ROTA,TRAN "$from" 2>/dev/null | awk '$1=="disk"' | head -n 1)
         if [ "${rm_:-}" = 1 ]; then kind=flash; elif [ "${tran:-}" = usb ]; then kind=external; elif [ -n "${rm_:-}" ]; then kind=internal; fi
+        case $kind:${tran:-}:${dev_:-} in
+          flash:*) media=flash;; *:nvme:*|*:nvme*) media=nvme;; other:*|*:vd*|*:xvd*|*:mmcblk*) ;;
+          # Over USB everything claims to turn, so there a hard disk has to say how fast.
+          *:usb:*) if [ "$rota_" = 0 ]; then media=ssd; elif udevadm info -q property -n "/dev/$dev_" 2>/dev/null | grep -Eq '^ID_ATA_ROTATION_RATE_RPM=[1-9]'; then media=hdd; fi;;
+          *) if [ "$rota_" = 0 ]; then media=ssd; else media=hdd; fi;;
+        esac
         label=$(printf "%b" "$(t_ LABEL "$1")");;
     esac
   fi
@@ -426,7 +497,7 @@ mounted() { # the folder of every drive in this computer now; read-only ones bel
   if [ "$(uname)" = Darwin ]; then df -P 2>/dev/null | awk 'NR>1&&/^\/dev|^\/\//{sub(/^.*% +/,"");print}' | grep -Ev '^/(System|private|dev)' ; else findmnt -nro TARGET,FSTYPE,OPTIONS 2>/dev/null | awk '$3!~/^ro(,|$)/ && $2~/^(ext[234]|xfs|btrfs|zfs|f2fs|ntfs3?|vfat|exfat|fuseblk|nfs4?|cifs|smb3|fuse\.(rclone|sshfs))$/ && $1!~/^\/(boot|efi|snap|usr|nix|var\/lib\/(docker|containers))/{print $1}'; fi
 }
 files_now() { # tells the website which drives are here now
-  mounted | while IFS= read -r m; do m=$(printf '%b' "$m"); drive_of "$m"; printf '%s\t%s\n' "$vol" "$mount"; done > "$conf/.now"
+  mounted | while IFS= read -r m; do m=$(printf '%b' "$m"); drive_of "$m"; printf '%s\t%s\n' "$vol" "$mount"; [ -z "$media" ] || printf '\t%s\t%s\n' "$vol" "$media"; done > "$conf/.now"
   [ ! -s "$conf/files" ] || awk -F'\t' 'index($1,"rclone:")==1&&index($4,":")==length($4){print $1"\t"$4}' "$conf/files" >> "$conf/.now"
   auto=""; [ -f "$conf/files-auto" ] && auto="&auto=1"
   call -o /dev/null --data-binary @"$conf/.now" "$(cat "$conf/url")/agent.php?do=drive&step=now$auto" 2>/dev/null; rm -f "$conf/.now"
@@ -480,7 +551,7 @@ files_send() { # $1 folder, $2 name, $3 "auto" when nobody asked for it just now
     if(b>900000){close(out n);n++;b=0;d="\001"} if(e!=d){d=e;l="D\t"e;print l > (out n);b+=length(l)+1} l=k_"\t"s"\t"m"\t"f;print l > (out n);b+=length(l)+1;c++} END{print c+0 > (out "count")}'
   n=$(cat "$t/part.count" 2>/dev/null || echo 0)
   if [ "$n" = 0 ]; then rm -rf "$t"; return 3; fi
-  run=$(call -f -H 'Content-Type: application/json' -d "{\"vol\":$(q "$vol"),\"rel\":$(q "$rel"),\"mount\":$(q "$mount"),\"name\":$(q "$2"),\"kind\":\"$kind\",\"offsite\":$away,\"auto\":$([ "${3:-}" = auto ] && echo 1 || echo 0),\"total\":\"${total:-0}\",\"free\":\"${free:-0}\"}" "$url/agent.php?do=drive&step=begin" 2>/dev/null)
+  run=$(call -f -H 'Content-Type: application/json' -d "{\"vol\":$(q "$vol"),\"rel\":$(q "$rel"),\"mount\":$(q "$mount"),\"name\":$(q "$2"),\"kind\":\"$kind\",\"media\":\"$media\",\"offsite\":$away,\"auto\":$([ "${3:-}" = auto ] && echo 1 || echo 0),\"total\":\"${total:-0}\",\"free\":\"${free:-0}\"}" "$url/agent.php?do=drive&step=begin" 2>/dev/null)
   case $run in ignored) rm -rf "$t"; return 4;; ''|*[!0-9]*) rm -rf "$t"; return 2;; esac
   for p in "$t"/part.1*; do
     for i in 1 2 3; do ok_=1; call -f -o /dev/null -H 'Content-Type: text/plain' --data-binary @"$p" "$url/agent.php?do=drive&step=part&run=$run" 2>/dev/null && break; ok_=0; sleep 5; done
@@ -515,7 +586,7 @@ files_due() { # once a day, every listed folder whose drive is here
   cp "$conf/files" "$conf/files.go" 2>/dev/null || return
   while IFS="$(printf '\001')" read -r v r k at last; do
     [ $((now_ - $(num "${last:-0}"))) -ge 86400 ] || continue
-    if [ "$k" = cloud ] && [ "${at%:}" != "$at" ]; then vol=$v; kind=cloud; mount=$at; total=0; free=0; dir=$at
+    if [ "$k" = cloud ] && [ "${at%:}" != "$at" ]; then vol=$v; kind=cloud; media=$(cloud_of "$at"); mount=$at; total=0; free=0; dir=$at
     else dir=""; while IFS= read -r m; do m=$(printf '%b' "$m"); drive_of "$m"; [ "$vol" = "$v" ] && { dir="${mount%/}/$r"; break; }; done < <(if [ "$(uname)" = Darwin ]; then df -P | awk 'NR>1{sub(/^.*% +/,"");print}'; else findmnt -nro TARGET; fi)
       [ -n "$dir" ] && [ -d "$dir" ] || continue; dir=${dir%/}; [ -n "$dir" ] || dir=/; fi
     files_send "$dir" "" auto; case $? in 0) files_done "$v" "$r";; 4) files_drop "$v" "$r"; files_skip "$v" "$r";; esac # 4: you removed it from the page
@@ -525,7 +596,7 @@ files_add() {
   [ -n "$1" ] || { echo "Which folder? For example: files add /media/$(id -un)/USB \"Blue flash drive\""; exit 1; }
   case $1 in
     [A-Za-z0-9_]*:) command -v rclone >/dev/null 2>&1 && rclone listremotes 2>/dev/null | grep -qxF "$1" || { echo "rclone does not know $1. See: rclone listremotes"; exit 1; }
-      dir=$1; vol="rclone:$1"; kind=cloud; mount=$1; total=0; free=0; label=${1%:}; rel="";;
+      dir=$1; vol="rclone:$1"; kind=cloud; media=$(cloud_of "$1"); mount=$1; total=0; free=0; label=${1%:}; rel="";;
     *) dir=$(cd "$1" 2>/dev/null && pwd -P) || { echo "There is no folder $1"; exit 1; }; drive_of "$dir"; rel=${dir#"$mount"}; rel=${rel#/};;
   esac
   name=${2:-}; [ -n "$name" ] || name_of "$dir"
@@ -681,9 +752,11 @@ case ${1:-} in
       *) echo "Use: activity on, activity titles, or activity off"; exit 1;; esac;;
   ssh) mkdir -p "$conf"; shift; what=${1:-}; [ $# -eq 0 ] || shift
     case $what in
-      renew) ssh_renew "" "$@";; finish) ssh_finish; ssh_status;; status) ssh_status;; forget) ssh_forget;;
+      renew) ssh_renew "" "$@";; finish) ssh_finish; ssh_status;; check) ssh_check;; status) ssh_status;; forget) ssh_forget;;
       skip) if [ -s "$todo" ]; then grep -vxF "${1:-}" "$todo" > "$todo.new"; mv -f "$todo.new" "$todo"; fi; ssh_status;;
-      auto) if [ "${1:-}" = off ]; then rm -f "$conf/ssh-auto"; echo "Your key is no longer renewed by itself."
+      auto) if [ "${1:-}" = off ]; then rm -f "$conf/ssh-auto"; ! in_termux || termux_hook off; echo "Your key is no longer renewed by itself."
+        elif in_termux; then touch "$conf/ssh-auto"; mkdir -p "$(dirname "$app")"; [ "$src" -ef "$app" ] || { cat "$src" > "$app.new" && mv -f "$app.new" "$app"; } || exit 1
+          termux_hook on; echo "Your key is renewed by itself when it is a year old. It looks each time you open Termux."
         else touch "$conf/ssh-auto"; echo "Your key is renewed by itself when it is a year old, while this helper runs."; fi;;
       *) echo "Use: ssh renew, ssh status, ssh skip NAME, ssh forget, ssh auto, or ssh auto off"; exit 1;; esac;;
   ai) [ -d "$conf" ] || { echo "Connect this computer to the website first."; exit 1; }
@@ -694,7 +767,7 @@ case ${1:-} in
       heat) case ${3:-} in [6-9][0-9]|10[0-5]) echo "$3" > "$conf/ai-heat"; echo "AI now stops at $3 degrees. It is $(heat) now.";; *) echo "Give a number from 60 to 105. Now: $(heat) degrees, and AI stops at $(cat "$conf/ai-heat" 2>/dev/null || echo 85).";; esac;;
       *) [ -f "$conf/ai-off" ] && echo "AI work is off on this computer." || echo "AI work is on for this computer."; ai_open && echo "Other devices can reach Ollama here. To close that, remove OLLAMA_HOST from its settings and start it again."; h=$(heat); [ -n "$h" ] && echo "It is $h degrees now, and AI stops at $(cat "$conf/ai-heat" 2>/dev/null || echo 85)." || echo "Its temperature cannot be read here."; echo "Use: ai on, ai off, ai game NAME, or ai heat DEGREES";; esac;;
   health) health_all | awk -F'\t' 'BEGIN{print "state, degrees, hours, damaged sectors, wear, disk"} {print $2", "$3", "$4", "$5", "$6", "$7;n++} END{if(!n)print "No disk here says anything about its health."}';;
-  uninstall) [ ! -f "$conf/ssh" ] || ssh_remove; stop; rm -rf "$conf" "$(dirname "$app")"; rm -f "$unit" "$plist"; echo "Removed. Also press Disconnect on the website.";;
+  uninstall) [ ! -f "$conf/ssh" ] || ssh_remove; ! in_termux || termux_hook off; stop; rm -rf "$conf" "$(dirname "$app")"; rm -f "$unit" "$plist"; echo "Removed. Also press Disconnect on the website.";;
   files) [ -r "$conf/curl" ] || { echo "Connect this computer to the website first."; exit 1; }
     case ${2:-} in
       add) files_add "${3:-}" "${4:-}";;

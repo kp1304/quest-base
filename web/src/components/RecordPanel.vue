@@ -18,7 +18,7 @@ import { api } from '@/lib/api'
 import { FIELDS, getField, setField } from '@/lib/fields'
 import { modelName, partsOf, size } from '@/lib/hardware'
 import type { Item, Row } from '@/lib/model'
-import { cap, clean, isDone, isTermed, nudgeDates, PUB, readDate, SIDED, today, TYPE_NAME, uid } from '@/lib/model'
+import { cap, clean, isDone, isTermed, NUDGE_TEXT, nudgeDates, PUB, readDate, SIDED, today, TYPE_NAME, uid } from '@/lib/model'
 import { setOff, updateText } from '@/lib/servers'
 import { canSsh, readAddress, sshCommand } from '@/lib/ssh'
 import { area, closePanel, newItem, openItem, panelOpen, preset, route } from '@/lib/route'
@@ -132,7 +132,7 @@ const reload = (key: string, x: any) => { setField(draft.value, key, x); if (err
             </div>
           </section>
 
-          <p v-if="route.mode === 'view' && nudgeDates(v as Item).length" class="flex items-start gap-2 text-sm text-muted-foreground"><BellRing class="mt-0.5 size-4 shrink-0" />Your base reminds you 1 month, 1 week, 3 days and 1 day before: {{ nudgeDates(v as Item).filter(d => d >= today()).join(', ') || 'all of them have passed' }}.</p>
+          <p v-if="route.mode === 'view' && nudgeDates(v as Item).length" class="flex items-start gap-2 text-sm text-muted-foreground"><BellRing class="mt-0.5 size-4 shrink-0" />Your base reminds you {{ NUDGE_TEXT }} before, on the dashboard: {{ nudgeDates(v as Item).filter(d => d >= today()).join(', ') || 'all of them have passed' }}.</p>
           <section v-if="route.mode === 'view' && type === 'key' && v.every" class="grid gap-2">
             <h3 class="text-lg font-bold">How to replace it</h3>
             <p>The helper on {{ nameOf(v.asset) || 'that device' }} can make a new key and put it everywhere this one opens.</p>
@@ -145,7 +145,7 @@ const reload = (key: string, x: any) => { setField(draft.value, key, x); if (err
             <p>{{ cap(updateText(v)) || 'Nothing is waiting.' }}<template v-if="v.scanned"> Looked at on {{ v.scanned }}.</template></p>
             <details v-if="v.updates.names.length" class="text-sm"><summary class="w-fit cursor-pointer rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring">Which ones</summary><p class="mt-2 max-h-48 overflow-y-auto wrap-anywhere text-muted-foreground" tabindex="0">{{ v.updates.names.join(', ') }}<template v-if="v.updates.all > v.updates.names.length"> and {{ v.updates.all - v.updates.names.length }} more</template></p></details>
           </section>
-          <label v-if="route.mode === 'view' && type === 'service' && v.state === 'stopped'" class="flex min-h-10 items-center gap-3"><Checkbox :model-value="!!v.off" @update:model-value="setOff({ id: route.id, ...v } as Row, !!$event)" />It is off on purpose</label>
+          <label v-if="route.mode === 'view' && type === 'service' && ['stopped', 'failed'].includes(v.state)" class="flex min-h-10 items-center gap-3"><Checkbox :model-value="!!v.off" @update:model-value="setOff({ id: route.id, ...v } as Row, !!$event)" />It is off on purpose</label>
 
           <section v-if="route.mode === 'view' && type === 'asset'" class="grid gap-2">
             <h3 class="text-lg font-bold">On this machine</h3>

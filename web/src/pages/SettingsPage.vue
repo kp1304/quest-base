@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { Check, KeyRound, LogOut, Monitor, Pencil, Smartphone } from '@lucide/vue'
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PasskeyDialog from '@/components/dialogs/PasskeyDialog.vue'
 import Section from '@/components/Section.vue'
 import AiPanel from '@/components/AiPanel.vue'
+import PushPanel from '@/components/PushPanel.vue'
 import AppDialog from '@/components/AppDialog.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -12,15 +13,20 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item'
 import { Input } from '@/components/ui/input'
 import { api } from '@/lib/api'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Textarea } from '@/components/ui/textarea'
-import { clock, dayOf } from '@/lib/model'
+import { AREAS, clock, dayOf } from '@/lib/model'
 import type { PasskeyList } from '@/lib/passkeys'
 import { canPasskey, listPasskeys, removePasskey } from '@/lib/passkeys'
-import { goTo } from '@/lib/route'
+import { area, goTo } from '@/lib/route'
 import { app, backup, fail, restore, say, signOut } from '@/lib/store'
-import { confirm, openDialog, setSkin, skin, THEMES, ui } from '@/lib/ui'
+import type { Side } from '@/lib/ui'
+import { confirm, openDialog, setSkin, skins, THEMES, ui } from '@/lib/ui'
 
 const version = __APP_VERSION__
+/* whose theme you are choosing: starts with the side you are on */
+const side = ref(area.value as Side), other = computed<Side>(() => side.value === 'work' ? 'personal' : 'work')
+watch(area, a => side.value = a as Side)
 const keys = ref<PasskeyList['passkeys']>([])
 const load = () => app.mode === 'server' && listPasskeys().then(j => keys.value = j.passkeys, fail)
 onMounted(load)
@@ -45,16 +51,18 @@ const loadBackup = () => { error.value = ''; try { restore(paste.value); paste.v
   <div class="grid gap-5">
     <PageHeader title="Settings" />
     <div class="fluid-grid gap-5 [--min:26rem]">
-    <Section title="Theme">
-      <div role="radiogroup" aria-label="Theme" class="fluid-grid gap-3 px-2 [--min:9.5rem]">
-        <button v-for="t in THEMES" :key="t.id" type="button" role="radio" :aria-checked="skin === t.id" :data-skin="t.id" class="grid gap-2 rounded-lg border-2 border-border bg-background p-2 text-left text-foreground outline-none hover:border-ring focus-visible:ring-3 focus-visible:ring-ring aria-checked:border-primary" @click="setSkin(t.id)">
+    <Section title="Theme" description="Personal and work each have their own, so you see at once where you are.">
+      <ToggleGroup type="single" variant="outline" class="mx-2 mb-3" aria-label="Theme for" :model-value="side" @update:model-value="$event && (side = $event as Side)"><ToggleGroupItem v-for="k in ['personal', 'work']" :key="k" :value="k" class="h-9 px-3 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground pointer-coarse:h-11">{{ AREAS[k] }}</ToggleGroupItem></ToggleGroup>
+      <div role="radiogroup" :aria-label="`Theme for ${AREAS[side]}`" class="fluid-grid gap-3 px-2 [--min:9.5rem]">
+        <button v-for="t in THEMES" :key="t.id" type="button" role="radio" :aria-checked="skins[side] === t.id" :data-skin="t.id" class="grid gap-2 rounded-lg border-2 border-border bg-background p-2 text-left text-foreground outline-none hover:border-ring focus-visible:ring-3 focus-visible:ring-ring aria-checked:border-primary" @click="setSkin(t.id, side)">
           <span class="flex h-12 overflow-hidden rounded-md" aria-hidden="true"><span class="w-1/4" :style="{ background: t.bar }" /><span class="flex flex-1 items-end gap-1.5 bg-hero p-1.5"><i class="h-4 flex-1 rounded-sm bg-card" /><i class="h-4 flex-1 rounded-sm bg-primary" /></span></span>
-          <span class="px-1 text-sm"><b class="flex items-center gap-1.5">{{ t.name }}<Check v-if="skin === t.id" class="size-4" /></b>{{ t.about }}</span>
+          <span class="px-1 text-sm"><b class="flex items-center gap-1.5">{{ t.name }}<Check v-if="skins[side] === t.id" class="size-4" /></b>{{ skins[other] === t.id ? `Used for ${AREAS[other]}` : t.about }}</span>
         </button>
       </div>
     </Section>
     <Section title="Personal or work" description="Change what belongs to which side, many things at once."><Button variant="secondary" class="mx-2" @click="goTo('sort')">Sort my things</Button></Section>
     <template v-if="app.mode === 'server'">
+      <PushPanel />
       <AiPanel />
       <Section title="Passkeys" description="Sign in with your fingerprint, face or PIN. Add one on each device you use.">
         <template v-if="canPasskey()" #action><Button size="sm" @click="openDialog('passkey')"><KeyRound />Add a passkey</Button></template>
@@ -78,6 +86,10 @@ const loadBackup = () => { error.value = ''; try { restore(paste.value); paste.v
       </Section>
       <Section title="Sign out"><div class="flex flex-wrap gap-2 px-2"><Button variant="secondary" @click="signOut()"><LogOut />Sign out</Button><Button variant="destructive" @click="everywhere">Sign out on every device</Button></div></Section>
     </template>
+    <Section v-if="app.standby" title="Standby" description="A second server that keeps copies of everything and can take over.">
+      <p class="px-2">{{ app.standby.good ? `Newest copy it started and checked: ${clock(app.standby.good)}.` : 'It has no good copy yet.' }}</p>
+      <p v-if="app.standby.error" class="px-2 text-warning wrap-anywhere">The last try did not work: {{ app.standby.error }}.</p>
+    </Section>
     <Section title="Backup" description="Copy puts everything on your clipboard. Loading a backup adds its items, and overwrites ones with the same id.">
       <form class="grid gap-3 px-2" novalidate @submit.prevent="loadBackup">
         <Button type="button" variant="secondary" class="w-fit" @click="copy">Copy everything</Button>

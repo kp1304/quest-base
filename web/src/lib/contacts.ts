@@ -1,14 +1,17 @@
 // Contacts: reading the files that phones and accounts export, finding duplicates, and merging them.
 // Nothing here talks to the network except the two calls at the end.
 import { api } from './api'
+import { hash } from './model'
 
 export interface Way { v: string, label: string }
-export interface Contact { name: string, phones: Way[], emails: Way[], org: string, bday: string, address: string, note: string, sources: string[], apart: string[], area: string }
+export interface Contact { name: string, phones: Way[], emails: Way[], org: string, bday: string, address: string, note: string, sources: string[], apart: string[], area: string, nc: Card[], left: boolean, hidden: boolean }
+/** What Nextcloud last said about somebody. Next time, only what changed there since then is taken over. */
+export interface Card { id: string, name: string, phones: Way[], emails: Way[], org: string, bday: string, address: string, note: string }
 export type Contacts = Record<string, Contact>
 export interface Group { ids: string[], why: string, sure: boolean, same: boolean }
 
 const s = (x: any, n = 200) => String(x ?? '').trim().slice(0, n)
-export const blank = (): Contact => ({ name: '', phones: [], emails: [], org: '', bday: '', address: '', note: '', sources: [], apart: [], area: '' })
+export const blank = (): Contact => ({ name: '', phones: [], emails: [], org: '', bday: '', address: '', note: '', sources: [], apart: [], area: '', nc: [], left: false, hidden: false })
 const LABELS: Record<string, string> = { cell: 'mobile', iphone: 'mobile', 'work mobile': 'work', business: 'work', main: 'main' }
 const label = (x: string) => { const l = s(x, 30).toLowerCase().replace(/^\*\s*/, '').replace(/^x-/, ''); return LABELS[l] || (['pref', 'voice', 'internet', 'text', 'msg', ''].includes(l) ? '' : l) }
 
@@ -24,14 +27,16 @@ export const phoneKey = (v: string) => {
 }
 export const mailKey = (v: string) => v.trim().toLowerCase()
 export const nameKey = (v: string) => v.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').sort().join(' ')
-const unique = (l: Way[], key: (v: string) => string) => { const seen = new Map<string, Way>(); for (const w of l) { const k = key(w.v) || w.v.replace(/\s/g, ''), old = seen.get(k); if (!old) seen.set(k, { ...w }); else if (!old.label) old.label = w.label } return [...seen.values()] }
+const wayKey = (v: string, key: (v: string) => string) => key(v) || v.replace(/\s/g, '')
+const unique = (l: Way[], key: (v: string) => string) => { const seen = new Map<string, Way>(); for (const w of l) { const k = wayKey(w.v, key), old = seen.get(k); if (!old) seen.set(k, { ...w }); else if (!old.label) old.label = w.label } return [...seen.values()] }
 
 /** A safe, complete contact out of anything. Null when there is nothing in it. */
 export const cleanContact = (c: any): Contact | null => {
   const ways = (l: any): Way[] => (Array.isArray(l) ? l : []).map((w: any) => ({ v: s(w?.v), label: label(w?.label) })).filter(w => w.v).slice(0, 40), list = (l: any) => [...new Set((Array.isArray(l) ? l : []).map((x: any) => s(x, 80)).filter(Boolean))] as string[]
   const phones = unique(ways(c.phones), phoneKey), emails = unique(ways(c.emails), mailKey), org = s(c.org), name = s(c.name) || org || emails[0]?.v || phones[0]?.v || ''
-  return name && (s(c.name) || org || phones.length || emails.length) ? { name, phones, emails, org: org === name ? '' : org, bday: s(c.bday, 10), address: s(c.address, 400), note: s(c.note, 4000), sources: list(c.sources), apart: list(c.apart), area: ['personal', 'work', 'both'].includes(c.area) ? c.area : '' } : null
+  return name && (s(c.name) || org || phones.length || emails.length) ? { name, phones, emails, org: org === name ? '' : org, bday: s(c.bday, 10), address: s(c.address, 400), note: s(c.note, 4000), sources: list(c.sources), apart: list(c.apart), area: ['personal', 'work', 'both'].includes(c.area) ? c.area : '', nc: (Array.isArray(c.nc) ? c.nc : []).flatMap((x: any) => { const n = x?.id && cleanContact({ ...x, nc: [] }); return n ? [cardOf(s(x.id, 300), n)] : [] }).slice(0, 40), left: c.left === true, hidden: c.hidden === true } : null
 }
+const cardOf = (id: string, { name, phones, emails, org, bday, address, note }: Contact): Card => ({ id, name, phones, emails, org, bday, address, note })
 
 /* reading a file */
 /** Text from a file, whatever it was written in. */
@@ -52,7 +57,8 @@ const birthday = (v: string, omit = '') => {
   const m = /^(\d{4}|--)-?(\d\d)-?(\d\d)/.exec(v.trim())
   return !m ? '' : `${m[1] === '--' || m[1] === (omit || '1604') ? '--' : m[1] + '-'}${m[2]}-${m[3]}`
 }
-export const readCards = (text: string): Contact[] => {
+/** Every card, with the number that stays the same when somebody changes it. */
+export const readCardsById = (text: string): [string, Contact][] => {
   const lines: string[] = []
   for (const l of text.split(/\r\n|\n|\r/)) {
     const last = lines.at(-1) || ''
@@ -60,23 +66,25 @@ export const readCards = (text: string): Contact[] => {
     else if (/^[^:]*QUOTED-PRINTABLE/i.test(last) && last.endsWith('=')) lines[lines.length - 1] = last.slice(0, -1) + l
     else lines.push(l)
   }
-  const out: Contact[] = []
-  let c: any = null, named: Record<string, Way> = {}
+  const out: [string, Contact][] = []
+  let c: any = null, id = '', group = false, named: Record<string, Way> = {}
   for (const l of lines) {
-    if (/^BEGIN:VCARD/i.test(l)) { c = blank(); named = {}; continue }
-    if (/^END:VCARD/i.test(l)) { const x = c && cleanContact(c); if (x) out.push(x); c = null; continue }
+    if (/^BEGIN:VCARD/i.test(l)) { c = blank(); id = ''; group = false; named = {}; continue }
+    if (/^END:VCARD/i.test(l)) { const x = c && !group && cleanContact(c); if (x) out.push([id, x]); c = null; continue }
     const m = /^(?:([\w-]+)\.)?([\w-]+)((?:;(?:"[^"]*"|[^":;]|;(?=[^:]*:))*)*):(.*)$/s.exec(l)
     if (!c || !m) continue
-    const [, group = '', prop, params, raw] = m, up = params.toUpperCase()
+    const [, tag = '', prop, params, raw] = m, up = params.toUpperCase()
     const v = up.includes('QUOTED-PRINTABLE') ? quoted(raw, /CHARSET=([\w-]+)/.exec(up)?.[1] || '') : raw
     const kinds = params.split(';').flatMap(p => /^type=/i.test(p) ? p.slice(5).replace(/"/g, '').split(',') : /^\w+$/.test(p) ? [p] : []).map(label).filter(Boolean)
-    const way = (x: string) => { const w = { v: plain(x).replace(/^(tel|mailto):/i, '').trim(), label: kinds.includes('fax') ? 'fax' : kinds[0] || '' }; if (group) named[group] = w; return w }
+    const way = (x: string) => { const w = { v: plain(x).replace(/^(tel|mailto):/i, '').trim(), label: kinds.includes('fax') ? 'fax' : kinds[0] || '' }; if (tag) named[tag] = w; return w }
     switch (prop.toUpperCase()) {
+      case 'UID': id = v.trim(); break
+      case 'KIND': case 'X-ADDRESSBOOKSERVER-KIND': group = v.trim().toLowerCase() === 'group'; break // a list of people, not somebody
       case 'FN': c.name = plain(v).trim() || c.name; break
       case 'N': { const [f = '', g = '', mid = '', pre = '', suf = ''] = parts(v); c.name ||= [pre, g, mid, f, suf].filter(Boolean).join(' '); break }
       case 'TEL': c.phones.push(way(v)); break
       case 'EMAIL': c.emails.push(way(v)); break
-      case 'X-ABLABEL': if (named[group]) named[group].label = plain(v).replace(/^_\$!<(.*)>!\$_$/, '$1'); break
+      case 'X-ABLABEL': if (named[tag]) named[tag].label = plain(v).replace(/^_\$!<(.*)>!\$_$/, '$1'); break
       case 'ORG': c.org = parts(v).filter(Boolean).join(', '); break
       case 'TITLE': if (v.trim()) c.note = [c.note, 'Job: ' + plain(v).trim()].filter(Boolean).join('\n'); break
       case 'NOTE': c.note = [c.note, plain(v).trim()].filter(Boolean).join('\n'); break
@@ -86,6 +94,7 @@ export const readCards = (text: string): Contact[] => {
   }
   return out
 }
+export const readCards = (text: string) => readCardsById(text).map(([, c]) => c)
 export const readTable = (text: string): string[][] => {
   const first = text.split('\n', 1)[0], cut = first.split(';').length > first.split(',').length ? ';' : first.split('\t').length > first.split(',').length ? '\t' : ','
   const rows: string[][] = [[]]
@@ -147,21 +156,88 @@ export const merge = (list: Contact[], name = ''): Contact => {
   const all = (k: 'org' | 'bday' | 'address') => [...new Set(best.map(c => c[k]).filter(Boolean))]
   const [org, bday, address] = (['org', 'bday', 'address'] as const).map(all), names = [...new Set(list.map(c => c.name))].filter(n => nameKey(n) !== nameKey(main))
   const notes = [...new Set(best.flatMap(c => c.note ? [c.note] : []))]
-  return cleanContact({ name: main, phones: best.flatMap(c => c.phones), emails: best.flatMap(c => c.emails), org: org[0], bday: bday[0], address: address[0], sources: list.flatMap(c => c.sources), apart: list.flatMap(c => c.apart), area: new Set(list.map(c => c.area)).size === 1 ? list[0].area : list.some(c => c.area === 'both') ? 'both' : list.map(c => c.area).find(Boolean) || '',
+  return cleanContact({ name: main, phones: best.flatMap(c => c.phones), emails: best.flatMap(c => c.emails), org: org[0], bday: bday[0], address: address[0], sources: list.flatMap(c => c.sources), apart: list.flatMap(c => c.apart), nc: list.flatMap(c => c.nc), left: list.every(c => c.left), area: new Set(list.map(c => c.area)).size === 1 ? list[0].area : list.some(c => c.area === 'both') ? 'both' : list.map(c => c.area).find(Boolean) || '',
     note: [...notes, names.length && 'Also known as: ' + names.join(', '), org[1] && 'Also at: ' + org.slice(1).join('; '), bday[1] && 'Other birthday: ' + bday.slice(1).join(', '), address[1] && 'Other address: ' + address.slice(1).join('; ')].filter(Boolean).join('\n') })!
+}
+/** Finds somebody who is already here: the same name, and every number and mail address. */
+const finder = (all: Contacts, save: Contacts) => {
+  const at = new Map<string, string[]>()
+  const note = (i: string, c: Contact) => at.set(nameKey(c.name), [...at.get(nameKey(c.name)) || [], i])
+  for (const [i, c] of Object.entries(all)) if (!c.hidden) note(i, c)
+  const find = (c: Contact) => { const keys = keysOf(c); return (at.get(nameKey(c.name)) || []).find(i => { const have = keysOf(save[i] || all[i]); return keys.every(k => have.includes(k)) && (keys.length || !have.length) }) }
+  return { find, note }
 }
 /** What to save when these come in. Somebody who is already here with the same details is not added again. */
 export const plan = (all: Contacts, incoming: Contact[], source: string, id: () => string, area = '') => {
-  const save: Contacts = {}, at = new Map<string, string[]>()
+  const save: Contacts = {}, { find, note } = finder(all, save)
   let known = 0
-  const note = (i: string, c: Contact) => at.set(nameKey(c.name), [...at.get(nameKey(c.name)) || [], i])
-  for (const [i, c] of Object.entries(all)) note(i, c)
   for (const c of incoming) {
-    const keys = keysOf(c), old = (at.get(nameKey(c.name)) || []).find(i => { const have = keysOf(save[i] || all[i]); return keys.every(k => have.includes(k)) && (keys.length || !have.length) })
+    const old = find(c)
     if (old) { known++; const o = save[old] || all[old], sources = [...new Set([...o.sources, source])]; if (sources.length !== o.sources.length) save[old] = { ...o, sources }; continue }
     const n = id(); save[n] = { ...c, sources: [source], area }; note(n, c)
   }
   return { save, known, fresh: Object.keys(save).filter(i => !all[i]).length }
+}
+
+/* following Nextcloud */
+const isSame = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b)
+/** Takes over what changed in Nextcloud between was and now. What you changed here yourself stays. */
+const takeOver = (c: Contact, was: Card, now: Card): Contact => {
+  const n = { ...c, left: false, nc: c.nc.map(x => x === was ? now : x) }
+  for (const k of ['name', 'org', 'bday', 'address', 'note'] as const) if (now[k] !== was[k] && (c[k] === was[k] || !c[k])) n[k] = now[k]
+  for (const [k, key] of [['phones', phoneKey], ['emails', mailKey]] as const) {
+    const by = (l: Way[]) => new Map(l.map(w => [wayKey(w.v, key), w])), old = by(was[k]), fresh = by(now[k]), here = by(c[k])
+    const others = new Set(c.nc.filter(x => x !== was).flatMap(x => [...by(x[k]).keys()])) // a merged contact has more than one card
+    n[k] = [...[...here].flatMap(([i, w]) => !old.has(i) ? [w] : !fresh.has(i) ? others.has(i) ? [w] : [] : isSame(w, old.get(i)) ? [fresh.get(i)!] : [w]),
+      ...[...fresh].filter(([i]) => !old.has(i) && !here.has(i)).map(([, w]) => w)]
+  }
+  return cleanContact(n) || c
+}
+export const SOURCE = 'Nextcloud'
+/** What to save and drop so that this list follows Nextcloud. Somebody who is gone there is only marked, never removed. */
+export const follow = (all: Contacts, cards: [string, Contact][], side: string) => {
+  const save: Contacts = {}, drop: string[] = [], { find, note } = finder(all, save), at = new Map<string, string>(), seen = new Set<string>(), mine = side + ':'
+  for (const [i, c] of Object.entries(all)) for (const x of c.nc) at.set(x.id, i)
+  for (const [uid, c] of cards) {
+    const card = cardOf((mine + (uid || nameKey(c.name))).slice(0, 300), c), linked = at.get(card.id)
+    if (seen.has(card.id)) continue
+    seen.add(card.id)
+    if (linked) {
+      const o = save[linked] || all[linked], was = o.nc.find(x => x.id === card.id)!
+      if (!o.hidden && (o.left || !isSame(was, card))) save[linked] = takeOver(o, was, card)
+      continue
+    }
+    const own = 'nc-' + hash(card.id), i = find(c) || own, o = save[i] || all[i]
+    save[i] = o ? { ...o, nc: [...o.nc, card], left: false, hidden: false, sources: [...new Set([...o.sources, SOURCE])] } : { ...c, nc: [card], sources: [SOURCE], area: side }
+    if (!o) note(i, c)
+  }
+  for (const i of Object.keys(all)) {
+    const c = save[i] || all[i], rest = c.nc.filter(x => !x.id.startsWith(mine) || seen.has(x.id))
+    if (rest.length === c.nc.length) continue
+    if (rest.length) save[i] = { ...c, nc: rest }
+    else if (c.hidden) { drop.push(i); delete save[i] }
+    else if (!c.left) save[i] = { ...c, left: true }
+  }
+  return { save, drop }
+}
+export interface Follow { can: boolean, on: boolean, at: number, trouble: string }
+let following = false
+/** Reads Nextcloud and saves what changed there. With due, the server first checks that no other page is doing it. */
+export const followNextcloud = async (side: string, due = false): Promise<boolean> => {
+  if (following) return false
+  following = true
+  try {
+    const { text, skip } = await api({ op: 'contacts_nc', due }, side)
+    if (skip) return false
+    const cards = readCardsById(text), all = await loadContacts() // after the slow part, so that it is as new as possible
+    if (!cards.length && Object.values(all).some(c => c.nc.some(x => x.id.startsWith(side + ':')))) throw new Error('Nextcloud gave no contacts at all, so nothing was changed')
+    const { save, drop } = follow(all, cards, side)
+    if (Object.keys(save).length || drop.length) await sendContacts(save, drop)
+    await api({ op: 'contacts_followed', error: '' }, side)
+    return true
+  }
+  catch (x: any) { await api({ op: 'contacts_followed', error: x.message }, side).catch(() => {}); throw x }
+  finally { following = false }
 }
 
 /* writing a file that every phone can read */

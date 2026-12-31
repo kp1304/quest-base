@@ -17,7 +17,7 @@
 # it also sends app time, and after files-add or files-auto a list of file names and the health of its disks. It cannot run commands for the website. With -Updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys.
 param([Parameter(Position = 0)][string]$Action = 'help', [Parameter(Position = 1)][string]$Folder, [Parameter(Position = 2)][string]$Label, [string]$Url, [string]$Code, [string]$CfId, [string]$CfSecret, [string]$Name, [string]$Updates, [switch]$Ssh)
-$ver = 16
+$ver = 17
 $raw = 'https://raw.githubusercontent.com'
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -101,9 +101,12 @@ $disk = @(Get-CimInstance Win32_DiskDrive | Where-Object { $_.Size } | ForEach-O
 
 $services = @()
 if (Get-Command docker) {
-  foreach ($l in @(docker ps -a --format '{{.Names}}|{{.State}}|{{.Image}}|{{.Ports}}' 2>$null)) {
+  foreach ($l in @(docker ps -a --format '{{.Names}}|{{.State}}|{{.Image}}|{{.Ports}}|{{.Status}}' 2>$null)) {
     $p = "$l".Split('|')
-    if ($p.Count -ge 4) { $services += @{ name = $p[0]; kind = 'container'; state = $(if ($p[1] -eq 'running') { 'running' } else { 'stopped' }); image = $p[2]; ports = @(Get-Ports $p[3]) } }
+    # One that finished without an error and is not told to start again has done its work.
+    $st = $(if ($p[1] -eq 'running') { 'running' } elseif ($p[1] -eq 'created') { 'idle' } else { 'stopped' })
+    if ($p[1] -eq 'exited' -and "$($p[4])" -like 'Exited (0)*' -and "$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' $p[0] 2>$null)" -in 'no', 'on-failure') { $st = 'idle' }
+    if ($p.Count -ge 4) { $services += @{ name = $p[0]; kind = 'container'; state = $st; image = $p[2]; ports = @(Get-Ports $p[3]) } }
   }
 }
 foreach ($a in @(@('steam','game'), @('sunshine','game'), @('ollama','system'), @('cloudflared','system'), @('laragon','system'))) {
@@ -112,7 +115,10 @@ foreach ($a in @(@('steam','game'), @('sunshine','game'), @('ollama','system'), 
 }
 # Scheduled tasks in the top folder that you made yourself.
 Get-ScheduledTask -TaskPath '\' | Where-Object { $_.Author -like "*\$env:USERNAME" } | ForEach-Object {
-  $services += @{ name = $_.TaskName; kind = 'cron'; state = $(if ($_.State -eq 'Disabled') { 'stopped' } else { 'running' }); schedule = 'Windows scheduled task'; about = "$($_.Description)" }
+  # The result of the last run: 0 is fine, and 0x413xx are Windows' own notes, such as "still running" or "never ran".
+  $i = $_ | Get-ScheduledTaskInfo; $r = [long]$i.LastTaskResult; $ran = $i.LastRunTime -and $i.LastRunTime.Year -gt 2000
+  $st = $(if ($_.State -eq 'Disabled') { 'idle' } elseif ($ran -and $r -ne 0 -and ($r -lt 0x41300 -or $r -gt 0x413FF)) { 'failed' } else { 'running' })
+  $services += @{ name = $_.TaskName; kind = 'cron'; state = $st; last = $(if ($ran) { $i.LastRunTime.ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) } else { '' }); schedule = 'Windows scheduled task'; about = "$($_.Description)" }
 }
 
 $keys = @(Get-ChildItem "$env:USERPROFILE\.ssh\*.pub" | ForEach-Object {
@@ -233,22 +239,27 @@ function Send-Videos($c, [string]$answer) {
 # Lists of files. Only names, sizes and dates leave this computer. Left out: names that start with a
 # dot, bins, node_modules, and the system's own folders.
 # A drive is known by its own number, so it is the same one in another computer or at another letter.
+# Media is what it is made of, and stays empty when Windows does not know. Many USB cases do not say.
 function Get-Drive([string]$path) {
-  if ($path -match '^\\\\([^\\]+)\\([^\\]+)') { return @{ vol = "//$($Matches[1])/$($Matches[2])".ToLower(); mount = "\\$($Matches[1])\$($Matches[2])\"; kind = 'nas'; label = $Matches[2]; total = 0; free = 0 } }
+  if ($path -match '^\\\\([^\\]+)\\([^\\]+)') { return @{ vol = "//$($Matches[1])/$($Matches[2])".ToLower(); mount = "\\$($Matches[1])\$($Matches[2])\"; kind = 'nas'; media = 'nas'; label = $Matches[2]; total = 0; free = 0 } }
   $letter = $path.Substring(0, 2).ToUpper()
   $d = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$letter'" -ErrorAction SilentlyContinue
   if (-not $d) { return $null }
-  $kind = 'other'
-  if ($d.DriveType -eq 2) { $kind = 'flash' }
-  elseif ($d.DriveType -eq 4) { $kind = 'nas' }
+  $kind = 'other'; $media = ''
+  if ($d.DriveType -eq 2) { $kind = 'flash'; $media = 'flash' }
+  elseif ($d.DriveType -eq 4) { $kind = 'nas'; $media = 'nas' }
   elseif ($d.DriveType -eq 3) {
     $kind = 'internal'
-    try { if ("$((Get-Partition -DriveLetter $letter[0] -ErrorAction Stop | Get-Disk -ErrorAction Stop).BusType)" -eq 'USB') { $kind = 'external' } } catch { }
+    $disk = $null; try { $disk = Get-Partition -DriveLetter $letter[0] -ErrorAction Stop | Get-Disk -ErrorAction Stop | Select-Object -First 1 } catch { }
+    if ("$($disk.BusType)" -eq 'USB') { $kind = 'external' }
+    if ("$($disk.BusType)" -eq 'NVMe') { $media = 'nvme' }
+    elseif ($disk) { try { $media = switch ("$(($disk | Get-PhysicalDisk -ErrorAction Stop | Select-Object -First 1).MediaType)") { 'SSD' { 'ssd' } 'HDD' { 'hdd' } default { '' } } } catch { } }
+    elseif ("$($d.VolumeName)" -eq 'Google Drive') { $kind = 'cloud'; $media = 'google' } # its app shows it as a drive, with no disk behind it
   }
   $vol = "$($d.VolumeSerialNumber)".ToLower()
   if ($d.DriveType -eq 4 -and $d.ProviderName) { $vol = "$($d.ProviderName)".Replace('\', '/').ToLower() }
   if (-not $vol) { $vol = "$($env:COMPUTERNAME):$letter".ToLower() }
-  @{ vol = $vol; mount = "$letter\"; kind = $kind; label = "$($d.VolumeName)"; total = [long]$d.Size; free = [long]$d.FreeSpace }
+  @{ vol = $vol; mount = "$letter\"; kind = $kind; media = $media; label = "$($d.VolumeName)"; total = [long]$d.Size; free = [long]$d.FreeSpace }
 }
 function Read-Folders { if (Test-Path $listFile) { @((Get-Content $listFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } else { @() } }
 function Write-Folders($all) { ConvertTo-Json -InputObject @($all) -Compress | Set-Content $listFile -Encoding UTF8 }
@@ -260,7 +271,7 @@ function Set-Skip([string]$vol, [string]$rel, [long]$at) { # not again by itself
 function Get-Unix { [long]([datetime]::UtcNow - [datetime]'1970-01-01').TotalSeconds }
 function Save-Folder($d, [string]$rel, [string]$path) { Write-Folders (@(Read-Folders | Where-Object { -not ($_.vol -eq $d.vol -and $_.rel -eq $rel) }) + @{ vol = $d.vol; rel = $rel; path = $path; at = (Get-Unix) }) }
 function Get-FolderName($d, [string]$rel, [string]$root, [string]$computer) {
-  if ($root.TrimEnd('\') -eq "$env:USERPROFILE".TrimEnd('\')) { "My folder on $computer" } elseif ($rel) { Split-Path $rel -Leaf } elseif ($d.label) { $d.label } else { "Disk $($d.mount.TrimEnd('\')) of $computer" }
+  if ($root.TrimEnd('\') -eq "$env:USERPROFILE".TrimEnd('\')) { "My folder on $computer" } elseif ($rel) { Split-Path $rel -Leaf } elseif ($d.label) { $d.label } elseif ($d.kind -eq 'flash') { 'Flash drive' } elseif ($d.kind -eq 'external') { 'External disk' } else { "Disk $($d.mount.TrimEnd('\')) of $computer" }
 }
 # What a disk says about itself: state, degrees, hours used, damaged sectors, wear, name. Windows tells
 # everybody whether it is healthy. The other numbers need an administrator, so they can be empty.
@@ -277,7 +288,7 @@ function Get-Health {
   }
 }
 function Send-Now($c) { # which drives are in this computer now
-  $lines = @(foreach ($d in @(Get-CimInstance Win32_LogicalDisk -ErrorAction SilentlyContinue | Where-Object { $_.Size })) { $x = Get-Drive "$($d.DeviceID)\"; "$($x.vol)`t$($x.mount)" })
+  $lines = @(foreach ($d in @(Get-CimInstance Win32_LogicalDisk -ErrorAction SilentlyContinue | Where-Object { $_.Size })) { $x = Get-Drive "$($d.DeviceID)\"; "$($x.vol)`t$($x.mount)"; if ($x.media) { "`t$($x.vol)`t$($x.media)" } })
   $lines += @(Read-Folders | Where-Object { $_.path -like '\\*' -and (Test-Path $_.path) } | ForEach-Object { $x = Get-Drive $_.path; "$($x.vol)`t$($x.mount)" })
   Send-Text $c "drive&step=now$(if (Test-Path $autoFile) { '&auto=1' })" ($lines -join "`n")
 }
@@ -285,7 +296,7 @@ function Send-Now($c) { # which drives are in this computer now
 function Send-Folder($c, [string]$root, [string]$rel, $d, [string]$name, [int]$auto = 0) {
   $skip = @('node_modules', '__pycache__', '$recycle.bin', 'system volume information', 'appdata', '@eadir'); $top = @('windows', 'program files', 'program files (x86)', 'programdata', 'recovery', 'perflogs')
   $isDrive = -not $rel; $tab = [char]9; $epoch = [datetime]'1970-01-01'; $count = 0; $run = $null
-  $ask = @{ vol = $d.vol; rel = $rel.Replace('\', '/'); mount = $d.mount; name = $name; kind = $d.kind; auto = $auto; total = "$($d.total)"; free = "$($d.free)" } | ConvertTo-Json -Compress
+  $ask = @{ vol = $d.vol; rel = $rel.Replace('\', '/'); mount = $d.mount; name = $name; kind = $d.kind; media = "$($d.media)"; auto = $auto; total = "$($d.total)"; free = "$($d.free)" } | ConvertTo-Json -Compress
   $text = New-Object Text.StringBuilder; $todo = New-Object 'Collections.Generic.Stack[object]'; $todo.Push(@($root, ''))
   $begin = { "$((Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=drive&step=begin" -Headers $c.headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($ask)) -TimeoutSec 60).Content)".Trim() }
   $part = { foreach ($try in 1..3) { try { Send-Text $c "drive&step=part&run=$run" $text.ToString(); break } catch { if ($try -eq 3) { throw }; Start-Sleep 5 } }; [void]$text.Clear() }
@@ -534,33 +545,59 @@ function Get-SshKey { # the key to renew: the one from last time, or the first n
 function Get-Body([string]$f) { if ((Test-Path $f) -and "$(Get-Content $f -TotalCount 1)" -match '^([a-z0-9@.-]+ [A-Za-z0-9+/=]+)') { $Matches[1] } }
 function Get-SshPlace([string]$name) { $h = @{}; foreach ($l in (Invoke-Exe 'ssh' "-G $name").text -split "`r?`n") { $k, $v = $l -split ' ', 2; if ($k -and -not $h.ContainsKey($k)) { $h[$k] = $v } }; $h }
 # Runs a script on another computer, with one certain key and none of the others.
-function Invoke-With([string]$key, [string]$name, [string]$script) {
+# With $win it is a script for Windows, which has no sh. Code 255 means ssh itself failed.
+function Invoke-With([string]$key, [string]$name, [string]$script, [bool]$win) {
   $g = Get-SshPlace $name; $none = Join-Path $dir 'ssh-none'; if (-not (Test-Path $none)) { [IO.File]::WriteAllText($none, '') }
   $more = ''; foreach ($o in 'ProxyJump', 'ProxyCommand', 'HostKeyAlias') { $v = $g[$o.ToLower()]; if ($v -and $v -ne 'none') { $more += " -o `"$o=$($v -replace '"', '\"')`"" } }
-  $code = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($script -replace "`r", '')))
-  (Invoke-Exe 'ssh' "-n -F `"$none`" -i `"$key`" -l `"$($g.user)`" -p $($g.port) -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o PreferredAuthentications=publickey -o ConnectTimeout=8 -o ServerAliveInterval=5 -o LogLevel=ERROR$more `"$($g.hostname)`" `"echo $code | base64 -d | sh`"").text
+  $script = $script -replace "`r", ''
+  $run = if ($win) { "powershell.exe -NoProfile -NonInteractive -EncodedCommand $([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ProgressPreference='SilentlyContinue';$script")))" } else { "echo $([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($script))) | base64 -d | sh" }
+  Invoke-Exe 'ssh' "-n -F `"$none`" -i `"$key`" -l `"$($g.user)`" -p $($g.port) -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o PreferredAuthentications=publickey -o ConnectTimeout=8 -o ServerAliveInterval=5 -o LogLevel=ERROR$more `"$($g.hostname)`" `"$run`""
 }
 function Test-Opens([string]$key, [string]$name) { # 0 it opens, 1 no answer, 2 it answers but refuses this key, 3 its own identity is not known here
-  switch -Regex (Invoke-With $key $name 'echo quest-opens') { 'quest-opens' { return 0 } 'Permission denied|Too many authentication' { return 2 } 'Host key verification failed|IDENTIFICATION HAS CHANGED' { return 3 } }
+  $said = Invoke-With $key $name 'echo quest-opens'
+  switch -Regex ($said.text) { 'quest-opens' { return 0 } 'Permission denied|Too many authentication' { return 2 } 'Host key verification failed|IDENTIFICATION HAS CHANGED' { return 3 } }
+  if ($said.code -ne 255 -and (Invoke-With $key $name 'echo quest-opens' $true).text -match 'quest-opens') { return 0 }
   1
 }
 # Both scripts work on a copy and then put it in place at once, so a full disk or a lost connection breaks nothing.
-function Get-PutIn([string]$o, [string]$n) { "o='$o'; n='$n'`n" + @'
+$notWin = 'case $(uname) in MINGW*|MSYS*|CYGWIN*) exit 1;; esac' # sh on Windows does not see every list there
+function Get-PutIn([string]$o, [string]$n) { "o='$o'; n='$n'`n$notWin`n" + @'
 cd "$HOME/.ssh" || exit 1; f=authorized_keys; [ -f $f ] && [ ! -L $f ] || exit 1; grep -qF "$o" $f || exit 1
 grep -qF "$n" $f || { cp -p $f $f.quest && awk -v o="$o" -v n="$n" '{print} i=index($0,o){if($0!~/^[ \t]*#/)print substr($0,1,i-1) n substr($0,i+length(o))}' $f > $f.quest && grep -qF "$n" $f.quest && [ "$(wc -l < $f.quest)" -ge "$(wc -l < $f)" ] && mv -f $f.quest $f || { rm -f $f.quest; exit 1; }; }
 echo quest-in
 '@ }
-function Get-TakeOut([string]$o, [string]$n) { "o='$o'; n='$n'`n" + @'
+function Get-TakeOut([string]$o, [string]$n) { "o='$o'; n='$n'`n$notWin`n" + @'
 cd "$HOME/.ssh" || exit 1; f=authorized_keys; [ -f $f ] && [ ! -L $f ] && grep -qF "$n" $f || exit 1
 if grep -qF "$o" $f; then cp -p $f $f.quest && { grep -vF "$o" $f > $f.quest; grep -qF "$n" $f.quest; } && mv -f $f.quest $f || { rm -f $f.quest; exit 1; }; fi
 echo quest-out
 '@ }
+# The same two steps for Windows, where administrators have a list of their own. It writes in the file itself, because
+# Windows refuses a list with another owner or other rights. A copy lies next to it until that went well.
+function Get-WinList([int]$put, [string]$o, [string]$n) { "`$put=$put;`$o='$o';`$n='$n';`$ok=0;`$bad=0;`$e=[Text.Encoding]::GetEncoding(28591)`n" + @'
+foreach($f in "$env:ProgramData\ssh\administrators_authorized_keys","$env:USERPROFILE\.ssh\authorized_keys"){
+try{$t=[IO.File]::ReadAllText($f,$e)}catch{continue}
+$l=$t -split '\r?\n';$h=@($l|?{$_ -notmatch '^\s*#'});$io=@($h|?{$_.Contains($o)}).Count;$in=@($h|?{$_.Contains($n)}).Count
+if(!$io){if($in){$ok++};continue}
+if($put){if($in){$ok++;continue};$w=@($l|%{$_;if($_ -notmatch '^\s*#' -and $_.Contains($o)){$_.Replace($o,$n)}})}else{if(!$in){$bad++;continue};$w=@($l|?{!$_.Contains($o)})}
+$b="$f.quest";$s=$null
+try{if([int][IO.File]::GetAttributes($f) -band 1024){throw 'link'}
+[IO.File]::Copy($f,$b,$true);$d=$e.GetBytes(($w -join $(if($t.Contains("`r`n")){"`r`n"}else{"`n"})))
+try{$s=[IO.File]::Open($f,'Open','Write','Read');$s.Write($d,0,$d.Length);$s.SetLength($d.Length);$s.Close()}catch{if($s){$s.Close();[IO.File]::WriteAllBytes($f,[IO.File]::ReadAllBytes($b))};throw}
+[IO.File]::Delete($b);$ok++}catch{$bad++}}
+if($ok -and !$bad){'quest-'+$(if($put){'in'}else{'out'})}
+'@ }
+function Set-HostKey([bool]$in, [string]$key, [string]$name, [string]$old, [string]$new) { # true when the new key is in, or the old one out
+  $word = if ($in) { 'quest-in' } else { 'quest-out' }
+  $said = Invoke-With $key $name $(if ($in) { Get-PutIn $old $new } else { Get-TakeOut $old $new })
+  if ($said.text -match "(?m)^$word\r?$") { return $true }
+  $said.code -ne 255 -and (Invoke-With $key $name (Get-WinList ([int]$in) $old $new) $true).text -match "(?m)^$word\r?$"
+}
 function Move-SshHost([string]$name, [string]$oldFile, [string]$newFile, [string]$old, [string]$new) { # 0 done, 1 no answer, 2 the new key could not be put in, 3 it refuses both keys
   if ((Test-Opens $newFile $name) -ne 0) {
     $was = Test-Opens $oldFile $name; if ($was -eq 2) { return 3 } elseif ($was -ne 0) { return 1 }
-    if ((Invoke-With $oldFile $name (Get-PutIn $old $new)) -notmatch 'quest-in' -or (Test-Opens $newFile $name) -ne 0) { return 2 }
+    if (-not (Set-HostKey $true $oldFile $name $old $new) -or (Test-Opens $newFile $name) -ne 0) { return 2 }
   }
-  if ((Invoke-With $newFile $name (Get-TakeOut $old $new)) -notmatch 'quest-out' -or (Test-Opens $newFile $name) -ne 0) { return 2 }
+  if (-not (Set-HostKey $false $newFile $name $old $new) -or (Test-Opens $newFile $name) -ne 0) { return 2 }
   0
 }
 function Get-SshHosts { # the names in your SSH settings, without patterns
@@ -600,15 +637,17 @@ function Update-SshKey([bool]$auto, [string[]]$names) {
   if ((Invoke-Exe 'ssh-keygen' "-q -t ed25519 -N `"`" -C `"$note`" -f `"$new`"").code -ne 0) { return 'ssh-keygen could not make a new key. Nothing was changed.' }
   $fresh = Get-Body "$new.pub"; if (-not $fresh) { return 'ssh-keygen did not make a normal key. Nothing was changed.' }
   # First everywhere in, and tried. Nothing old is gone until this went well on at least one computer.
-  foreach ($x in $open) { if ((Invoke-With $key $x (Get-PutIn $old $fresh)) -match 'quest-in' -and (Test-Opens $new $x) -eq 0) { $good += $x } else { $left += $x; Write-Host "  ${x}: could not put the new key in" } }
+  foreach ($x in $open) { if ((Set-HostKey $true $key $x $old $fresh) -and (Test-Opens $new $x) -eq 0) { $good += $x } else { $left += $x; Write-Host "  ${x}: could not put the new key in" } }
   if (-not $good.Count) { Remove-Item $new, "$new.pub"; return 'The new key did not work anywhere, so it is gone again and your old one stays.' }
-  # Swap here. Both keys are offered from now on, so what this does not know about still opens.
+  # Swap here. Both keys are offered from now on, so what this does not know about still opens. Everything is on
+  # the list until it is done, so nothing is forgotten when this stops halfway.
+  [IO.File]::WriteAllLines($sshTodo, [string[]]($good + $left)); Set-Content $sshUsed $key
   Move-Item $key "$key.old"; Move-Item "$key.pub" "$key.pub-old"; Move-Item $new $key; Move-Item "$new.pub" "$key.pub"
   $ids = @($key, "$key.old") + @('id_ed25519', 'id_ecdsa', 'id_rsa' | ForEach-Object { Join-Path $sshDir $_ }) | Where-Object { Test-Path $_ } | Select-Object -Unique | ForEach-Object { "IdentityFile `"$($_ -replace '\\', '/')`"" }
   [IO.File]::WriteAllLines((Join-Path $sshDir 'quest-renew'), [string[]](@('# Written by the Quest base helper. It goes away with: ssh-forget') + $ids)); Reset-SshConfig $true
-  Set-Content $sshUsed $key; Remove-Item $sshTodo -ErrorAction SilentlyContinue; try { Invoke-Exe 'ssh-add' "-d `"$key.old`"" 5 | Out-Null } catch { }
+  try { Invoke-Exe 'ssh-add' "-d `"$key.old`"" 5 | Out-Null } catch { }
   foreach ($x in $good) { if ((Move-SshHost $x "$key.old" $key $old $fresh) -eq 0) { Write-Host "  ${x}: new key works, old one is gone" } else { $left += $x } }
-  if ($left.Count) { [IO.File]::WriteAllLines($sshTodo, [string[]]$left) }
+  if ($left.Count) { [IO.File]::WriteAllLines($sshTodo, [string[]]$left) } else { Remove-Item $sshTodo -ErrorAction SilentlyContinue }
   ''; Show-Ssh
 }
 function Complete-Ssh { # the computers that were off

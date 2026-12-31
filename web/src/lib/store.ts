@@ -7,8 +7,10 @@ import { toast } from 'vue-sonner'
 import { prompt, readAnswer, SCHEMA, toEdits } from './ai'
 import { api } from './api'
 import { addMonths, areaOf, AREAS, clean, dateOf, endOf, endText, finish, hash, isAuto, isDone, isTermed, LINES, nudgeOf, PUB, SERVICE_KINDS, SIDED, stateOf, today, TYPES, when } from './model'
+import { followNextcloud } from './contacts'
 import { canPasskey } from './passkeys'
 import { rememberPhone } from './phone'
+import { keepPush } from './push'
 import { area, onSide, panelOpen, route } from './route'
 import { readScan, scanEdits } from './scans'
 import { closeDialog, openDialog, ui } from './ui'
@@ -18,13 +20,13 @@ export interface Job { id: number, host: string, label: string, status: string }
 export interface ModelGroup { label: string, models: { value: string, name: string }[] }
 
 const LS = 'quest-base-v1', VERSION: number = +__APP_VERSION__
-export const HELPER_VERSION = 16
+export const HELPER_VERSION = 17
 export const app = reactive({
   mode: '' as '' | 'server' | 'claude' | 'browser', ready: false, problem: '',
   signedOut: false, hasPasskeys: false, passkeys: -1,
-  items: {} as Items, helpers: [] as Helper[], phones: [] as { host: string, seen: number }[], sick: [] as { id: string, name: string, state: string }[], jobs: [] as Job[],
+  items: {} as Items, helpers: [] as Helper[], phones: [] as { host: string, seen: number }[], sick: [] as { id: string, name: string, state: string }[], standby: null as null | { good: number, error: string }, jobs: [] as Job[],
   review: null as { id: number, label: string, message: string, entries: Entry[] } | null,
-  models: [] as ModelGroup[], model: '', noModel: 'No AI computer connected', busy: false,
+  models: [] as ModelGroup[], model: '', noModel: 'No AI computer connected', busy: false, followed: 0,
 })
 let db: any = null, sample: any = null, pend = 0, rev = 0, late: Items | null = null, chain: Promise<any> = Promise.resolve(), asking = false, joining = 0, undo: Edit[] | null = null
 
@@ -101,10 +103,10 @@ export const toggleDone = (id: string) => {
   const n = finish(v)
   change([[id, n]], v.t === 'quest' ? `${LINES[v.line]} complete: ${v.name}` : `${v.name} done.${n.closed ? '' : ' Next: ' + n.due + '.'}`)
 }
-export const nudges = computed(() => gear.value.map(x => ({ x, nudge: nudgeOf(x)! })).filter(n => n.nudge).sort((a, b) => a.nudge.left - b.nudge.left))
 export const putOff = (id: string) => { const v = app.items[id], n = nudgeOf(v); if (n) change([[id, { ...v, later: n.key }]], n.left > 1 ? `You will hear about ${v.name} again before it ends.` : `Put away. ${v.name} stays under Upkeep.`) }
-/** Renewed: it now runs for one more period. */
+/** Renewed: it now runs for one more period. A reminder is simply done. */
 export const renew = (id: string) => {
+  if (app.items[id]?.t === 'upkeep') return toggleDone(id)
   const v = app.items[id], expires = addMonths(endOf(v) || today(), v.every)
   change([[id, { ...v, expires }]], `${v.name} now runs until ${expires}.`)
 }
@@ -232,6 +234,9 @@ export const cancelJob = (id: number) => {
   else api({ op: 'cancel', id }).then(sync).catch(fail)
 }
 
+/** The daily look at Nextcloud. When it does not work, the Contacts page says so. */
+const followContacts = async (sides: string[]) => { for (const s of sides) await followNextcloud(s, true).then(did => { if (did) app.followed++ }, () => { app.followed++ }) }
+
 /* connected computers */
 export const waitForComputer = (since: number) => { joining = since }
 export const sync = async () => {
@@ -240,13 +245,14 @@ export const sync = async () => {
   try {
     const j = await api({ op: 'status' })
     if (JSON.stringify(app.helpers) !== JSON.stringify(j.helpers)) app.helpers = j.helpers
-    app.phones = j.phones || []; app.sick = j.sick || []; app.passkeys = canPasskey() ? j.passkeys : -1
+    app.phones = j.phones || []; app.sick = j.sick || []; app.standby = j.standby || null; app.passkeys = canPasskey() ? j.passkeys : -1
     setModels(app.helpers.filter(h => h.models.length).map(h => ({ label: h.host + (h.online ? '' : ' (offline)'), models: h.models.map(m => ({ value: h.host + '|' + m, name: m })) })), 'No AI computer connected')
     if (VERSION && j.version > VERSION && !ui.dialog && !panelOpen()) {
       let done = true
       try { done = sessionStorage.getItem('v') === String(j.version); sessionStorage.setItem('v', j.version) } catch {}
       if (!done) return location.reload()
     }
+    if (j.contacts_due?.length) followContacts(j.contacts_due)
     if (joining) {
       const h = app.helpers.find(x => x.online && x.paired >= joining)
       if (h) { joining = 0; if (ui.dialog === 'computer') closeDialog(); say(`${h.host} is connected. Its first scan is on the way.`) }
@@ -307,6 +313,7 @@ export const start = async () => {
   try {
     await pull()
     sync().catch(() => {})
+    keepPush()
     let tick = 0
     setInterval(() => {
       if (document.hidden || app.mode !== 'server') return

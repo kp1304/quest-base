@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // News from sites you choose. Works without an AI; with one, it also says what fits you.
-import { CheckCheck, Plus, Sparkles, X } from '@lucide/vue'
+import { CheckCheck, Plus, RefreshCw, Sparkles, X } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import AppDialog from '@/components/AppDialog.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -47,6 +47,8 @@ const keep = (n: News, on: boolean) => { n.kept = +on; api({ op: 'news_keep', id
 const readAll = () => { const id = Math.max(...state.value!.items.map(n => n.id)); state.value!.items.forEach(n => { n.read = 1 }); api({ op: 'news_read', id, all: true }).catch(fail) }
 
 /* the sites */
+const looking = ref(false), failed = computed(() => state.value?.feeds.filter(f => f.error) || [])
+const lookNow = async () => { looking.value = true; await get({ fresh: true, now: true }); looking.value = false }
 const panel = ref(''), url = ref(''), error = ref(''), busy = ref('')
 const ideas = computed(() => IDEAS.filter(i => !state.value?.feeds.some(f => f.name === i.name || f.url === i.url || f.url.includes(new URL(i.url).hostname))))
 const add = async (u: string) => {
@@ -78,8 +80,9 @@ const saveTaste = () => api({ op: 'news_set', ...worker.value, likes: likes.valu
     <template v-else>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <FilterBar v-model:search="search" :filter="now" :options="[...(fits.length ? [['you', 'For you']] as [string, string][] : []), ['all', 'All'], ['new', 'Unread'], ['kept', 'Kept']]" @update:filter="pick" />
-        <Button v-if="unread" variant="ghost" @click="readAll"><CheckCheck />Mark all as read</Button>
+        <div class="flex flex-wrap gap-2"><Button variant="ghost" :disabled="looking" @click="lookNow"><RefreshCw />{{ looking ? 'Looking…' : 'Look now' }}</Button><Button v-if="unread" variant="ghost" @click="readAll"><CheckCheck />Mark all as read</Button></div>
       </div>
+      <p v-if="failed.length" class="text-destructive">Could not get new items from {{ failed.map(f => f.name).join(', ') }}. <button type="button" class="underline" @click="panel = 'sites'; error = ''">See why</button></p>
       <p v-if="state.ai && !state.on" class="text-muted-foreground">Your AI is switched off, so new items are not looked at. <button type="button" class="underline" @click="goTo('settings')">Open Settings</button></p>
       <p v-else-if="state.ai && state.waiting" class="text-sm text-muted-foreground">{{ state.waiting }} {{ state.waiting === 1 ? 'item waits' : 'items wait' }} for your AI. It works while {{ state.ai.host }} is idle.</p>
       <Section :title="now === 'you' ? 'For you' : now === 'kept' ? 'Kept' : now === 'new' ? 'Unread' : 'Everything'">
@@ -95,7 +98,7 @@ const saveTaste = () => api({ op: 'news_set', ...worker.value, likes: likes.valu
         <Button type="submit" :disabled="!!busy || !url.trim()">{{ busy ? 'Looking…' : 'Add' }}</Button>
       </form>
       <div v-if="state.feeds.length" class="divided">
-        <Item v-for="f in state.feeds" :key="f.id" size="sm" class="px-0"><ItemContent class="min-w-0"><ItemTitle class="text-base wrap-anywhere">{{ f.name }}</ItemTitle><ItemDescription class="line-clamp-none wrap-anywhere" :class="f.error && 'text-destructive'">{{ f.error ? `${f.error}. It is tried again every hour.` : f.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') }}</ItemDescription></ItemContent><ItemActions><Button type="button" size="icon" variant="ghost" :aria-label="`Remove ${f.name}`" @click="drop(f.id, f.name)"><X /></Button></ItemActions></Item>
+        <Item v-for="f in state.feeds" :key="f.id" size="sm" class="px-0"><ItemContent class="min-w-0"><ItemTitle class="text-base wrap-anywhere">{{ f.name }}</ItemTitle><ItemDescription class="line-clamp-none wrap-anywhere" :class="f.error && 'text-destructive'">{{ f.error ? `${f.error}. It is tried again every 15 minutes.` : !f.has ? 'Nothing new there in the last three weeks.' : f.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') }}</ItemDescription></ItemContent><ItemActions><Button type="button" size="icon" variant="ghost" :aria-label="`Remove ${f.name}`" @click="drop(f.id, f.name)"><X /></Button></ItemActions></Item>
       </div>
       <section v-if="ideas.length" class="grid gap-2"><h3 class="font-bold">Ideas</h3><div class="flex flex-wrap gap-2"><Button v-for="i in ideas" :key="i.url" type="button" size="sm" variant="secondary" :disabled="!!busy" :title="i.about" @click="add(i.url)"><Plus />{{ i.name }}</Button></div></section>
       <template #footer><Button type="button" variant="secondary" @click="panel = ''">Close</Button></template>

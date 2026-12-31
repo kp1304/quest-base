@@ -44,13 +44,16 @@ contacts_op($in);
 drives_op($in);
 ai_op($in);
 news_op($in);
+push_op($in, $session);
 switch ($in['op'] ?? 'save') {
     case 'logout':
+        push_forget('session = ?', $session);
         q('DELETE FROM sessions WHERE token_hash = ?', [$session]);
         set_session_cookie('', 1);
         out(200, ['ok' => true]);
 
     case 'logout_all': // every device, this one included
+        push_forget('1 = 1');
         q('DELETE FROM sessions');
         set_session_cookie('', 1);
         out(200, ['ok' => true]);
@@ -63,6 +66,7 @@ switch ($in['op'] ?? 'save') {
             if ($in['op'] === 'session_name') {
                 q('UPDATE sessions SET name = ? WHERE substr(token_hash, 1, 16) = ?', [mb_substr(trim(is_string($in['name'] ?? null) ? $in['name'] : ''), 0, 60), $which]);
             } elseif ($in['op'] === 'session_off') {
+                push_forget('substr(session, 1, 16) = ? AND session <> ?', $which, $session);
                 q('DELETE FROM sessions WHERE substr(token_hash, 1, 16) = ? AND token_hash <> ?', [$which, $session]);
             }
         }
@@ -80,6 +84,7 @@ switch ($in['op'] ?? 'save') {
     case 'passkey_remove': // probably a lost device, so every other device is signed out too
         q('DELETE FROM passkeys WHERE id = ?', [(string) ($in['id'] ?? '')]);
         q('DELETE FROM sessions WHERE token_hash <> ?', [$session]);
+        push_forget('session <> ?', $session);
         show_passkeys();
 
     case 'pair': // a one-time code for connecting a computer, good for 15 minutes
@@ -103,7 +108,7 @@ switch ($in['op'] ?? 'save') {
             'paired' => (int) $h['paired_at'],
             'online' => $h['seen_at'] > time() - 90 || in_array($h['host'], $busy, true),
         ], q('SELECT * FROM helpers ORDER BY host'));
-        out(200, ['version' => (int) @file_get_contents(__DIR__ . '/../VERSION'), 'passkeys' => count(passkeys()), 'helpers' => $helpers, 'phones' => q('SELECT host, seen_at AS seen FROM phones'), 'sick' => q("SELECT id, name, json_extract(health, '$.state') AS state FROM drives WHERE ignored = 0 AND health <> '' AND json_extract(health, '$.state') <> 'good'"), 'jobs' => q('SELECT id, host, model, label, status FROM jobs WHERE kind = \'\' ORDER BY id')]);
+        out(200, ['contacts_due' => contacts_due(), 'version' => (int) @file_get_contents(__DIR__ . '/../VERSION'), 'passkeys' => count(passkeys()), 'helpers' => $helpers, 'phones' => q('SELECT host, seen_at AS seen FROM phones'), 'sick' => q("SELECT id, name, json_extract(health, '$.state') AS state FROM drives WHERE ignored = 0 AND health <> '' AND json_extract(health, '$.state') <> 'good'"), 'standby' => json_decode((string) @file_get_contents(dirname((string) (getenv('QUEST_DB') ?: '/data/quest.sqlite')) . '/standby.json'), true) ?: null, 'jobs' => q('SELECT id, host, model, label, status FROM jobs WHERE kind = \'\' ORDER BY id')]);
 
     case 'phone_key': // a new key for one phone; its old one stops working
         $host = (string) ($in['host'] ?? '');

@@ -38,7 +38,8 @@ export const scanEdits = (items: Items, j: any, gear: string): Edit[] => {
     const was = mine.find(x => x.name.toLowerCase() === name && !seen.has(x.id)), sid = was?.id || 's-' + hash([id, v.kind, name, v.schedule].join('|'))
     if (seen.has(sid)) continue
     seen.add(sid)
-    ed.push([sid, clean('service', { name: was?.name || v.name, kind: was?.kind || v.kind, schedule: v.schedule, state: v.state, asset: id, auto: true, image: v.image || was?.image, ports: v.ports || was?.ports, what: was?.what || guess(v).what || v.about }, items[sid] || {})])
+    // Helpers up to version 16 call a scheduled task that you switched off yourself "stopped".
+    ed.push([sid, clean('service', { name: was?.name || v.name, kind: was?.kind || v.kind, schedule: v.schedule, last: v.last || '', state: v.kind === 'cron' && v.state === 'stopped' ? 'idle' : v.state, asset: id, auto: true, image: v.image || was?.image, ports: v.ports || was?.ports, what: was?.what || guess(v).what || v.about }, items[sid] || {})])
   }
   for (const { id: i, ...x } of mine) if (x.auto && !seen.has(i) && x.state !== 'gone') ed.push([i, { ...x, state: 'gone' } as any])
   return ed

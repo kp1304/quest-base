@@ -10,7 +10,7 @@ export const KINDS = ['laptop', 'desktop', 'server', 'storage', 'network', 'doma
 export const SERVICE_KINDS = ['website', 'container', 'cron', 'game', 'system']
 export const LINES: Record<string, string> = { main: 'Main quest', side: 'Side quest', hobby: 'Hobby quest', daily: 'Daily quest' }
 export const SPEC: Record<string, string> = { model: 'Model', cpu: 'Processor', ram: 'Memory', gpu: 'Graphics', disk: 'Storage', screen: 'Screen', os: 'System' }
-export const STATES: Record<string, string> = { running: 'Running', stopped: 'Stopped', gone: 'Gone' }
+export const STATES: Record<string, string> = { running: 'Running', stopped: 'Stopped', failed: 'Failed', idle: 'Not running', gone: 'Gone' }
 export const PUB = /^(ssh-(?:ed25519|rsa|dss)|ecdsa-sha2-nistp\d+|sk-[\w@.-]+)\s+([A-Za-z0-9+/=]{40,})(?:\s+(.*))?$/
 
 const SSH = /^[a-z_][\w.-]{0,31}@[a-z0-9](?:[a-z0-9.-]{0,200}[a-z0-9])?(?::\d{1,5})?$/i
@@ -73,17 +73,20 @@ export const stateOf = (x: Item): Lamp => {
   if (x.term === 'ends' && d && days(d) < -30) return 'ok' // over and done with
   return !d ? 'ask' : days(d) < 0 ? 'late' : days(d) <= 30 ? 'soon' : 'ok'
 }
-/* Something that runs out is pointed out four times: a month, a week, three days and a day before.
+/* Something that runs out is pointed out four times: a month, a week, five days and a day before.
+   That goes for licences, domains and rented servers, and for a warranty or other renewal reminder.
    Perpetual things never are, and what renews by itself only needs a look, so it stays in the list. */
-export const NUDGES: [number, string][] = [[1, '1 day'], [3, '3 days'], [7, '1 week'], [30, '1 month']]
+export const NUDGES: [number, string][] = [[1, '1 day'], [5, '5 days'], [7, '1 week'], [30, '1 month']]
+export const NUDGE_TEXT = [...NUDGES].reverse().map(n => n[1]).join(', ').replace(/, (?=[^,]*$)/, ' and ')
+const nudged = (v: Item) => v.t === 'upkeep' ? v.kind === 'renewal' && !v.closed : isTermed(v) && !['auto', 'perpetual'].includes(v.term)
 /** The reminder that counts now, or nothing. Putting it off lasts until the next one. */
 export const nudgeOf = (v: Item): { key: string, left: number } | null => {
-  if (!isTermed(v) || v.term === 'auto' || v.term === 'perpetual') return null
-  const d = endOf(v), left = d ? days(d) : 99, step = left < 0 ? 0 : NUDGES.find(n => left <= n[0])?.[0], key = `${d}:${step}`
+  if (!nudged(v)) return null
+  const d = dateOf(v), left = d ? days(d) : 99, step = left < 0 ? 0 : NUDGES.find(n => left <= n[0])?.[0], key = `${d}:${step}`
   return !d || step === undefined || left < -30 || v.later === key ? null : { key, left }
 }
 /** The dates it will be pointed out on. */
-export const nudgeDates = (v: Item): string[] => !isTermed(v) || ['auto', 'perpetual'].includes(v.term) || !endOf(v) ? [] : [...NUDGES].reverse().map(n => stamp(new Date(new Date(endOf(v) + 'T12:00').getTime() - n[0] * 864e5)))
+export const nudgeDates = (v: Item): string[] => !nudged(v) || !dateOf(v) ? [] : [...NUDGES].reverse().map(n => stamp(new Date(new Date(dateOf(v) + 'T12:00').getTime() - n[0] * 864e5)))
 
 export const isDone = (q: Item) => !!q.done && (q.line !== 'daily' || q.done === today())
 export const isAuto = (host?: string) => /^phone-[0-9a-f]{8}$/.test(host || '')
@@ -129,13 +132,13 @@ export const clean = (t: string, v: any, old: any = {}): Item => {
   if (t === 'app') // what an app or window counts as, used on My day
     return { ...b, group: s(o.group, 20), label: s(o.label, 60), whole: !!o.whole }
   if (t === 'service')
-    return { ...b, kind: pick(o.kind, SERVICE_KINDS, 'system'), asset: s(o.asset), url: /^https?:\/\//.test(o.url || '') ? s(o.url, 300) : '', schedule: s(o.schedule, 80), state: pick(o.state, Object.keys(STATES), ''), off: !!o.off && o.state === 'stopped', auto: !!o.auto, what: s(o.what), group: s(o.group, 20), image: s(o.image), ports: (Array.isArray(o.ports) ? o.ports.join(',') : s(o.ports)).split(/[,\s]+/).filter((p: string) => /^(127\.0\.0\.1:)?\d{1,5}$/.test(p)).slice(0, 12).join(', ') }
+    return { ...b, kind: pick(o.kind, SERVICE_KINDS, 'system'), asset: s(o.asset), url: /^https?:\/\//.test(o.url || '') ? s(o.url, 300) : '', schedule: s(o.schedule, 80), state: pick(o.state, Object.keys(STATES), ''), off: !!o.off && ['stopped', 'failed'].includes(o.state), last: /^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(o.last || '') ? o.last : '', auto: !!o.auto, what: s(o.what), group: s(o.group, 20), image: s(o.image), ports: (Array.isArray(o.ports) ? o.ports.join(',') : s(o.ports)).split(/[,\s]+/).filter((p: string) => /^(127\.0\.0\.1:)?\d{1,5}$/.test(p)).slice(0, 12).join(', ') }
   if (t === 'key') {
     const m = PUB.exec(s(o.pub, 4000))
     return { ...b, asset: s(o.asset), made: date(o.made), every: Math.max(0, Math.min(120, Math.round(+o.every) || 0)), pub: m ? [m[1], m[2], (m[3] || '').replace(/[^\w@.\-+:, ]/g, '')].join(' ').trim() : '' }
   }
   if (t === 'upkeep')
-    return { ...b, kind: pick(o.kind, ['renewal', 'maintenance'], 'maintenance'), asset: s(o.asset), due: date(o.due), every: Math.max(0, Math.min(120, Math.round(+o.every) || 0)), times: Math.max(0, +old.times || +o.times || 0), closed: date(o.closed) }
+    return { ...b, kind: pick(o.kind, ['renewal', 'maintenance'], 'maintenance'), asset: s(o.asset), due: date(o.due), every: Math.max(0, Math.min(120, Math.round(+o.every) || 0)), times: Math.max(0, +old.times || +o.times || 0), closed: date(o.closed), later: s(o.later, 20) }
   return { ...b, t: 'quest', line: pick(o.line, Object.keys(LINES), o.size === 'boss' ? 'main' : o.side === 'hobby' ? 'hobby' : 'side'), due: date(o.due), done: date(o.done), steps: (Array.isArray(o.steps) ? o.steps : []).slice(0, 30).map((x: any) => typeof x === 'string' ? { n: s(x), d: false } : { n: s(x?.n), d: !!x?.d }).filter((x: any) => x.n) }
 }
 
