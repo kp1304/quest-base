@@ -10,14 +10,16 @@ import PartCard from '@/components/PartCard.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { api } from '@/lib/api'
 import { FIELDS, getField, setField } from '@/lib/fields'
 import { modelName, partsOf, size } from '@/lib/hardware'
-import type { Item } from '@/lib/model'
+import type { Item, Row } from '@/lib/model'
 import { cap, clean, isDone, isTermed, nudgeDates, PUB, readDate, SIDED, today, TYPE_NAME, uid } from '@/lib/model'
+import { setOff, updateText } from '@/lib/servers'
 import { canSsh, readAddress, sshCommand } from '@/lib/ssh'
 import { area, closePanel, newItem, openItem, panelOpen, preset, route } from '@/lib/route'
 import { app, checkKey, fail, HELPER_VERSION, linkedTo, nameOf, removeItem, renew, saveItem, say, tickStep, toggleDone } from '@/lib/store'
@@ -137,6 +139,13 @@ const reload = (key: string, x: any) => { setField(draft.value, key, x); if (err
             <Button type="button" variant="secondary" class="w-fit" @click="openDialog('renew', v.asset)"><RefreshCw />Show me how</Button>
             <p class="text-sm text-muted-foreground">Still in use and safe? Press Checked today, and the reminder starts again.</p>
           </section>
+
+          <section v-if="route.mode === 'view' && v.updates" class="grid gap-2">
+            <h3 class="text-lg font-bold">Updates</h3>
+            <p>{{ cap(updateText(v)) || 'Nothing is waiting.' }}<template v-if="v.scanned"> Looked at on {{ v.scanned }}.</template></p>
+            <details v-if="v.updates.names.length" class="text-sm"><summary class="w-fit cursor-pointer rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring">Which ones</summary><p class="mt-2 max-h-48 overflow-y-auto wrap-anywhere text-muted-foreground" tabindex="0">{{ v.updates.names.join(', ') }}<template v-if="v.updates.all > v.updates.names.length"> and {{ v.updates.all - v.updates.names.length }} more</template></p></details>
+          </section>
+          <label v-if="route.mode === 'view' && type === 'service' && v.state === 'stopped'" class="flex min-h-10 items-center gap-3"><Checkbox :model-value="!!v.off" @update:model-value="setOff({ id: route.id, ...v } as Row, !!$event)" />It is off on purpose</label>
 
           <section v-if="route.mode === 'view' && type === 'asset'" class="grid gap-2">
             <h3 class="text-lg font-bold">On this machine</h3>

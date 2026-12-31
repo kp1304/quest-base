@@ -8,7 +8,7 @@ import { dateOf, endOf, isDone, isTermed, stateOf, STATES, when } from '@/lib/mo
 const props = defineProps<{ item: Item }>()
 const badge = computed((): { text: string, variant: 'secondary' | 'destructive' | 'warning' | 'success' } | null => {
   const v = props.item
-  if (v.t === 'service') return { text: STATES[v.state] || 'Unknown', variant: v.state === 'running' ? 'success' : v.state ? 'destructive' : 'secondary' }
+  if (v.t === 'service') return v.off ? { text: 'Off on purpose', variant: 'secondary' } : { text: STATES[v.state] || 'Unknown', variant: v.state === 'running' ? 'success' : v.state ? 'destructive' : 'secondary' }
   if (v.closed) return { text: 'Closed', variant: 'secondary' }
   if (v.t === 'quest' && isDone(v)) return { text: 'Completed', variant: 'success' }
   const colour = ({ late: 'destructive', soon: 'warning', ask: 'secondary', ok: 'secondary' } as const)[stateOf(v)]

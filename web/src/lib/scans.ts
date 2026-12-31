@@ -19,7 +19,7 @@ export const guessGear = (items: Items, host: string) => {
 export const scanEdits = (items: Items, j: any, gear: string): Edit[] => {
   if (j.kind === 'phone') j = { ...j, spec: phoneSpec(j.spec, items[gear]?.spec) }
   const old: any = items[gear] || {}, id = items[gear] ? gear : uid(), seen = new Set<string>()
-  const ed: Edit[] = [[id, clean('asset', { name: old.name || j.host, kind: old.kind || j.kind, host: String(j.host).toLowerCase(), spec: { ...old.spec, ...j.spec }, hw: j.hw || old.hw, addr: j.addr || old.addr, scanned: today() }, old)]]
+  const ed: Edit[] = [[id, clean('asset', { name: old.name || j.host, kind: old.kind || j.kind, host: String(j.host).toLowerCase(), spec: { ...old.spec, ...j.spec }, hw: j.hw || old.hw, updates: 'updates' in j ? j.updates : old.updates, addr: j.addr || old.addr, scanned: today() }, old)]]
   for (const k of (Array.isArray(j.keys) ? j.keys : []).slice(0, 50)) {
     const n = clean('key', { name: k.name, pub: k.pub, asset: id })
     if (!n.pub) continue

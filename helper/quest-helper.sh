@@ -17,7 +17,7 @@
 # it also sends app time, and after "files add" or "files auto" a list of file names and the health of its disks. It cannot run commands for the website. With --updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys, and for cron
 # jobs it reads the schedule and program name only.
-VER=14
+VER=15
 set -u
 export LC_ALL=C
 OLLAMA=${OLLAMA_URL:-http://127.0.0.1:11434}
@@ -36,6 +36,19 @@ up() { pgrep -x "$1" >/dev/null 2>&1; }
 
 add() { eval "$1=\"\$$1\${$1:+,}\$2\""; }
 num() { local n; n=$(printf %s "$1" | tr -cd '0-9.'); printf %s "${n:-0}"; }
+
+# Which updates are waiting, from what this computer knows already. It only counts: nothing is installed.
+waiting() {
+  list=""; reboot=false
+  if [ "$(uname)" = Darwin ]; then list=$(softwareupdate -l 2>/dev/null | sed -n 's/^\* Label: //p' | sed 's/ /_/g; s/$/ -/')
+  elif command -v apt-get >/dev/null 2>&1; then list=$(apt-get -s -o Debug::NoLocking=1 dist-upgrade 2>/dev/null | awk '$1=="Inst"&&$3~/^\[/{print $2, ($0~/-security|Debian-Security/)?"!":"-"}')
+  elif command -v dnf >/dev/null 2>&1; then sec=$(dnf -q -C updateinfo list --security 2>/dev/null | awk '{print $NF}')
+    list=$(dnf -q -C check-update 2>/dev/null | awk 'NF==3&&$1~/\./{sub(/\.[^.]*$/,"",$1);print $1}' | while read -r p; do printf '%s\n' "$sec" | grep -q "^$p-[0-9]" && echo "$p !" || echo "$p -"; done)
+  elif command -v pacman >/dev/null 2>&1; then list=$(pacman -Qu 2>/dev/null | awk '{print $1" -"}')
+  else echo null; return; fi
+  [ ! -e /var/run/reboot-required ] || reboot=true
+  printf '%s\n' "$list" | sort -k2,2 -k1,1 | awk -v r=$reboot 'NF==2{gsub(/[^A-Za-z0-9.+_:-]/,"",$1);n++;if($2=="!")m++;if(n<=60)l=l (l?",":"") "\"" $1 "\""} END{printf "{\"all\":%d,\"important\":%d,\"reboot\":%s,\"names\":[%s]}",n,m,r,l}'
+}
 
 scan() {
 svcs=""; keys=""; model=""; sticks=""; gpus=""; disks=""; vols=""; screens=""; bat="null"; slots=0; most=0; bmaker=""; bmodel=""; bios=""; cores=0; threads=0
@@ -151,7 +164,7 @@ for f in "$HOME"/.ssh/*.pub; do
   case $l in ssh-*|ecdsa-*|sk-*) keys="$keys${keys:+,}{\"name\":$(q "$host $(basename "$f" .pub)"),\"pub\":$(q "$l")}";; esac
 done
 
-json="{\"scan\":1,\"host\":$(q "$host"),\"addr\":$(q "$(my_address)"),\"kind\":\"$kind\",\"spec\":{\"model\":$(q "$model"),\"cpu\":$(q "$cpu"),\"ram\":$(q "$ram"),\"gpu\":$(q "$gpu"),\"disk\":$(q "$disk"),\"os\":$(q "$os")},\"hw\":{\"board\":{\"maker\":$(q "$bmaker"),\"model\":$(q "$bmodel"),\"bios\":$(q "$bios")},\"cpu\":{\"name\":$(q "${cpu%%, *}"),\"cores\":$(num "$cores"),\"threads\":$(num "$threads")},\"ram\":{\"slots\":$(num "$slots"),\"max\":$(num "$most"),\"sticks\":[$sticks]},\"gpus\":[$gpus],\"disks\":[$disks],\"vols\":[$vols],\"screens\":[$screens],\"battery\":${bat:-null}},\"services\":[$svcs],\"keys\":[$keys]}"
+json="{\"scan\":1,\"host\":$(q "$host"),\"addr\":$(q "$(my_address)"),\"kind\":\"$kind\",\"spec\":{\"model\":$(q "$model"),\"cpu\":$(q "$cpu"),\"ram\":$(q "$ram"),\"gpu\":$(q "$gpu"),\"disk\":$(q "$disk"),\"os\":$(q "$os")},\"hw\":{\"board\":{\"maker\":$(q "$bmaker"),\"model\":$(q "$bmodel"),\"bios\":$(q "$bios")},\"cpu\":{\"name\":$(q "${cpu%%, *}"),\"cores\":$(num "$cores"),\"threads\":$(num "$threads")},\"ram\":{\"slots\":$(num "$slots"),\"max\":$(num "$most"),\"sticks\":[$sticks]},\"gpus\":[$gpus],\"disks\":[$disks],\"vols\":[$vols],\"screens\":[$screens],\"battery\":${bat:-null}},\"updates\":$(waiting),\"services\":[$svcs],\"keys\":[$keys]}"
 printf '%s\n' "$json"
 }
 

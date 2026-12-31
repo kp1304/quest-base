@@ -109,6 +109,13 @@ const cleanHw = (h: any) => {
   }
 }
 
+/** Updates a computer has waiting: how many, how many of those matter for safety, and their names. */
+const cleanUpdates = (u: any) => {
+  if (!u || typeof u !== 'object' || Array.isArray(u)) return null
+  const n = (x: any) => Math.max(0, Math.min(9999, Math.round(+x) || 0))
+  return { all: n(u.all), important: Math.min(n(u.all), n(u.important)), reboot: u.reboot === true, names: (Array.isArray(u.names) ? u.names : []).slice(0, 60).map((x: any) => String(x ?? '').trim().slice(0, 160)).filter(Boolean) }
+}
+
 /** Makes a safe, complete item out of anything: a form, the AI, a scan or a backup. */
 export const clean = (t: string, v: any, old: any = {}): Item => {
   const s = (x: any, n = 160) => String(x ?? '').trim().slice(0, n), date = (x: any) => readDate(x)
@@ -116,13 +123,13 @@ export const clean = (t: string, v: any, old: any = {}): Item => {
   const o = { ...old, ...v }, b: Item = { t, name: s(o.name) || 'Untitled', note: s(o.note, 600) }
   if (SIDED.includes(t)) b.area = pick(o.area, Object.keys(AREAS), '')
   if (t === 'asset')
-    return { ...b, kind: pick(o.kind, KINDS, 'other'), where: s(o.where), bought: date(o.bought), term: pick(o.term, Object.keys(TERMS), ''), expires: date(o.expires), every: Math.max(0, Math.min(120, Math.round(+o.every) || 0)), asset: o.kind === 'license' ? s(o.asset) : '', host: s(o.host, 80).toLowerCase(), addr: /^[\d.]{7,15}$/.test(o.addr || '') ? o.addr : '', ssh: SSH.test(s(o.ssh, 250)) ? s(o.ssh, 250) : '', sshFrom: (Array.isArray(o.sshFrom) ? o.sshFrom : []).filter((x: any) => /^[\w-]{1,60}$/.test(x)).slice(0, 50), spec: Object.fromEntries(Object.keys(SPEC).map(k => [k, s(o.spec?.[k], 300)]).filter(x => x[1])), scanned: date(o.scanned), later: s(o.later, 20), hw: cleanHw(o.hw) }
+    return { ...b, kind: pick(o.kind, KINDS, 'other'), where: s(o.where), bought: date(o.bought), term: pick(o.term, Object.keys(TERMS), ''), expires: date(o.expires), every: Math.max(0, Math.min(120, Math.round(+o.every) || 0)), asset: o.kind === 'license' ? s(o.asset) : '', host: s(o.host, 80).toLowerCase(), addr: /^[\d.]{7,15}$/.test(o.addr || '') ? o.addr : '', ssh: SSH.test(s(o.ssh, 250)) ? s(o.ssh, 250) : '', sshFrom: (Array.isArray(o.sshFrom) ? o.sshFrom : []).filter((x: any) => /^[\w-]{1,60}$/.test(x)).slice(0, 50), spec: Object.fromEntries(Object.keys(SPEC).map(k => [k, s(o.spec?.[k], 300)]).filter(x => x[1])), scanned: date(o.scanned), later: s(o.later, 20), hw: cleanHw(o.hw), updates: cleanUpdates(o.updates) }
   if (t === 'place') // a name for somewhere you go, used on My day
     return { ...b, lat: Math.max(-90, Math.min(90, +o.lat || 0)), lon: Math.max(-180, Math.min(180, +o.lon || 0)), r: Math.max(30, Math.min(5000, +o.r || 150)) }
   if (t === 'app') // what an app or window counts as, used on My day
     return { ...b, group: s(o.group, 20), label: s(o.label, 60), whole: !!o.whole }
   if (t === 'service')
-    return { ...b, kind: pick(o.kind, SERVICE_KINDS, 'system'), asset: s(o.asset), url: /^https?:\/\//.test(o.url || '') ? s(o.url, 300) : '', schedule: s(o.schedule, 80), state: pick(o.state, Object.keys(STATES), ''), auto: !!o.auto, what: s(o.what), group: s(o.group, 20), image: s(o.image), ports: (Array.isArray(o.ports) ? o.ports.join(',') : s(o.ports)).split(/[,\s]+/).filter((p: string) => /^(127\.0\.0\.1:)?\d{1,5}$/.test(p)).slice(0, 12).join(', ') }
+    return { ...b, kind: pick(o.kind, SERVICE_KINDS, 'system'), asset: s(o.asset), url: /^https?:\/\//.test(o.url || '') ? s(o.url, 300) : '', schedule: s(o.schedule, 80), state: pick(o.state, Object.keys(STATES), ''), off: !!o.off && o.state === 'stopped', auto: !!o.auto, what: s(o.what), group: s(o.group, 20), image: s(o.image), ports: (Array.isArray(o.ports) ? o.ports.join(',') : s(o.ports)).split(/[,\s]+/).filter((p: string) => /^(127\.0\.0\.1:)?\d{1,5}$/.test(p)).slice(0, 12).join(', ') }
   if (t === 'key') {
     const m = PUB.exec(s(o.pub, 4000))
     return { ...b, asset: s(o.asset), made: date(o.made), every: Math.max(0, Math.min(120, Math.round(+o.every) || 0)), pub: m ? [m[1], m[2], (m[3] || '').replace(/[^\w@.\-+:, ]/g, '')].join(' ').trim() : '' }

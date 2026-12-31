@@ -58,7 +58,11 @@ Nothing the AI fills in is saved until you have checked it. Quest base shows eac
 
 ### What runs where
 
-**Servers** groups services by purpose: websites and apps, AI, games, scheduled jobs, databases, network, and what runs behind the scenes. **By computer** shows the same list per machine. Each one says what it is for first, then where it runs and its address.
+**Servers** has one card per computer, with what runs on it grouped by use: websites and apps, AI, games, scheduled jobs, databases, network, and what runs behind the scenes. The buttons above show one of those kinds on every computer.
+
+**Needs you**, at the top, lists important updates, a restart that is due, a disk that is over 90% full, a server that is offline and services that have stopped. Mark a service as off on purpose and it stops asking. It is gone when all is well, and the dashboard shows the same.
+
+Updates are counted by the helper once a day, from what the computer already knows (`apt`, `dnf`, `pacman`, Windows Update or macOS). It never installs one. Containers are not checked. After updating, press **Look again now**.
 
 - Known programs are described by themselves. For your own, open it and fill in **What it is for**. Scans never overwrite that.
 - `192.168.1.10:8080` can be opened from your network. "That machine only" means the port is closed to everything else.

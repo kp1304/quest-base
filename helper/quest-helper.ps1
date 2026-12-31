@@ -16,7 +16,7 @@
 # it also sends app time, and after files-add or files-auto a list of file names and the health of its disks. It cannot run commands for the website. With -Updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys.
 param([Parameter(Position = 0)][string]$Action = 'help', [Parameter(Position = 1)][string]$Folder, [Parameter(Position = 2)][string]$Label, [string]$Url, [string]$Code, [string]$CfId, [string]$CfSecret, [string]$Name, [string]$Updates, [switch]$Ssh)
-$ver = 14
+$ver = 15
 $raw = 'https://raw.githubusercontent.com'
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -116,6 +116,14 @@ $keys = @(Get-ChildItem "$env:USERPROFILE\.ssh\*.pub" | ForEach-Object {
   if ($l -match '^(ssh-|ecdsa-|sk-)') { @{ name = "$name $($_.BaseName)"; pub = $l } }
 })
 
+# Which Windows updates are waiting. It only counts: nothing is installed. Virus lists come every few hours, so they are left out.
+$updates = $null
+try {
+  $found = @((New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0 and Type='Software'").Updates | Where-Object { @($_.Categories | ForEach-Object { $_.CategoryID }) -notcontains 'e0789628-ce08-4437-be74-2495b842f43b' })
+  $must = @($found | Where-Object { $_.MsrcSeverity -in 'Critical', 'Important' -or @($_.Categories | ForEach-Object { $_.CategoryID }) -contains '0fa1201d-4330-4fa8-8ae9-b877473b6441' })
+  $updates = @{ all = $found.Count; important = $must.Count; reboot = [bool](New-Object -ComObject Microsoft.Update.SystemInfo).RebootRequired; names = @(@($must) + @($found | Where-Object { $must -notcontains $_ }) | Select-Object -First 60 | ForEach-Object { "$($_.Title)" }) }
+} catch { }
+
 $scan = [ordered]@{
   scan = 1; host = $name; addr = "$(Get-Address)"
   kind = $(if ($cs.PCSystemType -eq 2) { 'laptop' } else { 'desktop' })
@@ -132,7 +140,7 @@ $scan = [ordered]@{
     ram = @{ slots = $slots; max = $most; sticks = @($sticks) }
     gpus = @($gpus); disks = @($disks); vols = @($vols); screens = @($screens); battery = $battery
   }
-  services = @($services); keys = @($keys)
+  updates = $updates; services = @($services); keys = @($keys)
 }
 $scan | ConvertTo-Json -Depth 7 -Compress
 }
