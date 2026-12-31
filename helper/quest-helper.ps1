@@ -233,22 +233,27 @@ function Send-Videos($c, [string]$answer) {
 # Lists of files. Only names, sizes and dates leave this computer. Left out: names that start with a
 # dot, bins, node_modules, and the system's own folders.
 # A drive is known by its own number, so it is the same one in another computer or at another letter.
+# Media is what it is made of, and stays empty when Windows does not know. Many USB cases do not say.
 function Get-Drive([string]$path) {
-  if ($path -match '^\\\\([^\\]+)\\([^\\]+)') { return @{ vol = "//$($Matches[1])/$($Matches[2])".ToLower(); mount = "\\$($Matches[1])\$($Matches[2])\"; kind = 'nas'; label = $Matches[2]; total = 0; free = 0 } }
+  if ($path -match '^\\\\([^\\]+)\\([^\\]+)') { return @{ vol = "//$($Matches[1])/$($Matches[2])".ToLower(); mount = "\\$($Matches[1])\$($Matches[2])\"; kind = 'nas'; media = 'nas'; label = $Matches[2]; total = 0; free = 0 } }
   $letter = $path.Substring(0, 2).ToUpper()
   $d = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$letter'" -ErrorAction SilentlyContinue
   if (-not $d) { return $null }
-  $kind = 'other'
-  if ($d.DriveType -eq 2) { $kind = 'flash' }
-  elseif ($d.DriveType -eq 4) { $kind = 'nas' }
+  $kind = 'other'; $media = ''
+  if ($d.DriveType -eq 2) { $kind = 'flash'; $media = 'flash' }
+  elseif ($d.DriveType -eq 4) { $kind = 'nas'; $media = 'nas' }
   elseif ($d.DriveType -eq 3) {
     $kind = 'internal'
-    try { if ("$((Get-Partition -DriveLetter $letter[0] -ErrorAction Stop | Get-Disk -ErrorAction Stop).BusType)" -eq 'USB') { $kind = 'external' } } catch { }
+    $disk = $null; try { $disk = Get-Partition -DriveLetter $letter[0] -ErrorAction Stop | Get-Disk -ErrorAction Stop | Select-Object -First 1 } catch { }
+    if ("$($disk.BusType)" -eq 'USB') { $kind = 'external' }
+    if ("$($disk.BusType)" -eq 'NVMe') { $media = 'nvme' }
+    elseif ($disk) { try { $media = switch ("$(($disk | Get-PhysicalDisk -ErrorAction Stop | Select-Object -First 1).MediaType)") { 'SSD' { 'ssd' } 'HDD' { 'hdd' } default { '' } } } catch { } }
+    elseif ("$($d.VolumeName)" -eq 'Google Drive') { $kind = 'cloud'; $media = 'google' } # its app shows it as a drive, with no disk behind it
   }
   $vol = "$($d.VolumeSerialNumber)".ToLower()
   if ($d.DriveType -eq 4 -and $d.ProviderName) { $vol = "$($d.ProviderName)".Replace('\', '/').ToLower() }
   if (-not $vol) { $vol = "$($env:COMPUTERNAME):$letter".ToLower() }
-  @{ vol = $vol; mount = "$letter\"; kind = $kind; label = "$($d.VolumeName)"; total = [long]$d.Size; free = [long]$d.FreeSpace }
+  @{ vol = $vol; mount = "$letter\"; kind = $kind; media = $media; label = "$($d.VolumeName)"; total = [long]$d.Size; free = [long]$d.FreeSpace }
 }
 function Read-Folders { if (Test-Path $listFile) { @((Get-Content $listFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } else { @() } }
 function Write-Folders($all) { ConvertTo-Json -InputObject @($all) -Compress | Set-Content $listFile -Encoding UTF8 }
@@ -260,7 +265,7 @@ function Set-Skip([string]$vol, [string]$rel, [long]$at) { # not again by itself
 function Get-Unix { [long]([datetime]::UtcNow - [datetime]'1970-01-01').TotalSeconds }
 function Save-Folder($d, [string]$rel, [string]$path) { Write-Folders (@(Read-Folders | Where-Object { -not ($_.vol -eq $d.vol -and $_.rel -eq $rel) }) + @{ vol = $d.vol; rel = $rel; path = $path; at = (Get-Unix) }) }
 function Get-FolderName($d, [string]$rel, [string]$root, [string]$computer) {
-  if ($root.TrimEnd('\') -eq "$env:USERPROFILE".TrimEnd('\')) { "My folder on $computer" } elseif ($rel) { Split-Path $rel -Leaf } elseif ($d.label) { $d.label } else { "Disk $($d.mount.TrimEnd('\')) of $computer" }
+  if ($root.TrimEnd('\') -eq "$env:USERPROFILE".TrimEnd('\')) { "My folder on $computer" } elseif ($rel) { Split-Path $rel -Leaf } elseif ($d.label) { $d.label } elseif ($d.kind -eq 'flash') { 'Flash drive' } elseif ($d.kind -eq 'external') { 'External disk' } else { "Disk $($d.mount.TrimEnd('\')) of $computer" }
 }
 # What a disk says about itself: state, degrees, hours used, damaged sectors, wear, name. Windows tells
 # everybody whether it is healthy. The other numbers need an administrator, so they can be empty.
@@ -277,7 +282,7 @@ function Get-Health {
   }
 }
 function Send-Now($c) { # which drives are in this computer now
-  $lines = @(foreach ($d in @(Get-CimInstance Win32_LogicalDisk -ErrorAction SilentlyContinue | Where-Object { $_.Size })) { $x = Get-Drive "$($d.DeviceID)\"; "$($x.vol)`t$($x.mount)" })
+  $lines = @(foreach ($d in @(Get-CimInstance Win32_LogicalDisk -ErrorAction SilentlyContinue | Where-Object { $_.Size })) { $x = Get-Drive "$($d.DeviceID)\"; "$($x.vol)`t$($x.mount)"; if ($x.media) { "`t$($x.vol)`t$($x.media)" } })
   $lines += @(Read-Folders | Where-Object { $_.path -like '\\*' -and (Test-Path $_.path) } | ForEach-Object { $x = Get-Drive $_.path; "$($x.vol)`t$($x.mount)" })
   Send-Text $c "drive&step=now$(if (Test-Path $autoFile) { '&auto=1' })" ($lines -join "`n")
 }
@@ -285,7 +290,7 @@ function Send-Now($c) { # which drives are in this computer now
 function Send-Folder($c, [string]$root, [string]$rel, $d, [string]$name, [int]$auto = 0) {
   $skip = @('node_modules', '__pycache__', '$recycle.bin', 'system volume information', 'appdata', '@eadir'); $top = @('windows', 'program files', 'program files (x86)', 'programdata', 'recovery', 'perflogs')
   $isDrive = -not $rel; $tab = [char]9; $epoch = [datetime]'1970-01-01'; $count = 0; $run = $null
-  $ask = @{ vol = $d.vol; rel = $rel.Replace('\', '/'); mount = $d.mount; name = $name; kind = $d.kind; auto = $auto; total = "$($d.total)"; free = "$($d.free)" } | ConvertTo-Json -Compress
+  $ask = @{ vol = $d.vol; rel = $rel.Replace('\', '/'); mount = $d.mount; name = $name; kind = $d.kind; media = "$($d.media)"; auto = $auto; total = "$($d.total)"; free = "$($d.free)" } | ConvertTo-Json -Compress
   $text = New-Object Text.StringBuilder; $todo = New-Object 'Collections.Generic.Stack[object]'; $todo.Push(@($root, ''))
   $begin = { "$((Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=drive&step=begin" -Headers $c.headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($ask)) -TimeoutSec 60).Content)".Trim() }
   $part = { foreach ($try in 1..3) { try { Send-Text $c "drive&step=part&run=$run" $text.ToString(); break } catch { if ($try -eq 3) { throw }; Start-Sleep 5 } }; [void]$text.Clear() }

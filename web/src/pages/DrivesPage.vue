@@ -4,6 +4,7 @@ import { Ban, Check as CheckIcon, Copy, Download, Folder as FolderIcon, Ghost, H
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import Art from '@/components/Art.vue'
 import AddDriveDialog from '@/components/dialogs/AddDriveDialog.vue'
+import DriveCard from '@/components/DriveCard.vue'
 import DriveDialog from '@/components/dialogs/DriveDialog.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import FileIcon from '@/components/FileIcon.vue'
@@ -18,7 +19,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { api } from '@/lib/api'
 import type { Check, Drive, Folder, Found, Mark, Risk, State } from '@/lib/drives'
-import { DRIVE_KINDS, drives, HEALTH, healthText, markOf, placeOf } from '@/lib/drives'
+import { count, drives, fullName, groupsOf, HEALTH, HEALTH_LOOK, healthText, markOf, placeOf } from '@/lib/drives'
 import { downloadUrl, sizeText } from '@/lib/files'
 import { areaOf, dayOf } from '@/lib/model'
 import { onSide } from '@/lib/route'
@@ -32,10 +33,10 @@ const keep = (s: State): State => { const l = s.drives.filter(d => onSide(sideOf
 const get = async (op = 'drives', more: Record<string, any> = {}) => keep(await drives(op, more))
 const only = () => state.value!.drives.map(d => d.id)
 const byId = computed(() => Object.fromEntries((state.value?.drives || []).map(d => [d.id, d])))
-const HEALTH_LOOK = { good: 'success', warn: 'warning', bad: 'destructive' } as const
+const groups = computed(() => groupsOf(state.value?.drives || []))
+const nameOf = (id: string) => byId.value[id] ? fullName(byId.value[id]) : ''
 const lazy = computed(() => app.helpers.filter(h => hostHere(h.host) && !state.value?.auto.includes(h.host)).map(h => h.host))
 const bringBack = (id: string) => get('drive_back', { id }).then(s => { state.value = s; say('It is listed again within a day, while it is connected.') }, fail)
-const count = (n: number, one = 'file', many = 'files') => `${n.toLocaleString('en')} ${n === 1 ? one : many}`
 const last = (p: string) => p.slice(p.lastIndexOf('/') + 1)
 
 const recheck = () => state.value?.drives.length ? api({ op: 'drive_check', only: only() }).then(c => checks.value = c, fail) : checks.value = undefined
@@ -118,9 +119,8 @@ const editing = ref('')
 const saveDrive = async (v: Record<string, any>) => { try { state.value = await get('drive_save', { id: editing.value, ...v }); editing.value = ''; await recheck() } catch (x) { fail(x) } }
 const removeDrive = async () => {
   const id = editing.value
-  if (await confirm({ title: `Remove ${byId.value[id].name}?`, text: 'Its list goes from this page, and it is not listed again by itself. The files on it are not touched.', yes: 'Remove', danger: true })) { editing.value = ''; at.value = undefined; get('drive_delete', { id }).then(s => { state.value = s; recheck() }, fail) }
+  if (await confirm({ title: `Remove ${nameOf(id)}?`, text: 'Its list goes from this page, and it is not listed again by itself. The files on it are not touched.', yes: 'Remove', danger: true })) { editing.value = ''; at.value = undefined; get('drive_delete', { id }).then(s => { state.value = s; recheck() }, fail) }
 }
-const ART: Record<string, string> = { cloud: 'domain', nas: 'server', internal: 'desktop' }
 </script>
 
 <template>
@@ -133,14 +133,14 @@ const ART: Record<string, string> = { cloud: 'domain', nas: 'server', internal: 
     <EmptyState v-else-if="!state.drives.length" art="storage" title="Find any file, on any drive" text="Turn it on once per computer, and every disk and flash drive you plug in is listed by itself. Your files stay where they are: only names, sizes and dates are kept here."><Button @click="openDialog('drive')"><Plus />List your drives</Button></EmptyState>
     <template v-else>
       <div class="flex flex-wrap items-center gap-3">
-        <div class="relative min-w-0 flex-1 basis-full sm:basis-64"><SearchIcon class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" /><Input v-model="text" type="search" :placeholder="drive ? `Search on ${drive.name}` : 'Search on every drive'" :aria-label="drive ? `Search on ${drive.name}` : 'Search on every drive'" class="pl-9" autocapitalize="none" autocorrect="off" spellcheck="false" /></div>
+        <div class="relative min-w-0 flex-1 basis-full sm:basis-64"><SearchIcon class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" /><Input v-model="text" type="search" :placeholder="drive ? `Search on ${fullName(drive)}` : 'Search on every drive'" :aria-label="drive ? `Search on ${fullName(drive)}` : 'Search on every drive'" class="pl-9" autocapitalize="none" autocorrect="off" spellcheck="false" /></div>
         <div class="w-44 max-sm:w-full"><NativeSelect v-model="type" aria-label="Kind of file"><option v-for="[k, l] in TYPE_NAMES" :key="k" :value="k">{{ l }}</option></NativeSelect></div>
       </div>
       <p v-if="reading" class="flex items-center gap-2 text-muted-foreground" role="status"><RefreshCw class="size-4 animate-spin" />{{ reading }}</p>
 
       <nav v-if="drive" aria-label="Folder" class="-mx-2 flex min-w-0 flex-wrap items-center">
         <Button variant="ghost" class="px-2 text-lg" @click="at = undefined; text = ''">Drives</Button>
-        <span aria-hidden="true" class="text-muted-foreground">/</span><Button variant="ghost" class="px-2 text-lg" :aria-current="!at!.path ? 'page' : undefined" @click="open(drive.id)">{{ drive.name }}</Button>
+        <span aria-hidden="true" class="text-muted-foreground">/</span><Button variant="ghost" class="px-2 text-lg" :aria-current="!at!.path ? 'page' : undefined" @click="open(drive.id)">{{ fullName(drive) }}</Button>
         <template v-for="c in crumbs" :key="c.path"><span aria-hidden="true" class="text-muted-foreground">/</span><Button variant="ghost" class="h-auto min-h-9 max-w-full shrink px-2 text-lg whitespace-normal wrap-anywhere" :aria-current="c.path === at!.path ? 'page' : undefined" @click="open(drive.id, c.path)">{{ c.name }}</Button></template>
       </nav>
 
@@ -180,19 +180,11 @@ const ART: Record<string, string> = { cloud: 'domain', nas: 'server', internal: 
 
       <!-- all drives -->
       <template v-else>
-        <div class="fluid-grid gap-4 [--min:19rem]">
-          <div v-for="d in state.drives" :key="d.id" class="relative flex items-start gap-4 rounded-xl border bg-card p-4 hover:bg-accent/40 max-[24rem]:gap-3 max-[24rem]:p-3">
-            <span class="grid h-16 w-20 shrink-0 place-items-center rounded-lg bg-spot p-2 max-[24rem]:h-11 max-[24rem]:w-13 max-[24rem]:p-1"><Art :name="ART[d.kind] || 'storage'" class="size-full" /></span>
-            <div class="min-w-0 flex-1 text-sm text-muted-foreground">
-              <button type="button" class="text-left text-lg leading-tight font-bold text-foreground outline-none wrap-anywhere after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-3 focus-visible:after:ring-ring/50" @click="open(d.id)">{{ d.name }}</button>
-              <p>{{ DRIVE_KINDS[d.kind] }}{{ d.offsite ? ', away from home' : '' }}</p>
-              <p>{{ d.listing ? `${count(d.files)}, ${sizeText(d.bytes)}` : 'Waiting for its list' }}</p>
-              <Badge v-if="d.health" class="mt-1.5" :variant="HEALTH_LOOK[d.health.state]" :title="healthText(d.health)"><HeartPulse />{{ HEALTH[d.health.state] }}</Badge>
-              <p class="mt-1 flex items-center gap-1.5"><i class="size-2.5 rounded-full" :class="d.here ? 'bg-success' : 'bg-muted-foreground'" />{{ d.here ? (d.host ? `Connected to ${d.host}` : 'Online') : d.place || `Last seen ${dayOf(d.seen_at)}${d.host ? ` in ${d.host}` : ''}` }}</p>
-            </div>
-            <Button size="icon" variant="ghost" class="relative z-1 -mt-1 -mr-2" :aria-label="`Edit ${d.name}`" @click="editing = d.id"><Pencil /></Button>
-          </div>
-        </div>
+        <section v-for="g in groups" :key="g.id" class="grid gap-2" :aria-labelledby="g.id">
+          <div class="flex items-center gap-3"><Art :name="g.art" class="h-8 w-10 shrink-0" /><h2 :id="g.id" class="min-w-0 text-lg font-bold wrap-anywhere">{{ g.name }}</h2>
+            <p v-if="g.host" class="flex items-center gap-1.5 text-sm text-muted-foreground"><i class="size-2.5 shrink-0 rounded-full" :class="g.on ? 'bg-success' : 'bg-muted-foreground'" />{{ g.on ? 'On now' : `Last seen ${dayOf(g.seen)}` }}</p></div>
+          <div class="fluid-grid gap-4 [--min:19rem]"><DriveCard v-for="d in g.drives" :key="d.id" :drive="d" :on="g.on" @open="open(d.id)" @edit="editing = d.id" /></div>
+        </section>
 
         <p class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground"><span v-if="state.auto.filter(hostHere).length">New drives are listed by themselves on {{ state.auto.filter(hostHere).join(', ') }}.</span><Button v-if="lazy.length" size="sm" variant="secondary" @click="openDialog('drive')">Do that on {{ lazy.join(', ') }} too</Button></p>
         <Section title="Are your important files safe?" description="The 3-2-1 rule: 3 copies, on 2 kinds of storage, with 1 away from home.">
@@ -200,9 +192,9 @@ const ART: Record<string, string> = { cloud: 'domain', nas: 'server', internal: 
           <p v-else-if="!checks.checks.length" class="px-2">Nothing is marked as important yet. Open a drive, and press the star on a folder you would hate to lose.</p>
           <div v-else class="divided">
             <div v-for="c in checks.checks" :key="c.drive + c.path" class="grid gap-2 px-2 py-3">
-              <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><Star class="size-5 shrink-0 fill-current text-primary" /><button type="button" class="min-w-0 rounded-sm text-left underline-offset-4 outline-none wrap-anywhere hover:underline focus-visible:ring-3 focus-visible:ring-ring/50" @click="open(c.drive, c.path)">{{ c.path || 'Everything' }} <span class="text-muted-foreground">on {{ byId[c.drive]?.name }}</span></button><Badge class="ml-auto" :variant="c.files && c.good === c.files ? 'success' : c.good ? 'warning' : 'destructive'">{{ !c.files ? 'No files' : c.good === c.files ? 'Safe' : `${count(c.files - c.good)} at risk` }}</Badge></div>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><Star class="size-5 shrink-0 fill-current text-primary" /><button type="button" class="min-w-0 rounded-sm text-left underline-offset-4 outline-none wrap-anywhere hover:underline focus-visible:ring-3 focus-visible:ring-ring/50" @click="open(c.drive, c.path)">{{ c.path || 'Everything' }} <span class="text-muted-foreground">on {{ nameOf(c.drive) }}</span></button><Badge class="ml-auto" :variant="c.files && c.good === c.files ? 'success' : c.good ? 'warning' : 'destructive'">{{ !c.files ? 'No files' : c.good === c.files ? 'Safe' : `${count(c.files - c.good)} at risk` }}</Badge></div>
               <ul v-if="c.files" class="flex flex-wrap gap-x-5 gap-y-1 text-sm"><li v-for="[k, l, t] in RULES" :key="k" class="flex items-center gap-1.5" :title="`${c[k]} of ${c.files} files are ${t}`"><component :is="c[k] === c.files ? CheckIcon : X" class="size-4" :class="c[k] === c.files ? 'text-success' : 'text-destructive'" />{{ l }}<span v-if="c[k] !== c.files" class="text-muted-foreground">{{ c[k].toLocaleString('en') }} of {{ c.files.toLocaleString('en') }}</span></li></ul>
-              <p class="text-sm text-muted-foreground">Found on {{ Object.entries(c.on).sort((a, b) => b[1] - a[1]).map(([i, n]) => `${byId[i]?.name}${n < c.files ? ` (${n.toLocaleString('en')})` : ''}`).join(', ') || 'no drive' }}</p>
+              <p class="text-sm text-muted-foreground">Found on {{ Object.entries(c.on).sort((a, b) => b[1] - a[1]).map(([i, n]) => `${nameOf(i)}${n < c.files ? ` (${n.toLocaleString('en')})` : ''}`).join(', ') || 'no drive' }}</p>
               <template v-if="c.missing.length"><Button size="sm" variant="ghost" class="w-fit px-2" :aria-expanded="missing === c.drive + c.path" @click="missing = missing === c.drive + c.path ? '' : c.drive + c.path">{{ missing === c.drive + c.path ? 'Hide the files' : 'Which files?' }}</Button><ul v-if="missing === c.drive + c.path" class="grid gap-1 pl-2 text-sm"><li v-for="f in c.missing" :key="f.path + f.name" class="wrap-anywhere">{{ [f.path, f.name].filter(Boolean).join('/') }} <span class="text-muted-foreground">on {{ f.copies }} {{ f.copies === 1 ? 'drive' : 'drives' }}</span></li><li v-if="c.files - c.good > c.missing.length" class="text-muted-foreground">and {{ (c.files - c.good - c.missing.length).toLocaleString('en') }} more</li></ul></template>
             </div>
           </div>
@@ -211,7 +203,7 @@ const ART: Record<string, string> = { cloud: 'domain', nas: 'server', internal: 
         <Section v-if="checks?.risk.length" title="On one drive only" description="Photos, videos and documents that would be gone with that drive. Say what matters, and it leaves this list.">
           <div class="divided">
             <div v-for="r in moreRisk ? checks.risk : checks.risk.slice(0, 8)" :key="r.drive + r.path" class="flex flex-wrap items-center gap-x-4 gap-y-2 px-2 py-2">
-              <div class="min-w-0 flex-1 basis-60"><button type="button" class="rounded-sm text-left underline-offset-4 outline-none wrap-anywhere hover:underline focus-visible:ring-3 focus-visible:ring-ring/50" @click="open(r.drive, r.path)">{{ r.path || 'Not in a folder' }} <span class="text-muted-foreground">on {{ byId[r.drive]?.name }}</span></button><p class="text-sm text-muted-foreground">{{ [r.photo && count(r.photo, 'photo', 'photos'), r.video && count(r.video, 'video', 'videos'), r.document && count(r.document, 'document', 'documents')].filter(Boolean).join(', ') }}, {{ sizeText(r.bytes) }}</p></div>
+              <div class="min-w-0 flex-1 basis-60"><button type="button" class="rounded-sm text-left underline-offset-4 outline-none wrap-anywhere hover:underline focus-visible:ring-3 focus-visible:ring-ring/50" @click="open(r.drive, r.path)">{{ r.path || 'Not in a folder' }} <span class="text-muted-foreground">on {{ nameOf(r.drive) }}</span></button><p class="text-sm text-muted-foreground">{{ [r.photo && count(r.photo, 'photo', 'photos'), r.video && count(r.video, 'video', 'videos'), r.document && count(r.document, 'document', 'documents')].filter(Boolean).join(', ') }}, {{ sizeText(r.bytes) }}</p></div>
               <div class="flex gap-2"><Button size="sm" variant="secondary" :aria-label="`Important: ${r.path}`" @click="mark(r.drive, r.path, 'keep')"><Star />Important</Button><Button size="sm" variant="ghost" :aria-label="`Does not matter: ${r.path}`" @click="mark(r.drive, r.path, 'skip')">Does not matter</Button></div>
             </div>
           </div>
