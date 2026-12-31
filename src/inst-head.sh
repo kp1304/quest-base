@@ -46,8 +46,8 @@ echo "Quest base installer, version $VERSION"
 app=/opt/quest-base; env=/etc/quest-base/quest.env
 
 if [ "${1:-}" = remove ]; then
-  systemctl disable --now quest-update.timer quest-tools.timer quest-video.socket quest-web quest-php 2>/dev/null || true
-  rm -f /etc/systemd/system/quest-update.* /etc/systemd/system/quest-tools.* /etc/systemd/system/quest-video* /etc/systemd/system/quest-web.service /etc/systemd/system/quest-php.service; systemctl daemon-reload
+  systemctl disable --now quest-update.timer quest-tools.timer quest-remind.timer quest-video.socket quest-web quest-php 2>/dev/null || true
+  rm -f /etc/systemd/system/quest-update.* /etc/systemd/system/quest-tools.* /etc/systemd/system/quest-remind.* /etc/systemd/system/quest-video* /etc/systemd/system/quest-web.service /etc/systemd/system/quest-php.service; systemctl daemon-reload
   rm -rf "$app"; echo "Removed. Your data is still in /var/lib/quest-base and your password in /etc/quest-base."; exit 0
 fi
 case ${1:-} in ''|login|updates|videos|auto) ;; *) die "unknown word: $1";; esac

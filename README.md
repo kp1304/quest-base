@@ -219,6 +219,8 @@ Everything with a date is on one page: licences, domains, rented servers, mainte
 - **What runs out** holds licences, domains, rented servers and SSH keys. They are not tasks, so they have no tick. When the date is near or missing, a button says what you can do: **Renewed**, **New date**, **Set date** or **Checked**.
 - A licence, domain or server has a term: you renew it, it renews by itself, it ends on a date, or it is perpetual. **Renewed** moves the date on.
 - One that you have to renew, or that ends, is pointed out on the dashboard 1 month, 1 week, 5 days and 1 day before. So is a warranty, or another reminder of the kind Renewal. **Later** puts it away until the next one. Perpetual things and those that renew by themselves are not.
+- The same reminders can come as a notification, also when Quest base is closed. Turn it on under **Settings** on each phone or computer. An iPhone or iPad needs Quest base [on its home screen](#on-your-home-screen) first.
+- The server looks every hour, and sends between 8:00 and 21:00 by the clock of that device. What it sends is encrypted for that browser, so Google, Apple, Mozilla or Microsoft, who pass it on, cannot read it. See `systemctl list-timers quest-remind.timer`.
 - **Remind me yearly** adds a yearly look at every SSH key. Change it per key. **Checked today** starts the year again.
 - Dates are always yyyy-mm-dd.
 

@@ -1,0 +1,25 @@
+[Unit]
+Description=Quest base: notifications about what runs out
+After=network-online.target quest-php.service
+Wants=network-online.target
+ConditionPathExists=/opt/quest-base/system/remind.php
+ConditionPathExists=/var/lib/quest-base/quest.sqlite
+
+[Service]
+Type=oneshot
+User=quest
+Group=quest
+ExecStart=/usr/bin/php /opt/quest-base/system/remind.php
+EnvironmentFile=/etc/quest-base/quest.env
+Environment=QUEST_DB=/var/lib/quest-base/quest.sqlite
+TimeoutStartSec=10min
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/quest-base
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=

@@ -70,7 +70,7 @@ for u in quest-php quest-web; do
 done
 install -d -o quest -g quest -m 750 /run/quest-web
 /usr/sbin/apache2 -t -f "$app/system/apache.conf" 2>&1 | grep -v '^Syntax OK' || true
-cp "$app/system/quest-update.service" "$app/system/quest-update.timer" /etc/systemd/system/
+cp "$app/system/quest-update.service" "$app/system/quest-update.timer" "$app/system/quest-remind.service" "$app/system/quest-remind.timer" /etc/systemd/system/
 if [ "$(val QUEST_VIDEOS)" = on ]; then
   # Names are looked up here, or at the server that this machine asks. Only that one may be in your own network.
   dns=$(awk '$1=="nameserver"&&$2~/^[0-9.]+$/&&$2!~/^127\./{printf " %s",$2}' /etc/resolv.conf 2>/dev/null || true)
@@ -81,10 +81,11 @@ systemctl daemon-reload
 if [ "$(val QUEST_VIDEOS)" = on ]; then systemctl enable quest-video.socket quest-tools.timer >/dev/null 2>&1; systemctl restart quest-video.socket quest-tools.timer || echo "Videos did not start. See: journalctl -u quest-video.socket"
 elif [ -f /etc/systemd/system/quest-video.socket ]; then systemctl disable --now quest-video.socket quest-tools.timer >/dev/null 2>&1 || true; rm -f /etc/systemd/system/quest-video* /etc/systemd/system/quest-tools.*; rm -rf "$app/tools"; systemctl daemon-reload; fi
 systemctl enable quest-php quest-web >/dev/null 2>&1
+systemctl enable --now quest-remind.timer >/dev/null 2>&1 || true
 systemctl restart quest-php && systemctl restart quest-web || { journalctl -u quest-php -u quest-web -n 30 --no-pager; die "a service did not start. The log is above."; }
 code=000; for i in $(seq 20); do code=$(curl -s -H 'X-Quest: 1' -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/api.php" || true); [ "$code" = 401 ] && break; sleep 0.5; done
 [ "$code" = 401 ] || { journalctl -u quest-php -u quest-web -n 30 --no-pager; die "Quest base did not start properly (answer: $code). The log is above."; }
-if [ $reset = 1 ]; then runuser -u quest -- php -r '(new PDO("sqlite:/var/lib/quest-base/quest.sqlite"))->exec("DELETE FROM sessions; DELETE FROM passkeys; DELETE FROM settings WHERE name = \"totp_step\"; DELETE FROM login_tries");'; echo "Every device is signed out and all passkeys are removed."; fi
+if [ $reset = 1 ]; then runuser -u quest -- php -r '(new PDO("sqlite:/var/lib/quest-base/quest.sqlite"))->exec("DELETE FROM sessions; DELETE FROM push; DELETE FROM passkeys; DELETE FROM settings WHERE name = \"totp_step\"; DELETE FROM login_tries");'; echo "Every device is signed out and all passkeys are removed."; fi
 if [ "$(val QUEST_REPO)" != off ]; then systemctl enable --now quest-update.timer >/dev/null 2>&1; echo "Automatic updates are on."; else systemctl disable --now quest-update.timer >/dev/null 2>&1 || true; echo "Automatic updates are off."; fi
 [ "$mode" != videos ] || { echo "Videos are $(val QUEST_VIDEOS | sed 's/^$/off/')."; exit 0; }
 [ "$mode" != auto ] || { echo "Now running version $VERSION."; exit 0; }

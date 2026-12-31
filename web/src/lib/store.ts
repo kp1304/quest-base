@@ -9,6 +9,7 @@ import { api } from './api'
 import { addMonths, areaOf, AREAS, clean, dateOf, endOf, endText, finish, hash, isAuto, isDone, isTermed, LINES, nudgeOf, PUB, SERVICE_KINDS, SIDED, stateOf, today, TYPES, when } from './model'
 import { canPasskey } from './passkeys'
 import { rememberPhone } from './phone'
+import { keepPush } from './push'
 import { area, onSide, panelOpen, route } from './route'
 import { readScan, scanEdits } from './scans'
 import { closeDialog, openDialog, ui } from './ui'
@@ -308,6 +309,7 @@ export const start = async () => {
   try {
     await pull()
     sync().catch(() => {})
+    keepPush()
     let tick = 0
     setInterval(() => {
       if (document.hidden || app.mode !== 'server') return
