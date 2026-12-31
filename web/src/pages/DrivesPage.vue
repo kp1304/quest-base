@@ -21,14 +21,14 @@ import type { Check, Drive, Folder, Found, Mark, Risk, State } from '@/lib/drive
 import { DRIVE_KINDS, drives, HEALTH, healthText, markOf, placeOf } from '@/lib/drives'
 import { downloadUrl, sizeText } from '@/lib/files'
 import { areaOf, dayOf } from '@/lib/model'
-import { area } from '@/lib/route'
+import { onSide } from '@/lib/route'
 import { app, fail, gear, hostHere, say } from '@/lib/store'
 import { closeDialog, confirm, openDialog, ui } from '@/lib/ui'
 
 const state = ref<State>(), checks = ref<{ checks: Check[], risk: Risk[] }>(), cloud = ref(false)
 // A drive is on the side of its computer, unless you chose one for it.
 const sideOfDrive = (d: Drive) => d.area || areaOf(gear.value.find(g => g.host === d.host), app.items)
-const keep = (s: State): State => { const l = s.drives.filter(d => ['', 'both', area.value].includes(sideOfDrive(d))), ids = l.map(d => d.id); return { ...s, drives: l, marks: s.marks.filter(m => ids.includes(m.drive)) } }
+const keep = (s: State): State => { const l = s.drives.filter(d => onSide(sideOfDrive(d))), ids = l.map(d => d.id); return { ...s, drives: l, marks: s.marks.filter(m => ids.includes(m.drive)) } }
 const get = async (op = 'drives', more: Record<string, any> = {}) => keep(await drives(op, more))
 const only = () => state.value!.drives.map(d => d.id)
 const byId = computed(() => Object.fromEntries((state.value?.drives || []).map(d => [d.id, d])))

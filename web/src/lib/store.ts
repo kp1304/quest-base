@@ -9,7 +9,7 @@ import { api } from './api'
 import { addMonths, areaOf, AREAS, clean, dateOf, endOf, endText, finish, hash, isAuto, isDone, isTermed, LINES, nudgeOf, PUB, SERVICE_KINDS, SIDED, stateOf, today, TYPES, when } from './model'
 import { canPasskey } from './passkeys'
 import { rememberPhone } from './phone'
-import { area, panelOpen, route } from './route'
+import { area, onSide, panelOpen, route } from './route'
 import { readScan, scanEdits } from './scans'
 import { closeDialog, openDialog, ui } from './ui'
 
@@ -52,10 +52,10 @@ export const linkedTo = (id: string) => TYPES.flatMap(rows).filter(x => x.asset 
 
 /* personal and work */
 export const sideOf = (x?: Item) => areaOf(x, app.items)
-export const isHere = (x: Item) => ['', 'both', area.value].includes(sideOf(x))
+export const isHere = (x: Item) => onSide(sideOf(x))
 /** A computer that reports, by its name: it is on the side of the gear it belongs to. */
-export const hostHere = (host: string) => { const g = gear.value.find(x => x.host === host); return !g || isHere(g) }
-export const trackerHere = (t: { asset?: string }) => !t.asset || !app.items[t.asset] || isHere(app.items[t.asset])
+export const hostHere = (host: string) => { const g = gear.value.find(x => x.host === host); return g ? isHere(g) : onSide('') }
+export const trackerHere = (t: { asset?: string }) => onSide(sideOf(app.items[t.asset || '']))
 /** Late things on the other side, so changing sides never hides something that has run out. */
 export const lateElsewhere = computed(() => dated.value.filter(x => stateOf(x) === 'late' && !isHere(x)).length)
 const current = (x: Row) => !x.closed && !(x.t === 'quest' && isDone(x)) && x.state !== 'gone'

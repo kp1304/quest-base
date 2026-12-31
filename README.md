@@ -174,6 +174,7 @@ After `quest-install.sh login` makes a new authenticator, connect Nextcloud agai
 
 Two sides, each with its own address: `/personal/base` and `/work/base`. The switch at the top of the menu changes sides. Quests, Upkeep, Gear, Servers, SSH keys, My day, Drives, Contacts and Files only show the side you are on.
 
+- What you have not sorted yet is only in Personal. Work never shows something you did not put there.
 - What you add goes on the side you are on, and can only be linked to gear of that side. Reminders, services and keys follow the machine they belong to. A computer you use for both can be on both sides.
 - **Warnings come from both sides**: whatever is late, due within 30 days, stopped or failing is on both dashboards, with a label when it is from the other side.
 - **Files**: work has its own Nextcloud, or one folder of your personal one. The daily copy of Quest base goes to the personal one only, because it holds both sides.

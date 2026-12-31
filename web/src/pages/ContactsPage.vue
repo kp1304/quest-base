@@ -15,12 +15,12 @@ import { NativeSelect } from '@/components/ui/native-select'
 import type { Contact, Contacts, Group } from '@/lib/contacts'
 import { blank, findGroups, loadContacts, merge, phoneKey, sendContacts, toCards } from '@/lib/contacts'
 import { AREAS, today, uid } from '@/lib/model'
-import { area } from '@/lib/route'
+import { area, onSide } from '@/lib/route'
 import { app, fail, sayUndo } from '@/lib/store'
 import { confirm, openDialog, ui } from '@/lib/ui'
 
 // Everybody, and below that the ones on the side you are on. Duplicates are only looked for on one side.
-const every = ref<Contacts>(), all = computed(() => every.value && Object.fromEntries(Object.entries(every.value).filter(([, c]) => ['', 'both', area.value].includes(c.area))) as Contacts)
+const every = ref<Contacts>(), all = computed(() => every.value && Object.fromEntries(Object.entries(every.value).filter(([, c]) => onSide(c.area))) as Contacts)
 const loose = computed(() => Object.entries(every.value || {}).filter(([, c]) => !c.area))
 const putAll = (side: string) => apply(Object.fromEntries(loose.value.map(([i, c]) => [i, { ...c, area: side }])), [], `${loose.value.length} contacts are now under ${AREAS[side]}.`)
 const open = ref(''), draft = ref<Contact>(), search = ref(''), filter = ref('all'), room = ref(100), busy = ref(false)
@@ -92,7 +92,7 @@ const write = () => {
     <EmptyState v-else-if="!total" art="phone" title="All your contacts in one place" text="Bring in the list from each phone and each mail account. Then see who is in there twice, and merge them."><Button @click="openDialog('import')"><Import />Import contacts</Button></EmptyState>
     <template v-else>
       <FilterBar v-model:filter="filter" v-model:search="search" :options="options" />
-      <div v-if="loose.length" class="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-4"><p class="min-w-0 flex-1 basis-60">{{ loose.length }} {{ loose.length > 1 ? 'contacts are' : 'contact is' }} not under personal or work yet, and shown on both sides.</p><div class="flex flex-wrap gap-2"><Button v-for="(l, k) in AREAS" :key="k" size="sm" variant="secondary" :disabled="busy" @click="putAll(String(k))">All {{ l.toLowerCase() }}</Button></div></div>
+      <div v-if="loose.length" class="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-4"><p class="min-w-0 flex-1 basis-60">{{ loose.length }} {{ loose.length > 1 ? 'contacts are' : 'contact is' }} not sorted yet, so only in Personal.</p><div class="flex flex-wrap gap-2"><Button v-for="(l, k) in AREAS" :key="k" size="sm" variant="secondary" :disabled="busy" @click="putAll(String(k))">All {{ l.toLowerCase() }}</Button></div></div>
 
       <template v-if="filter === 'twice'">
         <EmptyState v-if="!groups.length" art="phone" title="No duplicates" text="Nobody shares a number, a mail address or a name." />

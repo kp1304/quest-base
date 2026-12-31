@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { AREAS, endOf, isDone, stateOf } from '@/lib/model'
-import { goTo, openItem } from '@/lib/route'
+import { area, goTo, openItem } from '@/lib/route'
 import { app, dated, gear as machines, isHere, nudges, putOff, quests as tasks, renew, services as running, sideOf, unsorted } from '@/lib/store'
 
 const gear = computed(() => machines.value.filter(isHere)), quests = computed(() => tasks.value.filter(isHere)), services = computed(() => running.value.filter(isHere))
@@ -46,8 +46,8 @@ const facts = computed(() => [plural(quests.value.filter(q => !isDone(q)).length
       <ItemActions><Button variant="secondary" @click="goTo('drives')">Open Drives</Button></ItemActions>
     </Item>
     <Item v-if="unsorted.length" variant="outline" class="bg-card">
-      <ItemContent><ItemTitle class="text-base">{{ unsorted.length }} {{ unsorted.length > 1 ? 'things are' : 'thing is' }} not under personal or work yet</ItemTitle><ItemDescription class="line-clamp-none">Until then they show on both sides.</ItemDescription></ItemContent>
-      <ItemActions><Button variant="secondary" @click="goTo('sort')">Sort them</Button></ItemActions>
+      <ItemContent><ItemTitle class="text-base">{{ unsorted.length }} {{ unsorted.length > 1 ? 'things are' : 'thing is' }} not sorted yet</ItemTitle><ItemDescription class="line-clamp-none">{{ area === 'work' ? 'They are only in Personal for now. Choose what belongs to work, and it moves here.' : 'They stay in Personal until you move them to work.' }}</ItemDescription></ItemContent>
+      <ItemActions><Button variant="secondary" @click="goTo('sort')">{{ area === 'work' ? 'Choose what is work' : 'Sort them' }}</Button></ItemActions>
     </Item>
     <Today />
     <Section v-if="!quests.length" title="Quests"><EmptyState art="quest" title="No quests yet" text="Pick the one big thing you want to finish, and give it a few steps." /></Section>

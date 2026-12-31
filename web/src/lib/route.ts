@@ -15,13 +15,15 @@ const SIDES = ['personal', 'work']
 let last = 'personal'
 try { last = localStorage.getItem('quest-area') === 'work' ? 'work' : 'personal' } catch {}
 export const area = ref(last)
+/** Is something with this side shown now? What nobody sorted yet is personal, so work never shows it by accident. */
+export const onSide = (s: string) => s === 'both' || (s || 'personal') === area.value
 const put = (v: string) => {
   area.value = document.documentElement.dataset.area = v
   try { localStorage.setItem('quest-area', v) } catch {}
 }
 put(last)
 
-const PATHS = !(window as any).claude && /^https?:/.test(location.protocol) && /^\/(index\.html|(personal|work)(\/.*)?)?$/.test(location.pathname)
+const PATHS = !(window as any).claude && /^https?:/.test(location.protocol) && /^\/(index\.html|(personal|works?)(\/.*)?)?$/.test(location.pathname)
 /** The address of the server itself, for commands and phones. */
 export const SERVER = location.origin + (PATHS ? '' : location.pathname.replace(/\/[^/]*$/, ''))
 export const href = (rest: string, side = area.value) => `${PATHS ? '/' : '#/'}${side}/${rest}`
@@ -29,6 +31,7 @@ const OLD: Record<string, string> = { licences: 'upkeep', homelab: 'servers' } /
 
 const read = () => {
   const parts = (PATHS && !location.hash.startsWith('#/') ? location.pathname : location.hash.replace(/^#/, '')).replace(/^\//, '').split('/')
+  if (parts[0] === 'works') parts[0] = 'work'
   if (SIDES.includes(parts[0])) put(parts.shift()!)
   const [p = '', b = '', c = ''] = parts, page = (OLD[p] || (PAGES.includes(p as Page) ? p : 'base')) as Page
   const clean = href([page, ...(page === p || OLD[p] ? [b, c] : [])].filter(Boolean).join('/'))

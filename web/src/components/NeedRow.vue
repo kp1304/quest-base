@@ -21,7 +21,7 @@ const what = computed(() => needs(props.item))
       <ItemTitle class="text-base font-normal"><button type="button" class="text-left outline-none wrap-anywhere after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-3 focus-visible:after:ring-ring/50" @click="openItem(item.id)">{{ item.name }}</button></ItemTitle>
       <ItemDescription class="line-clamp-none text-wrap">{{ cap(what.join(', ')) }}</ItemDescription>
     </ItemContent>
-    <Badge v-if="showSide && !isHere(item)" variant="outline">{{ AREAS[sideOf(item)] }}</Badge>
+    <Badge v-if="showSide && !isHere(item)" variant="outline">{{ AREAS[sideOf(item) || 'personal'] }}</Badge>
     <ItemActions v-if="$slots.default" class="relative z-1"><slot /></ItemActions>
   </Item>
 </template>

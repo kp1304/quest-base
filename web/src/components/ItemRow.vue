@@ -42,7 +42,7 @@ const place = computed(() => {
       <ItemDescription v-if="detail" class="line-clamp-none text-wrap">{{ detail }}</ItemDescription>
       <ItemDescription v-if="place" class="line-clamp-none text-xs text-wrap wrap-anywhere">{{ place }}</ItemDescription>
     </ItemContent>
-    <Badge v-if="showSide && !isHere(item)" variant="outline">{{ AREAS[sideOf(item)] }}</Badge>
+    <Badge v-if="showSide && !isHere(item)" variant="outline">{{ AREAS[sideOf(item) || 'personal'] }}</Badge>
     <ItemActions><slot><StatusBadge :item="item" /></slot></ItemActions>
   </Item>
 </template>
