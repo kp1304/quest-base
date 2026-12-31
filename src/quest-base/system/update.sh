@@ -13,6 +13,8 @@ main() {
   mkdir -p -m 700 "$keep"
   [ "$(cat "$keep/failed" 2>/dev/null)" != "$new" ] || { echo "Version $new did not work before. Waiting for the next one."; return 0; }
 
+  # Not while the standby is trying a copy; see standby.sh.
+  exec 8>/run/quest-base.lock; flock -w 900 8 || { echo "Busy with a copy. Trying again later."; return 0; }
   work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
   curl -fsS --max-time 120 "$from/quest-install.sh" -o "$work/install.sh"
   # GitHub can serve a mix of old and new for a few minutes. Then just wait.
@@ -27,7 +29,10 @@ main() {
   echo "Version $new did not work. Going back to version $have."
   echo "$new" > "$keep/failed"
   rm -rf "$app"; cp -a "$keep/app" "$app"; cp -a "$keep"/units/. /etc/systemd/system/
-  systemctl daemon-reload; systemctl restart quest-php; systemctl restart quest-web
+  systemctl daemon-reload
+  # Only the live server is on. A standby or a stopped one stays off.
+  if grep -qE '^QUEST_ROLE=(standby|stopped)$' /etc/quest-base/quest.env; then systemctl disable --now quest-web quest-php || true
+  else systemctl restart quest-php; systemctl restart quest-web; fi
   return 1
 }
 # Read to the end before starting, because an update replaces this file.

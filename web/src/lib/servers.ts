@@ -1,7 +1,7 @@
 // What a computer or service needs from you, in one place for the Servers page and the dashboard.
 import { computed } from 'vue'
 import type { Row } from './model'
-import { change, gear, services } from './store'
+import { app, change, gear, services } from './store'
 
 const some = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 /** The updates waiting on a machine, in words. */
@@ -22,3 +22,5 @@ export const needs = (g: any): string[] => [g.updates?.important && some(g.updat
 export const needy = computed(() => gear.value.filter(g => needs(g).length))
 export const stopped = computed(() => services.value.filter(s => s.state === 'stopped' && !s.off))
 export const setOff = ({ id, ...s }: Row, off: boolean) => change([[id, { ...s, off } as any]], off ? `${s.name} is off on purpose now. It no longer asks for your attention.` : '')
+/** The second server that fetches copies. It is worth a warning when its last good copy is over a day old. */
+export const standbyLate = computed(() => !!app.standby && app.standby.good < Date.now() / 1000 - 86400)

@@ -1,0 +1,9 @@
+[Unit]
+Description=Fetch a copy of Quest base and test it
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/quest-base/system/standby.sh fetch
+Nice=10

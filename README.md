@@ -161,7 +161,7 @@ Open **Files** and press **Connect Nextcloud**. You sign in at Nextcloud itself 
 - Files pass through this server and are not kept on it.
 - Quest base saves a copy of its own database in **Quest base backups** every day, places and app time included. It keeps 14 days, and one from each month.
 
-To go back to such a copy, download it, then on the server:
+To go back to such a copy, download it, then on the server (a copy from a [standby](#a-second-server-that-can-take-over) works the same way):
 
     sudo systemctl stop quest-web quest-php
     sudo install -o quest -g quest -m 600 quest-2026-12-31.sqlite /var/lib/quest-base/quest.sqlite
@@ -266,6 +266,38 @@ The website is a Vue app in `web/`, built from shadcn-vue parts. The server only
 - `src/components/ui` are the shadcn-vue parts. House sizes and variants are set there.
 - `src/components` are the parts of this app, made from those. Look in Storybook before making a new one.
 - `src/lib/fields.ts` lists the fields of each kind of item. Adding, viewing and editing are all `RecordPanel.vue`, so a new field goes there once.
+
+## A second server that can take over
+
+The standby fetches a copy of everything every 30 minutes and really starts Quest base with it, on 127.0.0.1 only. A copy that does not start, misses something or is damaged is never used. In between, Quest base is off there. It keeps one copy a day for 14 days, and the first of each month, so it is also a second backup next to the one in Nextcloud.
+
+On the standby, with the address of the live server:
+
+    curl -fsSLO https://raw.githubusercontent.com/kp1304/quest-base/main/quest-install.sh
+    sudo bash quest-install.sh standby 192.168.1.2
+
+It shows one line to run on the live server, and goes on when you press Enter. That line lets the standby's key read the newest copy and report how it went, nothing else. The live server has no way into the standby.
+
+- The copies hold the login settings and the passwords of connected clouds, so keep the standby as safe as the live server.
+- **Settings** shows the newest copy that worked. The dashboard warns when that is more than a day old.
+- Your login, passkeys and signed-in devices are part of the copy, so they keep working after a switch to the same address.
+- Videos are switched on per server: `sudo bash quest-install.sh videos`.
+
+**The live server broke.** On the standby:
+
+    sudo bash /opt/quest-base/system/standby.sh takeover
+
+Then point the public hostname in Cloudflare to the tunnel of this server. Give it a tunnel of its own beforehand, without a hostname, so that only this one step is left. You can lose what was added in the last 40 minutes or so.
+
+**Switching on purpose, or going back.** Run `sudo bash /opt/quest-base/system/standby.sh stop` on the live server first, then `takeover` on the standby. Nothing is lost that way. To make the server that is off now the standby, run the `standby` line from above on it, with the address of the new live one. What it had is kept in `/var/lib/quest-standby`.
+
+    sudo bash /opt/quest-base/system/standby.sh status     # on either server
+    sudo systemctl start quest-standby                     # fetch and test a copy now
+    sudo bash /opt/quest-base/system/standby.sh unshare    # on the live server: shut the standby out
+
+To take the data out of one of the kept copies on the standby:
+
+    sudo tar -xzOf /var/lib/quest-standby/copies/quest-2026-12-31.tgz quest.sqlite > quest-2026-12-31.sqlite
 
 ## Backups
 

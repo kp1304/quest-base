@@ -78,6 +78,10 @@ const loadBackup = () => { error.value = ''; try { restore(paste.value); paste.v
       </Section>
       <Section title="Sign out"><div class="flex flex-wrap gap-2 px-2"><Button variant="secondary" @click="signOut()"><LogOut />Sign out</Button><Button variant="destructive" @click="everywhere">Sign out on every device</Button></div></Section>
     </template>
+    <Section v-if="app.standby" title="Standby" description="A second server that keeps copies of everything and can take over.">
+      <p class="px-2">{{ app.standby.good ? `Newest copy it started and checked: ${clock(app.standby.good)}.` : 'It has no good copy yet.' }}</p>
+      <p v-if="app.standby.error" class="px-2 text-warning wrap-anywhere">The last try did not work: {{ app.standby.error }}.</p>
+    </Section>
     <Section title="Backup" description="Copy puts everything on your clipboard. Loading a backup adds its items, and overwrites ones with the same id.">
       <form class="grid gap-3 px-2" novalidate @submit.prevent="loadBackup">
         <Button type="button" variant="secondary" class="w-fit" @click="copy">Copy everything</Button>
