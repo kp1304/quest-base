@@ -45,23 +45,57 @@ export const GROUPS: Record<string, { name: string, colour: string }> = {
 }
 const KNOWN: [RegExp, string][] = [
   [/claude|chatgpt|gemini|copilot|ollama|open webui/, 'ai'],
-  [/youtube|netflix|twitch|spotify|vlc|steam|epic games|discord.*voice|parsec|moonlight|minecraft|valorant|genshin|roblox|\bgame|disney\+|bilibili|tiktok|instagram|facebook|reddit/, 'fun'],
+  [/youtube|netflix|twitch|spotify|vlc|steam|epic games|discord.*voice|parsec|moonlight|minecraft|valorant|slay the spire|genshin|roblox|\bgame|disney\+|bilibili|tiktok|instagram|facebook|reddit/, 'fun'],
   [/whatsapp|telegram|discord|slack|teams|zoom|meet\b|gmail|outlook|thunderbird|\bmail\b|messenger|\bline\b/, 'talk'],
   [/duolingo|laracasts|udemy|coursera|tutorial|documentation|\bdocs\b|wikipedia|w3schools|\bmdn\b|stack overflow/, 'learn'],
-  [/code|phpstorm|sublime|notepad|terminal|powershell|cmd\.exe|putty|konsole|iterm|warp|github|gitlab|laravel|filament|phpmyadmin|dbeaver|heidisql|tableplus|figma|cloudflare|hostinger|localhost|word|excel|powerpoint|libreoffice|google (docs|sheets|slides)|canva|docker|laragon|filezilla|winscp|postman|quest base|nextcloud|obsidian/, 'work'],
+  [/code|phpstorm|sublime|text editor|notepad|terminal|powershell|cmd\.exe|putty|konsole|iterm|warp|github|gitlab|laravel|filament|phpmyadmin|dbeaver|heidisql|tableplus|figma|cloudflare|hostinger|localhost|word|excel|powerpoint|libreoffice|google (docs|sheets|slides)|canva|docker|laragon|filezilla|winscp|postman|quest base|nextcloud|obsidian/, 'work'],
 ]
 const BROWSER = /chrome|firefox|edge|safari|brave|opera|vivaldi|zen\b|arc\b/
-/** Your own rules first, the longest one that fits. A rule is a piece of an app's or window's name. */
+/** Your own rules first, a window's before its app's. A rule is a whole app, or a piece of a window's name. */
 export const groupOf = (app: string, title: string, rules: Row[]) => {
   const t = title.toLowerCase(), a = app.toLowerCase()
-  const own = rules.filter(r => { const n = r.name.toLowerCase(); return n === a || t.includes(n) }).sort((x, y) => (t.includes(y.name.toLowerCase()) ? 1000 : 0) + y.name.length - (t.includes(x.name.toLowerCase()) ? 1000 : 0) - x.name.length)[0]
-  if (own && GROUPS[own.group]) return own.group as string
-  if (BROWSER.test(a)) return KNOWN.find(k => k[0].test(t))?.[1] || 'web'
-  return KNOWN.find(k => k[0].test(a))?.[1] || KNOWN.find(k => k[0].test(t))?.[1] || 'other'
+  const full = appName(app).toLowerCase(), own = rules.filter(r => { const n = r.name.toLowerCase(); return GROUPS[r.group] && (r.whole ? n === full : n === a || t.includes(n)) }).sort((x, y) => (y.whole ? 0 : 1000) + y.name.length - (x.whole ? 0 : 1000) - x.name.length)[0]
+  if (own) return own.group as string
+  if (BROWSER.test(a)) return KNOWN.find(k => k[0].test(t) || k[0].test(full))?.[1] || 'web'
+  return KNOWN.find(k => k[0].test(a) || k[0].test(full))?.[1] || KNOWN.find(k => k[0].test(t))?.[1] || 'other'
 }
-const NAMES: Record<string, string> = { 'code': 'VS Code', 'chrome': 'Chrome', 'msedge': 'Edge', 'firefox': 'Firefox', 'explorer': 'File Explorer', 'windowsterminal': 'Terminal', 'winword': 'Word', 'powerpnt': 'PowerPoint', 'google-chrome': 'Chrome', 'org.gnome.nautilus': 'Files' }
-export const appName = (a: string) => { const b = a.replace(/\.exe$/i, ''); return NAMES[b.toLowerCase()] || b.charAt(0).toUpperCase() + b.slice(1) }
-export const windowName = (t: string) => t.replace(/^\(\d+\)\s*/, '').replace(/\s+[-–—]\s+(Google Chrome|Mozilla Firefox|Microsoft\S* Edge|Personal - Microsoft\S* Edge|Brave|Opera|Safari)$/, '')
+/* names people recognise */
+const NAMES: Record<string, string> = Object.fromEntries(`
+code,code-url-handler,code-oss,visual studio code=VS Code|codium,vscodium=VSCodium|cursor=Cursor|jetbrains-phpstorm,phpstorm,phpstorm64=PhpStorm|devenv=Visual Studio
+chrome,google-chrome,google-chrome-stable,com.google.chrome=Chrome|chromium,chromium-browser,org.chromium.chromium=Chromium|msedge,microsoft-edge,com.microsoft.edge=Edge|firefox,firefox_firefox,org.mozilla.firefox,navigator=Firefox|brave,brave-browser,com.brave.browser=Brave
+org.gnome.ptyxis,ptyxis,org.gnome.ptyxis.devel,org.gnome.terminal,gnome-terminal-server,gnome-terminal,org.gnome.console,kgx,windowsterminal,openconsole,xterm,org.kde.konsole=Terminal|powershell,pwsh=PowerShell|cmd=Command Prompt
+org.gnome.nautilus,nautilus,org.kde.dolphin,thunar=Files|explorer=File Explorer|org.gnome.texteditor,gnome-text-editor,gedit=Text Editor|notepad++=Notepad++|org.gnome.settings,gnome-control-center,systemsettings=Settings|org.gnome.software,snap-store,snap-store_snap-store=App Center
+org.gnome.evince,evince,org.gnome.papers=Document Viewer|org.gnome.loupe,org.gnome.eog,eog=Image Viewer|org.gnome.showtime,org.gnome.totem,totem=Videos|org.gnome.shell.extensions,com.mattjakeman.extensionmanager,extension-manager=Extensions|org.gnome.systemmonitor,gnome-system-monitor,net.nokyan.resources=System Monitor|taskmgr=Task Manager
+winword=Word|powerpnt=PowerPoint|excel=Excel|olk,outlook=Outlook|libreoffice-writer=LibreOffice Writer|libreoffice-calc=LibreOffice Calc|libreoffice-impress=LibreOffice Impress|soffice,soffice.bin,libreoffice,libreoffice-startcenter=LibreOffice
+steamwebhelper,steam=Steam|parsecd,parsec=Parsec|obs64,com.obsproject.studio=OBS|vlc=VLC|org.telegram.desktop,telegramdesktop,telegram-desktop=Telegram|ms-teams,msteams=Teams|whatsapp.root,whatsapp=WhatsApp|thunderbird_thunderbird,org.mozilla.thunderbird=Thunderbird
+filezilla=FileZilla|winscp=WinSCP|putty=PuTTY|dbeaver,dbeaver-ce,io.dbeaver.dbeavercommunity=DBeaver|heidisql=HeidiSQL|beekeeper-studio=Beekeeper Studio|gimp-2.10,gimp-3.0,org.gimp.gimp=GIMP|org.inkscape.inkscape=Inkscape|qgis,org.qgis.qgis=QGIS|cherrystudio=Cherry Studio
+slaythespire2=Slay the Spire 2|warp-taskbar,cloudflare-warp-gui=Cloudflare WARP|opencode=OpenCode|applicationframehost=Windows app|shellexperiencehost,searchhost,startmenuexperiencehost=Windows menu|lockapp=Lock screen|unknown=Unnamed app`
+  .split(/[|\n]/).filter(Boolean).flatMap(l => { const i = l.lastIndexOf('='); return l.slice(0, i).split(',').map(k => [k, l.slice(i + 1)]) }))
+/** "org.gnome.TextEditor", "steam_app_570" or "beekeeper-studio.exe" as somebody would say it. */
+export const appName = (raw: string) => {
+  const a = raw.replace(/\.(exe|desktop|appimage)$/i, '').trim(), low = a.toLowerCase()
+  if (NAMES[raw.toLowerCase()] || NAMES[low]) return NAMES[raw.toLowerCase()] || NAMES[low]
+  // Websites installed as an app: chrome-claude.ai__new-Default
+  const site = /^(?:chrome|chromium|msedge|brave|crx)-+(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)_/i.exec(a)?.[1]
+  if (site) return site
+  if (/^steam_app_\d+$/i.test(a)) return 'Steam game'
+  // Reverse web addresses, such as com.example.CoolApp: the last part that says something
+  const parts = /^[a-z][\w-]*(\.[\w-]+){2,}$/i.test(a) ? a.split('.').slice(2) : [a]
+  const last = parts.filter(p => !/^(desktop|client|app|application|devel|stable|root)$/i.test(p)).at(-1) || parts.at(-1)!
+  const half = last.split('_'), word = half.length === 2 && half[0] === half[1] ? half[0] : last // snap: spotify_spotify
+  if (NAMES[word.toLowerCase()]) return NAMES[word.toLowerCase()]
+  const text = word.replace(/[-_]+/g, ' ').replace(/([a-z])([A-Z][a-z])/g, '$1 $2').trim()
+  return text.replace(/(^|\s)([a-z])/g, (_, s, c) => s + c.toUpperCase()) || raw
+}
+const ENDS = /\s+[-–—|]\s+(Google Chrome|Chromium|Mozilla Firefox|Firefox|(\S+ - )?Microsoft\S* Edge|Brave|Opera|Vivaldi|Safari|Visual Studio Code|VSCodium|Cursor|Mozilla Thunderbird)$/
+/** A window's name without counters, spinners and the name of its app. Only ever cuts, so rules still find it. */
+export const windowName = (t: string, app = '') => {
+  let s = t.replace(/^\s*(?:\(\d+\+?\)|\[\d+\]|[●•*✳✶✻✽✢·◐◓◑◒⠀-⣿]+)\s*/u, '').replace(ENDS, '').trim()
+  const n = app && appName(app), end = n && [` - ${n}`, ` — ${n}`, ` – ${n}`].find(e => s.toLowerCase().endsWith(e.toLowerCase()))
+  if (end) s = s.slice(0, -end.length).trim()
+  if (n === 'Terminal') s = s.replace(/^[\w.-]+@[\w.-]+:\s*/, '')
+  return n && s.toLowerCase() === n.toLowerCase() ? '' : s
+}
 export const byGroup = (list: { app: string, title: string, seconds: number }[], rules: Row[]) => {
   const out: Record<string, number> = {}
   for (const x of list) { const g = groupOf(x.app, x.title, rules); out[g] = (out[g] || 0) + x.seconds }

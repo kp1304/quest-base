@@ -86,6 +86,7 @@ Where you were and what your computers were used for, one day at a time. It is a
     powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\QuestHelper\quest-helper.ps1" activity-titles
 
 - Apps and windows are sorted into work, learning and so on by themselves. Open an app in the list to change that, for the whole app or one window.
+- Apps go by a readable name, such as Terminal for `org.gnome.Ptyxis`, and the same app counts as one across computers. Open it to give it your own name.
 - Names of private browser windows are not kept. Other window names can still be personal, such as the subject of a mail.
 - iPhones do not let any app read their screen time, so only computers are counted.
 

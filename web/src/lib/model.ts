@@ -97,7 +97,7 @@ export const clean = (t: string, v: any, old: any = {}): Item => {
   if (t === 'place') // a name for somewhere you go, used on My day
     return { ...b, lat: Math.max(-90, Math.min(90, +o.lat || 0)), lon: Math.max(-180, Math.min(180, +o.lon || 0)), r: Math.max(30, Math.min(5000, +o.r || 150)) }
   if (t === 'app') // what an app or window counts as, used on My day
-    return { ...b, group: s(o.group, 20) }
+    return { ...b, group: s(o.group, 20), label: s(o.label, 60), whole: !!o.whole }
   if (t === 'service')
     return { ...b, kind: pick(o.kind, SERVICE_KINDS, 'system'), asset: s(o.asset), url: /^https?:\/\//.test(o.url || '') ? s(o.url, 300) : '', schedule: s(o.schedule, 80), state: pick(o.state, Object.keys(STATES), ''), auto: !!o.auto, what: s(o.what), group: s(o.group, 20), image: s(o.image), ports: (Array.isArray(o.ports) ? o.ports.join(',') : s(o.ports)).split(/[,\s]+/).filter((p: string) => /^(127\.0\.0\.1:)?\d{1,5}$/.test(p)).slice(0, 12).join(', ') }
   if (t === 'key') {

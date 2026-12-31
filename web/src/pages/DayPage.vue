@@ -9,10 +9,11 @@ import LeafletMap from '@/components/LeafletMap.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import Section from '@/components/Section.vue'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { NativeSelect } from '@/components/ui/native-select'
 import { api } from '@/lib/api'
-import type { Day, Stay } from '@/lib/day'
+import type { AppTime, Day, Stay } from '@/lib/day'
 import { appName, bounds, byGroup, GROUPS, groupOf, hm, move, placeAt, span, stays, windowName } from '@/lib/day'
 import { clean, dayOf, hash, isDate, today } from '@/lib/model'
 import { app, change, fail, places, rules, say } from '@/lib/store'
@@ -45,23 +46,30 @@ const pins = computed(() => all.value
   : visits.value.map(s => ({ lat: s.lat, lon: s.lon, label: `${nameAt(s)}, ${hm(s.from)} to ${s.open ? 'now' : hm(s.to)}` })))
 const when = (s: Stay) => `${s.from <= range.value.from ? 'Since midnight' : hm(s.from)} to ${s.open && day.value === today() ? 'now' : s.to >= range.value.to ? 'midnight' : hm(s.to)}, ${span(s.to - s.from)}`
 const show = async () => { if (all.value) return void (all.value = undefined); try { all.value = await api({ op: 'everywhere' }) } catch (x) { fail(x) } }
-const rename = (s: Stay) => openDialog('place', JSON.stringify({ id: placeAt(s, places.value)?.id || '', lat: +s.lat.toFixed(6), lon: +s.lon.toFixed(6) }))
+const namePlace = (s: Stay) => openDialog('place', JSON.stringify({ id: placeAt(s, places.value)?.id || '', lat: +s.lat.toFixed(6), lon: +s.lon.toFixed(6) }))
 
 /* apps */
 const host = ref(''), hosts = computed(() => [...new Set(data.value?.apps.map(a => a.host))])
 const used = computed(() => (data.value?.apps || []).filter(a => !hosts.value.includes(host.value) || a.host === host.value))
 const total = computed(() => used.value.reduce((n, a) => n + a.seconds, 0)), groups = computed(() => byGroup(used.value, rules.value))
 const open = ref(''), more = ref(false)
+// The same app counts as one, whatever each computer calls it.
 const list = computed(() => {
-  const m = new Map<string, { app: string, seconds: number, titles: Map<string, number> }>()
+  interface Row { app: string, name: string, raw: Set<string>, seconds: number, titles: Map<string, number>, used: AppTime[] }
+  const m = new Map<string, Row>()
   for (const a of used.value) {
-    const x = m.get(a.app) || { app: a.app, seconds: 0, titles: new Map() }, t = windowName(a.title)
-    x.seconds += a.seconds; if (t) x.titles.set(t, (x.titles.get(t) || 0) + a.seconds); m.set(a.app, x)
+    const app = appName(a.app), x: Row = m.get(app) || { app, name: ruleOf(app, true)?.label || app, raw: new Set(), seconds: 0, titles: new Map(), used: [] }, t = windowName(a.title, a.app)
+    x.seconds += a.seconds; x.raw.add(a.app); x.used.push(a); if (t) x.titles.set(t, (x.titles.get(t) || 0) + a.seconds); m.set(app, x)
   }
-  return [...m.values()].sort((a, b) => b.seconds - a.seconds).map(x => ({ ...x, titles: [...x.titles].sort((a, b) => b[1] - a[1]).slice(0, 25), groups: byGroup(used.value.filter(a => a.app === x.app), rules.value) }))
+  return [...m.values()].sort((a, b) => b.seconds - a.seconds).map(x => ({ ...x, titles: [...x.titles].sort((a, b) => b[1] - a[1]).slice(0, 25), groups: byGroup(x.used, rules.value) }))
 })
-const setGroup = (name: string, group: string) => change([['app-' + hash(name.toLowerCase()), group ? clean('app', { name, group }) : null]], group ? `${name} now counts as ${GROUPS[group].name}, on every day.` : `${name} is sorted automatically again.`)
-const own = (name: string) => rules.value.find(r => r.name.toLowerCase() === name.toLowerCase())?.group || ''
+const ruleOf = (name: string, whole: boolean) => rules.value.find(r => r.name.toLowerCase() === name.toLowerCase() && !!r.whole === whole)
+const setRule = (name: string, whole: boolean, to: { group?: string, label?: string }, message: string) => {
+  const old = ruleOf(name, whole), n = { group: old?.group || '', label: old?.label || '', ...to }
+  change([[old?.id || 'app-' + hash((whole ? 'app:' : '') + name.toLowerCase()), n.group || n.label ? clean('app', { name, whole, ...n }) : null]], message)
+}
+const setGroup = (name: string, whole: boolean, group: string) => setRule(name, whole, { group }, group ? `${name} now counts as ${GROUPS[group].name}, on every day.` : `${name} is sorted automatically again.`)
+const rename = (app: string, to: string) => { const label = to.trim() === app ? '' : to.trim(); if (label !== (ruleOf(app, true)?.label || '')) setRule(app, true, { label }, label ? `${app} is now called ${label}.` : `${app} has its own name again.`) }
 const fortnight = computed(() => {
   const days = Array.from({ length: 14 }, (_, i) => move(day.value, i - 13)).map(d => { const l = (data.value?.days || []).filter(x => x.day === d); return { day: d, seconds: l.reduce((n, x) => n + x.seconds, 0), groups: byGroup(l, rules.value) } })
   return { days, top: Math.max(3600, ...days.map(d => d.seconds)) }
@@ -108,7 +116,7 @@ const csv = async () => {
             <div v-if="!all" class="mt-2 divided">
               <Item v-for="s in visits" :key="s.device + s.from" size="sm" class="px-2">
                 <ItemContent class="min-w-0"><ItemTitle class="text-base wrap-anywhere">{{ nameAt(s) }}</ItemTitle><ItemDescription>{{ when(s) }}{{ many ? `, ${phone(s.device)}` : '' }}</ItemDescription></ItemContent>
-                <ItemActions><Button size="sm" variant="ghost" @click="rename(s)"><MapPin />{{ placeAt(s, places) ? 'Rename' : 'Name it' }}</Button></ItemActions>
+                <ItemActions><Button size="sm" variant="ghost" @click="namePlace(s)"><MapPin />{{ placeAt(s, places) ? 'Rename' : 'Name it' }}</Button></ItemActions>
               </Item>
             </div>
           </template>
@@ -126,14 +134,18 @@ const csv = async () => {
               <div class="mt-3 divided">
                 <div v-for="a in more ? list : list.slice(0, 10)" :key="a.app" class="rounded-md border border-transparent px-2 py-2">
                   <button type="button" class="grid w-full grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50" :aria-expanded="open === a.app" @click="open = open === a.app ? '' : a.app">
-                    <span class="min-w-0 wrap-anywhere">{{ appName(a.app) }}</span><span class="text-sm text-muted-foreground">{{ span(a.seconds) }}</span>
+                    <span class="min-w-0 wrap-anywhere">{{ a.name }}</span><span class="text-sm text-muted-foreground">{{ span(a.seconds) }}</span>
                     <span class="col-span-2 flex h-2 gap-px overflow-hidden rounded-sm bg-muted" aria-hidden="true"><i v-for="g in a.groups" :key="g.group" class="block" :style="{ width: g.seconds / list[0].seconds * 100 + '%', background: GROUPS[g.group].colour }" /></span>
                   </button>
                   <div v-if="open === a.app" class="mt-3 grid gap-2">
-                    <div v-for="[name, s, whole] in [[a.app, a.seconds, true], ...a.titles.map(t => [...t, false])] as [string, number, boolean][]" :key="name + whole" class="grid grid-cols-[1fr_auto] items-center gap-3 text-sm">
-                      <span class="min-w-0 wrap-anywhere">{{ whole ? `All of ${appName(name)}` : name }} <span class="text-muted-foreground">{{ span(s) }}</span></span>
-                      <NativeSelect :model-value="own(name)" :aria-label="`What ${whole ? appName(name) : name} is for`" class="h-9 py-0 text-sm" @update:model-value="setGroup(name, String($event || ''))"><option value="">{{ whole ? 'Automatic' : GROUPS[groupOf(a.app, name, rules)].name }}</option><option v-for="(g, k) in GROUPS" :key="k" :value="k">{{ g.name }}</option></NativeSelect>
+                    <div v-for="[title, s, whole] in [[a.app, a.seconds, true], ...a.titles.map(t => [...t, false])] as [string, number, boolean][]" :key="title + whole" class="grid grid-cols-[1fr_auto] items-center gap-3 text-sm">
+                      <span class="min-w-0 wrap-anywhere">{{ whole ? `All of ${a.name}` : title }} <span class="text-muted-foreground">{{ span(s) }}</span></span>
+                      <NativeSelect :model-value="ruleOf(title, whole)?.group || ''" :aria-label="`What ${whole ? a.name : title} is for`" class="h-9 py-0 text-sm" @update:model-value="setGroup(title, whole, String($event || ''))"><option value="">{{ whole ? 'Automatic' : GROUPS[groupOf(a.app, title, rules)].name }}</option><option v-for="(g, k) in GROUPS" :key="k" :value="k">{{ g.name }}</option></NativeSelect>
                     </div>
+                    <form class="grid gap-1.5" @submit.prevent="rename(a.app, ($event.target as HTMLFormElement).shown.value)">
+                      <label :for="'shown-' + a.app" class="text-sm">Name shown <span v-if="[...a.raw].join() !== a.name" class="text-muted-foreground wrap-anywhere">({{ [...a.raw].join(', ') }})</span></label>
+                      <div class="flex gap-2"><Input :id="'shown-' + a.app" :key="a.name" name="shown" :default-value="a.name" :placeholder="a.app" maxlength="60" autocomplete="off" /><Button type="submit" variant="secondary">Save</Button></div>
+                    </form>
                     <p v-if="!a.titles.length" class="text-sm text-muted-foreground">This computer does not send window names. Turn that on under App time.</p>
                   </div>
                 </div>
