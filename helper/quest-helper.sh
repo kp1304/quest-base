@@ -5,14 +5,16 @@
 #   copy        copy a scan, to paste under "Import a scan"
 #   activity on|titles|off   send how long you used each app (needs ActivityWatch); "titles" adds window and tab names
 #   files add FOLDER [NAME]   send a list of the files in it: names, sizes and dates, never what is in them
+#   files auto   list every drive you plug in by itself, and your home folder; files auto off stops that
 #   files list | files off FOLDER   which folders are listed, and stop listing one
+#   health      what the disks here say about their own health
 #   uninstall   stop and remove the helper
 # It calls out to your website and opens no ports. It lists Ollama
 # models, passes AI tasks to Ollama on this computer, and sends a scan. After "activity on"
-# it also sends app time, and after "files add" a list of file names. It cannot run commands for the website. With --updates it keeps itself up to date from that GitHub
+# it also sends app time, and after "files add" or "files auto" a list of file names and the health of its disks. It cannot run commands for the website. With --updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys, and for cron
 # jobs it reads the schedule and program name only.
-VER=11
+VER=12
 set -u
 export LC_ALL=C
 OLLAMA=${OLLAMA_URL:-http://127.0.0.1:11434}
@@ -294,28 +296,66 @@ drive_of() { # sets vol, mount, kind, label, total, free for the folder $1
   [ "$(uname)" = Darwin ] || case ${sub:-/} in /) ;; *) case $fs in btrfs|zfs) vol="$vol:$sub";; esac;; esac
   read -r total free < <(df -kP "$1" 2>/dev/null | awk 'NR==2{n=NF-2; print $(NF-4)*1024, $(NF-2)*1024}')
 }
-files_now() { # which drives are in this computer now
-  if [ "$(uname)" = Darwin ]; then df -P 2>/dev/null | awk 'NR>1&&/^\/dev|^\/\//{sub(/^.*% +/,"");print}'; else findmnt -nro TARGET,FSTYPE 2>/dev/null | awk '$2~/^(ext[234]|xfs|btrfs|zfs|f2fs|ntfs3?|vfat|exfat|fuseblk|iso9660|udf|nfs4?|cifs|smb3|fuse\.(rclone|sshfs))$/ && $1!~/^\/(boot|snap)/{print $1}'; fi | while IFS= read -r m; do
-    m=$(printf '%b' "$m"); drive_of "$m"; printf '%s\t%s\n' "$vol" "$mount"; done > "$conf/.now"
-  awk -F'\t' 'index($1,"rclone:")==1&&index($4,":")==length($4){print $1"\t"$4}' "$conf/files" >> "$conf/.now"
-  call -o /dev/null --data-binary @"$conf/.now" "$(cat "$conf/url")/agent.php?do=drive&step=now" 2>/dev/null; rm -f "$conf/.now"
+mounted() { # the folder of every drive in this computer now; read-only ones belong to the system
+  if [ "$(uname)" = Darwin ]; then df -P 2>/dev/null | awk 'NR>1&&/^\/dev|^\/\//{sub(/^.*% +/,"");print}' | grep -Ev '^/(System|private|dev)' ; else findmnt -nro TARGET,FSTYPE,OPTIONS 2>/dev/null | awk '$3!~/^ro(,|$)/ && $2~/^(ext[234]|xfs|btrfs|zfs|f2fs|ntfs3?|vfat|exfat|fuseblk|nfs4?|cifs|smb3|fuse\.(rclone|sshfs))$/ && $1!~/^\/(boot|efi|snap|usr|nix|var\/lib\/(docker|containers))/{print $1}'; fi
 }
+files_now() { # tells the website which drives are here now
+  mounted | while IFS= read -r m; do m=$(printf '%b' "$m"); drive_of "$m"; printf '%s\t%s\n' "$vol" "$mount"; done > "$conf/.now"
+  [ ! -s "$conf/files" ] || awk -F'\t' 'index($1,"rclone:")==1&&index($4,":")==length($4){print $1"\t"$4}' "$conf/files" >> "$conf/.now"
+  auto=""; [ -f "$conf/files-auto" ] && auto="&auto=1"
+  call -o /dev/null --data-binary @"$conf/.now" "$(cat "$conf/url")/agent.php?do=drive&step=now$auto" 2>/dev/null; rm -f "$conf/.now"
+}
+# What a disk says about itself: state, degrees, hours used, damaged sectors, wear, name. Reads what the
+# system already knows, so it needs no administrator. Nothing is printed when a disk says nothing.
+health_of() { # $1 is the device, such as /dev/sda1
+  st=""; temp=""; hours=""; sect=""; wear=""; disk=""
+  if [ "$(uname)" = Darwin ]; then
+    i=$(diskutil info "$1" 2>/dev/null); w=$(printf '%s\n' "$i" | sed -n 's/^ *Part of Whole: *//p'); i=$(diskutil info "${w:-$1}" 2>/dev/null)
+    case $(printf '%s\n' "$i" | sed -n 's/^ *SMART Status: *//p') in Verified) st=good;; *ail*) st=bad;; esac
+    disk=$(printf '%s\n' "$i" | sed -n 's/^ *Device \/ Media Name: *//p')
+  else
+    dev=$(lsblk -snro NAME,TYPE "$1" 2>/dev/null | awk '$2=="disk"{print $1;exit}'); [ -n "$dev" ] && command -v busctl >/dev/null 2>&1 || return 0
+    U=org.freedesktop.UDisks2; get_() { busctl get-property $U "$1" "$U.$2" "$3" 2>/dev/null | cut -d' ' -f2- | tr -d '"'; }
+    d=$(get_ "/org/freedesktop/UDisks2/block_devices/$dev" Block Drive); case $d in /*/drives/*) ;; *) return 0;; esac
+    disk="$(get_ "$d" Drive Vendor) $(get_ "$d" Drive Model)"; disk=${disk# }
+    if [ "$(num "$(get_ "$d" Drive.Ata SmartUpdated)")" != 0 ]; then
+      st=good; [ "$(get_ "$d" Drive.Ata SmartFailing)" = true ] && st=bad
+      temp=$(num "$(get_ "$d" Drive.Ata SmartTemperature)"); hours=$(num "$(get_ "$d" Drive.Ata SmartPowerOnSeconds)"); hours=$(awk -v h="$hours" 'BEGIN{printf "%d",h/3600}')
+      x=$(get_ "$d" Drive.Ata SmartNumBadSectors); case $x in ''|-*) ;; *) sect=$(num "$x");; esac
+    elif [ "$(num "$(get_ "$d" NVMe.Controller SmartUpdated)")" != 0 ]; then
+      st=good; x=$(get_ "$d" NVMe.Controller SmartCriticalWarning); case $x in ''|0) ;; *temperature) [ "${x%% *}" = 1 ] && st=warn || st=bad;; *) st=bad;; esac
+      temp=$(num "$(get_ "$d" NVMe.Controller SmartTemperature)"); hours=$(num "$(get_ "$d" NVMe.Controller SmartPowerOnHours)")
+      wear=$(busctl call $U "$d" $U.NVMe.Controller SmartGetAttributes 'a{sv}' 0 2>/dev/null | sed -n 's/.*"percent_used" [a-z] \([0-9]*\).*/\1/p')
+    fi
+    [ -z "$temp" ] || temp=$(awk -v t="$temp" 'BEGIN{printf "%d", (t>200?t-273.15:0)}'); [ "$temp" != 0 ] || temp=""
+  fi
+  [ -n "$st" ] || return 0
+  if [ $st = good ] && { [ "${sect:-0}" -gt 0 ] || [ "${wear:-0}" -ge 90 ] || [ "${temp:-0}" -ge 70 ]; }; then st=warn; fi
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' $st "$temp" "$hours" "$sect" "$wear" "$(printf %s "$disk" | tr '\t' ' ')"
+}
+health_all() { # one line per drive
+  mounted | while IFS= read -r m; do m=$(printf '%b' "$m"); drive_of "$m"; case $kind in nas|cloud) continue;; esac
+    if [ "$(uname)" = Darwin ]; then from=$(df -P "$m" | awk 'NR==2{print $1}'); fi
+    x=$(health_of "$from"); [ -z "$x" ] || printf '%s\t%s\n' "$vol" "$x"; done
+}
+# Only a name here, with the contents in a cloud? Then the size starts with a g, for ghost: files in iCloud
+# say so themselves, and Nextcloud adds .nextcloud to the name. Listing never downloads anything.
 list_folder() { # size, time and path of every file in $1
   if [ "$kind" = cloud ] && [ "${1%:}" != "$1" ]; then rclone lsf -R --files-only --format stp --separator "$(printf '\t')" "$1" | awk -F'\t' '$3!~/(^|\/)\./'; return; fi
   cd "$1" || return 1
   set -- -name '.?*' -o -name node_modules -o -name __pycache__ -o -name '$RECYCLE.BIN' -o -name '$Recycle.Bin' -o -name 'System Volume Information' -o -name AppData -o -name lost+found -o -name '@eaDir' -o -path ./Windows -o -path './Program Files' -o -path './Program Files (x86)' -o -path ./ProgramData
   if [ "$PWD" = / ]; then for d in proc sys dev run snap usr bin sbin lib lib32 lib64 libx32 boot etc var tmp System Library private cores Applications Volumes; do set -- "$@" -o -path "./$d"; done; fi
   if find --version >/dev/null 2>&1; then find . -xdev \( "$@" \) -prune -o -type f -printf '%s\t%T@\t%P\n' 2>/dev/null
-  else find . -xdev \( "$@" \) -prune -o -type f -print0 2>/dev/null | xargs -0 stat -f '%z%t%m%t%N' 2>/dev/null | sed 's|\(\t.*\t\)\./|\1|;s|\t\./|\t|'; fi
+  else find . -xdev \( "$@" \) -prune -o -type f -print0 2>/dev/null | xargs -0 stat -f '%f%t%z%t%m%t%N' 2>/dev/null | awk -F'\t' '{g=int($1/1073741824)%2?"g":""; p=substr($0,length($1)+length($2)+length($3)+4); sub(/^\.\//,"",p); print g $2"\t"$3"\t"p}'; fi
 }
-files_send() { # $1 folder, $2 name; uses what drive_of found
+files_send() { # $1 folder, $2 name, $3 "auto" when nobody asked for it just now; uses what drive_of found
   url=$(cat "$conf/url"); t=$(mktemp -d) || return 1; rel=${1#"$mount"}; case $1 in *:) rel="";; esac; rel=${rel#/}; away=0; [ "$kind" = cloud ] && away=1
-  ( list_folder "$1" ) | awk -F'\t' -v out="$t/part." 'BEGIN{n=1000000;d="\001"} /^[0-9]+\t[^\t]+\t./{s=$1;m=$2;sub(/\.[0-9]*$/,"",m);p=substr($0,length($1)+length($2)+3); i=0; while((k=index(substr(p,i+1),"/"))>0)i+=k; e=i?substr(p,1,i-1):""; f=substr(p,i+1)
-    if(b>900000){close(out n);n++;b=0;d="\001"} if(e!=d){d=e;l="D\t"e;print l > (out n);b+=length(l)+1} l="F\t"s"\t"m"\t"f;print l > (out n);b+=length(l)+1;c++} END{print c+0 > (out "count")}'
+  ( list_folder "$1" ) | awk -F'\t' -v out="$t/part." 'BEGIN{n=1000000;d="\001"} /^g?[0-9]+\t[^\t]+\t./{s=$1;k_="F"; if(sub(/^g/,"",s))k_="G";m=$2;sub(/\.[0-9]*$/,"",m);p=substr($0,length($1)+length($2)+3); i=0; while((k=index(substr(p,i+1),"/"))>0)i+=k; e=i?substr(p,1,i-1):""; f=substr(p,i+1); if(sub(/\.nextcloud$/,"",f)){k_="G";s=0}
+    if(b>900000){close(out n);n++;b=0;d="\001"} if(e!=d){d=e;l="D\t"e;print l > (out n);b+=length(l)+1} l=k_"\t"s"\t"m"\t"f;print l > (out n);b+=length(l)+1;c++} END{print c+0 > (out "count")}'
   n=$(cat "$t/part.count" 2>/dev/null || echo 0)
   if [ "$n" = 0 ]; then rm -rf "$t"; return 3; fi
-  run=$(call -f -H 'Content-Type: application/json' -d "{\"vol\":$(q "$vol"),\"rel\":$(q "$rel"),\"mount\":$(q "$mount"),\"name\":$(q "$2"),\"kind\":\"$kind\",\"offsite\":$away,\"total\":\"${total:-0}\",\"free\":\"${free:-0}\"}" "$url/agent.php?do=drive&step=begin" 2>/dev/null)
-  case $run in ''|*[!0-9]*) rm -rf "$t"; return 2;; esac
+  run=$(call -f -H 'Content-Type: application/json' -d "{\"vol\":$(q "$vol"),\"rel\":$(q "$rel"),\"mount\":$(q "$mount"),\"name\":$(q "$2"),\"kind\":\"$kind\",\"offsite\":$away,\"auto\":$([ "${3:-}" = auto ] && echo 1 || echo 0),\"total\":\"${total:-0}\",\"free\":\"${free:-0}\"}" "$url/agent.php?do=drive&step=begin" 2>/dev/null)
+  case $run in ignored) rm -rf "$t"; return 4;; ''|*[!0-9]*) rm -rf "$t"; return 2;; esac
   for p in "$t"/part.1*; do
     for i in 1 2 3; do ok_=1; call -f -o /dev/null -H 'Content-Type: text/plain' --data-binary @"$p" "$url/agent.php?do=drive&step=part&run=$run" 2>/dev/null && break; ok_=0; sleep 5; done
     [ "$ok_" = 1 ] || { rm -rf "$t"; return 2; }
@@ -323,14 +363,36 @@ files_send() { # $1 folder, $2 name; uses what drive_of found
   rm -rf "$t"; call -f -o /dev/null --max-time 300 -d '' "$url/agent.php?do=drive&step=end&run=$run&n=$n" 2>/dev/null || return 2
 }
 files_done() { awk -F'\t' -v OFS='\t' -v v="$1" -v r="$2" -v t="$(date +%s)" '$1==v&&$2==r{$5=t} {print}' "$conf/files" > "$conf/files.new" && mv "$conf/files.new" "$conf/files"; }
+files_drop() { [ ! -f "$conf/files" ] || { awk -F'\t' -v v="$1" -v r="$2" '!($1==v&&$2==r)' "$conf/files" > "$conf/files.new"; mv "$conf/files.new" "$conf/files"; }; }
+files_keep() { files_drop "$vol" "$rel"; printf '%s\t%s\t%s\t%s\t%s\n' "$vol" "$rel" "$kind" "$1" "$(date +%s)" >> "$conf/files"; } # renewed from now on
+files_skip() { files_unskip "$1" "$2"; printf '%s\t%s\t%s\n' "$1" "$2" "${3:-$(date +%s)}" >> "$conf/files-skip"; } # not again by itself today, or never with 9999999999
+files_unskip() { [ ! -f "$conf/files-skip" ] || { awk -F'\t' -v v="$1" -v r="$2" '!($1==v&&$2==r)' "$conf/files-skip" > "$conf/skip.new"; mv "$conf/skip.new" "$conf/files-skip"; }; }
+name_of() { name=${rel##*/}; [ "$1" = "$HOME" ] && name="Home folder of $host"; [ -n "$name" ] || name=${label:-}; [ -n "$name" ] || case $kind in flash) name="Flash drive";; external) name="External disk";; nas) name=${vol##*/};; *) name="Disk of $host";; esac; }
+# With "files auto": your home folder, and every other drive that is here and not listed yet.
+files_find() {
+  { printf '%s\n' "$HOME"; mounted | while IFS= read -r m; do printf '%b\n' "$m"; done; } | while IFS= read -r m; do
+    case $m in /|/home|/root|/var|/var/*|/tmp|/opt|/srv) [ "$m" = "$HOME" ] || continue;; esac
+    [ -d "$m" ] && [ -r "$m" ] || continue
+    drive_of "$m"; rel=${m#"$mount"}; rel=${rel#/}; [ "$kind" != cloud ] || continue
+    # The same disk shown at a second place, as containers do.
+    [ "$m" = "$HOME" ] || [ "$(uname)" = Darwin ] || case $(findmnt -nro FSROOT,FSTYPE --target "$m" 2>/dev/null | tail -n 1) in '/ '*|*' btrfs'|*' zfs') ;; *) continue;; esac
+    ! awk -F'\t' -v v="$vol" -v r="$rel" '$1==v&&$2==r{x=1} END{exit !x}' "$conf/files" 2>/dev/null || continue
+    ! awk -F'\t' -v v="$vol" -v r="$rel" -v t="$(date +%s)" '$1==v&&$2==r&&$3>t-86400{x=1} END{exit !x}' "$conf/files-skip" 2>/dev/null || continue
+    name_of "$m"; [ -z "${1:-}" ] || echo "Listing $name ($m)."
+    files_send "$m" "$name" auto; case $? in 0) files_keep "$m"; [ -z "${1:-}" ] || echo "  $n files.";; 3|4) files_skip "$vol" "$rel";; *) [ -z "${1:-}" ] || echo "  The website did not take it. This helper tries again.";; esac
+  done
+}
 files_due() { # once a day, every listed folder whose drive is here
-  now_=$(date +%s); cp "$conf/files" "$conf/files.go" 2>/dev/null || return
+  renice -n 19 "${BASHPID:-$$}" >/dev/null 2>&1; now_=$(date +%s)
+  [ ! -f "$conf/files-auto" ] || files_find
+  [ $((now_ - $(num "$(cat "$conf/health-sent" 2>/dev/null)"))) -lt 3600 ] || { health_all > "$conf/.health"; [ ! -s "$conf/.health" ] || call -o /dev/null --data-binary @"$conf/.health" "$(cat "$conf/url")/agent.php?do=drive&step=health" 2>/dev/null; echo "$now_" > "$conf/health-sent"; rm -f "$conf/.health"; }
+  cp "$conf/files" "$conf/files.go" 2>/dev/null || return
   while IFS="$(printf '\001')" read -r v r k at last; do
     [ $((now_ - $(num "${last:-0}"))) -ge 86400 ] || continue
     if [ "$k" = cloud ] && [ "${at%:}" != "$at" ]; then vol=$v; kind=cloud; mount=$at; total=0; free=0; dir=$at
     else dir=""; while IFS= read -r m; do m=$(printf '%b' "$m"); drive_of "$m"; [ "$vol" = "$v" ] && { dir="${mount%/}/$r"; break; }; done < <(if [ "$(uname)" = Darwin ]; then df -P | awk 'NR>1{sub(/^.*% +/,"");print}'; else findmnt -nro TARGET; fi)
       [ -n "$dir" ] && [ -d "$dir" ] || continue; dir=${dir%/}; [ -n "$dir" ] || dir=/; fi
-    files_send "$dir" "" && files_done "$v" "$r"
+    files_send "$dir" "" auto; case $? in 0) files_done "$v" "$r";; 4) files_drop "$v" "$r"; files_skip "$v" "$r";; esac # 4: you removed it from the page
   done < <(tr '\t' '\001' < "$conf/files.go"); rm -f "$conf/files.go"
 }
 files_add() {
@@ -340,16 +402,17 @@ files_add() {
       dir=$1; vol="rclone:$1"; kind=cloud; mount=$1; total=0; free=0; label=${1%:}; rel="";;
     *) dir=$(cd "$1" 2>/dev/null && pwd -P) || { echo "There is no folder $1"; exit 1; }; drive_of "$dir"; rel=${dir#"$mount"}; rel=${rel#/};;
   esac
-  name=${2:-}; [ -n "$name" ] || { name=${rel##*/}; [ -n "$name" ] || name=${label:-}; [ -n "$name" ] || name="Disk of $host"; }
+  name=${2:-}; [ -n "$name" ] || name_of "$dir"
   echo "Listing $dir. This can take a few minutes for a large drive."
   files_send "$dir" "$name"; case $? in
-    0) touch "$conf/files"; awk -F'\t' -v v="$vol" -v r="$rel" '!($1==v&&$2==r)' "$conf/files" > "$conf/files.new"; printf '%s\t%s\t%s\t%s\t%s\n' "$vol" "$rel" "$kind" "$dir" "$(date +%s)" >> "$conf/files.new"; mv "$conf/files.new" "$conf/files"; files_now
+    0) files_keep "$dir"; files_unskip "$vol" "$rel"; files_now; rm -f "$conf/health-sent"
        echo "Done, $n files. It is on the website under Drives. While this drive is connected, the list is renewed once a day.";;
     3) echo "There are no files in there that can be listed."; exit 1;;
     *) echo "The website did not take it. Try again in a moment."; exit 1;; esac
 }
 files_off() {
   [ -s "$conf/files" ] && dir=$(cd "$1" 2>/dev/null && pwd -P || printf %s "$1") && awk -F'\t' -v d="$dir" '$4==d{x=1} END{exit !x}' "$conf/files" || { echo "That folder is not listed. See: files list"; exit 1; }
+  awk -F'\t' -v d="$dir" '$4==d{print $1"\t"$2"\t9999999999"}' "$conf/files" >> "$conf/files-skip"
   awk -F'\t' -v d="$dir" '$4!=d' "$conf/files" > "$conf/files.new"; mv "$conf/files.new" "$conf/files"; echo "It is no longer renewed. The last list stays on the website until you delete it there."
 }
 
@@ -367,7 +430,7 @@ idle() {
 
 run() {
   url=$(cat "$conf/url") || exit 1; work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; trap 'exit 0' TERM INT
-  last=0; upd=0; act=0; lists=0; fpid=""; wait=5
+  last=0; upd=0; act=0; lists=0; drives_=""; fpid=""; wait=5
   [ ! -f "$conf/ssh" ] || { ssh_remove; rm -f "$conf/ssh"; }
   while :; do
     now=$(date +%s)
@@ -377,7 +440,9 @@ run() {
       curl -fsS --max-time 5 "$OLLAMA/api/tags" > "$work/models" 2>/dev/null || : > "$work/models"
       call -o /dev/null --data-binary @"$work/models" "$url/agent.php?do=models" 2>/dev/null && last=$now
     fi
-    [ ! -s "$conf/files" ] || [ $((now - lists)) -lt 300 ] || { lists=$now; files_now; { [ -n "$fpid" ] && kill -0 "$fpid" 2>/dev/null; } || { files_due & fpid=$!; }; }
+    if [ -s "$conf/files" ] || [ -f "$conf/files-auto" ]; then here=$(mounted); else here=$drives_; lists=$now; fi
+    # At once when a drive is plugged in or out, and otherwise every 5 minutes.
+    [ "$here" = "$drives_" ] && [ $((now - lists)) -lt 300 ] || { lists=$now; drives_=$here; files_now; { [ -n "$fpid" ] && kill -0 "$fpid" 2>/dev/null; } || { files_due & fpid=$!; }; }
     idle && rest=1 || rest=0
     code=$(call -o "$work/body" -D "$work/head" -w '%{http_code}' -H "X-Quest-Idle: $rest" -X POST -d '' "$url/agent.php?do=next" 2>/dev/null)
     get() { tr -d '\r' < "$work/head" | awk -F': *' -v k="$1" 'tolower($1)==k{print $2;exit}'; }
@@ -411,12 +476,15 @@ case ${1:-} in
           *) echo "The website did not take it yet. The helper keeps trying.";; esac;;
       off) rm -f "$conf/activity" "$conf/activity-sent" "$conf/videos-sent"; echo "App time is no longer sent. What was sent stays on the website.";;
       *) echo "Use: activity on, activity titles, or activity off"; exit 1;; esac;;
+  health) health_all | awk -F'\t' 'BEGIN{print "state, degrees, hours, damaged sectors, wear, disk"} {print $2", "$3", "$4", "$5", "$6", "$7;n++} END{if(!n)print "No disk here says anything about its health."}';;
   uninstall) [ ! -f "$conf/ssh" ] || ssh_remove; stop; rm -rf "$conf" "$(dirname "$app")"; rm -f "$unit" "$plist"; echo "Removed. Also press Disconnect on the website.";;
   files) [ -r "$conf/curl" ] || { echo "Connect this computer to the website first."; exit 1; }
     case ${2:-} in
       add) files_add "${3:-}" "${4:-}";;
       off) files_off "${3:-}";;
+      auto) if [ "${3:-}" = off ]; then rm -f "$conf/files-auto"; files_now; echo "New drives are no longer listed by themselves. What is listed already is still renewed. See: files list"
+        else touch "$conf/files-auto"; files_now; echo "From now on every drive you plug in here is listed by itself. This first time can take a few minutes."; files_find loud; rm -f "$conf/health-sent"; files_due; echo "Done. It is on the website under Drives."; fi;;
       list) [ -s "$conf/files" ] && cut -f4 "$conf/files" || echo "No folder is listed yet.";;
-      *) echo "Use: files add FOLDER [NAME], files list, or files off FOLDER"; exit 1;; esac;;
-  *) sed -n '2,14p' "$src";;
+      *) echo "Use: files auto, files add FOLDER [NAME], files list, or files off FOLDER"; exit 1;; esac;;
+  *) sed -n '2,16p' "$src";;
 esac

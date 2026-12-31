@@ -126,13 +126,16 @@ The switch at the top of the menu changes sides. Quests, Upkeep, Gear and Homela
 
 ### Drives
 
-What is on every disk, flash drive and cloud, also while it is in a drawer. Press **Add a drive**, and run the command at the computer it is plugged into:
+What is on every disk, flash drive and cloud, also while it is in a drawer. Turn it on once on each computer, and every drive you plug in there is listed by itself, together with your own folder:
 
-    bash ~/.local/share/quest-helper/quest-helper.sh files add /media/kp/USB "Blue flash drive"
-    powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\QuestHelper\quest-helper.ps1" files-add E:\ "Blue flash drive"
+    bash ~/.local/share/quest-helper/quest-helper.sh files auto
+    powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\QuestHelper\quest-helper.ps1" files-auto
 
-- Only names, sizes and dates are sent, never what is in a file. Names that start with a dot, bins, `node_modules` and system folders are left out.
-- A drive is known by its own number, so it stays the same drive in another computer or at another letter. While it is connected, its list is renewed once a day.
+- Your files stay where they are. Only names, sizes, dates and the health of the disk are sent, never what is in a file. Names that start with a dot, bins, `node_modules` and system folders are left out.
+- A drive is known by its own number, so it stays the same drive in another computer or at another letter. While it is connected, its list is renewed once a day. **Remove** keeps a drive off the page for good, until you bring it back.
+- **Ghosts**: files on a drive that is not connected are shown faded, because you see the name but cannot open them now. Files that only have their name on a disk, with the contents in OneDrive, iCloud or Nextcloud, are marked as ghosts too. They never count as a backup copy, and listing them downloads nothing.
+- **Health** is what the disk says about itself: its state, temperature, hours, damaged spots and wear. A disk that is failing or worn is on the dashboard too. Many USB cases and flash drives say nothing. On Linux it comes from `udisks2`; on Windows the numbers behind the state need an administrator. A healthy disk can still break without a warning.
+- `files add FOLDER "NAME"` (`files-add` on Windows) lists one folder only. `files auto off` (`files-auto-off`) stops listing new drives.
 - Search looks through all drives at once, and says whether the drive is connected, and where you keep it if not. Fill that in with the pencil.
 - Clouds: your connected Nextcloud is read by the server itself. For others, set them up in [rclone](https://rclone.org) on a Linux or Mac computer, and use the name of the remote as the folder: `files add gdrive: "Google Drive"`.
 - Put a star on a folder that matters. The page then checks the 3-2-1 rule for every file in it: 3 copies, on 2 kinds of storage, with 1 away from home. Tick **It is kept away from home** for the drives where that is so.

@@ -4,14 +4,16 @@
 #   copy        copy a scan, to paste under "Import a scan"
 #   activity-on, activity-titles, activity-off   send how long you used each app (needs ActivityWatch); "titles" adds window and tab names
 #   files-add FOLDER [NAME]   send a list of the files in it: names, sizes and dates, never what is in them
+#   files-auto   list every drive you plug in by itself, and your own folder; files-auto-off stops that
 #   files-list, files-off FOLDER   which folders are listed, and stop listing one
+#   health      what the disks here say about their own health
 #   uninstall   stop and remove the helper
 # It calls out to your website and opens no ports. It lists Ollama
 # models, passes AI tasks to Ollama on this computer, and sends a scan. After activity-on
-# it also sends app time, and after files-add a list of file names. It cannot run commands for the website. With -Updates it keeps itself up to date from that GitHub
+# it also sends app time, and after files-add or files-auto a list of file names and the health of its disks. It cannot run commands for the website. With -Updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys.
 param([Parameter(Position = 0)][string]$Action = 'help', [Parameter(Position = 1)][string]$Folder, [Parameter(Position = 2)][string]$Label, [string]$Url, [string]$Code, [string]$CfId, [string]$CfSecret, [string]$Name, [string]$Updates, [switch]$Ssh)
-$ver = 11
+$ver = 12
 $raw = 'https://raw.githubusercontent.com'
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -23,6 +25,9 @@ $actFile = Join-Path $dir 'activity'
 $actDay = Join-Path $dir 'activity-sent'
 $vidDay = Join-Path $dir 'videos-sent'
 $listFile = Join-Path $dir 'files.json'
+$skipFile = Join-Path $dir 'files-skip.json'
+$autoFile = Join-Path $dir 'files-auto'
+$healthFile = Join-Path $dir 'health-sent'
 $app = Join-Path $dir 'quest-helper.ps1'
 $cfgFile = Join-Path $dir 'config.json'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -231,16 +236,40 @@ function Get-Drive([string]$path) {
 }
 function Read-Folders { if (Test-Path $listFile) { @((Get-Content $listFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } else { @() } }
 function Write-Folders($all) { ConvertTo-Json -InputObject @($all) -Compress | Set-Content $listFile -Encoding UTF8 }
+function Read-Skips { if (Test-Path $skipFile) { @((Get-Content $skipFile -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ }) } else { @() } }
+function Set-Skip([string]$vol, [string]$rel, [long]$at) { # not again by itself today, never with a time far away, or again with 0
+  $all = @(Read-Skips | Where-Object { -not ($_.vol -eq $vol -and $_.rel -eq $rel) }); if ($at) { $all += @{ vol = $vol; rel = $rel; at = $at } }
+  if ($all) { ConvertTo-Json -InputObject @($all) -Compress | Set-Content $skipFile -Encoding UTF8 } else { Remove-Item $skipFile -ErrorAction SilentlyContinue }
+}
+function Get-Unix { [long]([datetime]::UtcNow - [datetime]'1970-01-01').TotalSeconds }
+function Save-Folder($d, [string]$rel, [string]$path) { Write-Folders (@(Read-Folders | Where-Object { -not ($_.vol -eq $d.vol -and $_.rel -eq $rel) }) + @{ vol = $d.vol; rel = $rel; path = $path; at = (Get-Unix) }) }
+function Get-FolderName($d, [string]$rel, [string]$root, [string]$computer) {
+  if ($root.TrimEnd('\') -eq "$env:USERPROFILE".TrimEnd('\')) { "My folder on $computer" } elseif ($rel) { Split-Path $rel -Leaf } elseif ($d.label) { $d.label } else { "Disk $($d.mount.TrimEnd('\')) of $computer" }
+}
+# What a disk says about itself: state, degrees, hours used, damaged sectors, wear, name. Windows tells
+# everybody whether it is healthy. The other numbers need an administrator, so they can be empty.
+function Get-Health {
+  foreach ($l in @(Get-CimInstance Win32_LogicalDisk -ErrorAction SilentlyContinue | Where-Object { $_.Size -and $_.DriveType -in 2, 3 })) {
+    try {
+      $p = Get-Partition -DriveLetter "$($l.DeviceID)"[0] -ErrorAction Stop | Get-Disk -ErrorAction Stop | Get-PhysicalDisk -ErrorAction Stop | Select-Object -First 1
+      $state = switch ("$($p.HealthStatus)") { 'Healthy' { 'good' } 'Warning' { 'warn' } 'Unhealthy' { 'bad' } default { '' } }
+      if (-not $state) { continue }
+      $m = $null; try { $m = $p | Get-StorageReliabilityCounter -ErrorAction Stop } catch { }
+      if ($state -eq 'good' -and ([int]$m.Wear -ge 90 -or [int]$m.Temperature -ge 70)) { $state = 'warn' }
+      "$((Get-Drive "$($l.DeviceID)\").vol)`t$state`t$(if ($m.Temperature) { $m.Temperature })`t$($m.PowerOnHours)`t`t$($m.Wear)`t$($p.FriendlyName)"
+    } catch { }
+  }
+}
 function Send-Now($c) { # which drives are in this computer now
   $lines = @(foreach ($d in @(Get-CimInstance Win32_LogicalDisk -ErrorAction SilentlyContinue | Where-Object { $_.Size })) { $x = Get-Drive "$($d.DeviceID)\"; "$($x.vol)`t$($x.mount)" })
   $lines += @(Read-Folders | Where-Object { $_.path -like '\\*' -and (Test-Path $_.path) } | ForEach-Object { $x = Get-Drive $_.path; "$($x.vol)`t$($x.mount)" })
-  Send-Text $c 'drive&step=now' ($lines -join "`n")
+  Send-Text $c "drive&step=now$(if (Test-Path $autoFile) { '&auto=1' })" ($lines -join "`n")
 }
-# Sends one folder. Returns how many files it has.
-function Send-Folder($c, [string]$root, [string]$rel, $d, [string]$name) {
+# Sends one folder. Returns how many files it has, or -1 when you removed that drive from the page.
+function Send-Folder($c, [string]$root, [string]$rel, $d, [string]$name, [int]$auto = 0) {
   $skip = @('node_modules', '__pycache__', '$recycle.bin', 'system volume information', 'appdata', '@eadir'); $top = @('windows', 'program files', 'program files (x86)', 'programdata', 'recovery', 'perflogs')
   $isDrive = -not $rel; $tab = [char]9; $epoch = [datetime]'1970-01-01'; $count = 0; $run = $null
-  $ask = @{ vol = $d.vol; rel = $rel.Replace('\', '/'); mount = $d.mount; name = $name; kind = $d.kind; total = "$($d.total)"; free = "$($d.free)" } | ConvertTo-Json -Compress
+  $ask = @{ vol = $d.vol; rel = $rel.Replace('\', '/'); mount = $d.mount; name = $name; kind = $d.kind; auto = $auto; total = "$($d.total)"; free = "$($d.free)" } | ConvertTo-Json -Compress
   $text = New-Object Text.StringBuilder; $todo = New-Object 'Collections.Generic.Stack[object]'; $todo.Push(@($root, ''))
   $begin = { "$((Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=drive&step=begin" -Headers $c.headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($ask)) -TimeoutSec 60).Content)".Trim() }
   $part = { foreach ($try in 1..3) { try { Send-Text $c "drive&step=part&run=$run" $text.ToString(); break } catch { if ($try -eq 3) { throw }; Start-Sleep 5 } }; [void]$text.Clear() }
@@ -249,16 +278,20 @@ function Send-Folder($c, [string]$root, [string]$rel, $d, [string]$name) {
     try { $items = (New-Object IO.DirectoryInfo $full).GetFileSystemInfos() } catch { continue }
     foreach ($i in $items) {
       $n = $i.Name; $a = [int]$i.Attributes
-      if ($n[0] -eq '.' -or ($a -band 1024)) { continue } # hidden by its name, or a link to somewhere else
+      if ($n[0] -eq '.') { continue }
+      # A ghost: the name is here, the contents are in OneDrive or another cloud. Looking at it downloads nothing.
+      $ghost = [bool]($a -band 0x401000)
+      if (($a -band 1024) -and -not $ghost -and "$((Get-Item -LiteralPath $i.FullName -Force -ErrorAction SilentlyContinue).LinkType)") { continue } # a link to somewhere else
       if ($a -band 16) {
         $low = $n.ToLower()
         if ($skip -contains $low -or ($isDrive -and -not $path -and $top -contains $low)) { continue }
         $todo.Push(@($i.FullName, $(if ($path) { "$path/$n" } else { $n }))); continue
       }
       if ($isDrive -and -not $path -and $n -match '^(pagefile|swapfile|hiberfil)\.sys$') { continue }
-      if (-not $run) { $run = & $begin; if ($run -notmatch '^\d+$') { throw 'The website did not take it. Try again in a moment.' } }
+      if (-not $run) { $run = & $begin; if ($run -eq 'ignored') { return -1 }; if ($run -notmatch '^\d+$') { throw 'The website did not take it. Try again in a moment.' } }
       if (-not $here) { [void]$text.Append("D$tab$path`n"); $here = $true }
-      [void]$text.Append("F$tab$($i.Length)$tab$([long]($i.LastWriteTimeUtc - $epoch).TotalSeconds)$tab$n`n"); $count++
+      $size = $i.Length; if ($n -like '*.nextcloud') { $n = $n.Substring(0, $n.Length - 10); $ghost = $true; $size = 0 }
+      [void]$text.Append("$(if ($ghost) { 'G' } else { 'F' })$tab$size$tab$([long]($i.LastWriteTimeUtc - $epoch).TotalSeconds)$tab$n`n"); $count++
       if ($text.Length -gt 400000) { & $part; $here = $false }
     }
   }
@@ -273,19 +306,39 @@ function Add-Folder($c) {
   $root = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Folder)); $d = Get-Drive $root
   if (-not $d) { throw 'That drive could not be read.' }
   $rel = $(if ($root.Length -gt $d.mount.Length) { $root.Substring($d.mount.Length).Trim('\') } else { '' })
-  $name = $(if ($Label) { $Label } elseif ($rel) { Split-Path $rel -Leaf } elseif ($d.label) { $d.label } else { "Disk $($d.mount.Substring(0, 2)) of $($c.name)" })
+  $name = $(if ($Label) { $Label } else { Get-FolderName $d $rel $root $c.name })
   Write-Host "Listing $root. This can take a few minutes for a large drive."
   $n = Send-Folder $c $root $rel $d $name
   if (-not $n) { throw 'There are no files in there that can be listed.' }
-  Write-Folders (@(Read-Folders | Where-Object { -not ($_.vol -eq $d.vol -and $_.rel -eq $rel) }) + @{ vol = $d.vol; rel = $rel; path = $root; at = [long]([datetime]::UtcNow - [datetime]'1970-01-01').TotalSeconds })
+  Save-Folder $d $rel $root; Set-Skip $d.vol $rel 0; Remove-Item $healthFile -ErrorAction SilentlyContinue
   try { Send-Now $c } catch { }
   "Done, $n files. It is on the website under Drives. While this drive is connected, the list is renewed once a day."
 }
+# With files-auto: your own folder, and every other drive that is here and not listed yet.
+function Find-Folders($c, [switch]$Loud) {
+  $now = Get-Unix; $have = @(Read-Folders); $skip = @(Read-Skips | Where-Object { [long]$_.at -gt $now - 86400 })
+  $places = @("$env:USERPROFILE") + @(Get-CimInstance Win32_LogicalDisk | Where-Object { $_.Size -and $_.DriveType -in 2, 3, 4 -and "$($_.DeviceID)" -ne "$env:SystemDrive" } | ForEach-Object { "$($_.DeviceID)\" })
+  foreach ($root in $places) {
+    if (-not $root -or -not (Test-Path -LiteralPath $root)) { continue }
+    $d = Get-Drive $root; if (-not $d) { continue }
+    $rel = $(if ($root.Length -gt $d.mount.Length) { $root.Substring($d.mount.Length).Trim('\') } else { '' })
+    if (@($have + $skip | Where-Object { $_.vol -eq $d.vol -and $_.rel -eq $rel })) { continue }
+    $name = Get-FolderName $d $rel $root $c.name; if ($Loud) { Write-Host "Listing $name ($root)." }
+    try { $n = Send-Folder $c $root $rel $d $name 1; if ($n -gt 0) { Save-Folder $d $rel $root; if ($Loud) { Write-Host "  $n files." } } else { Set-Skip $d.vol $rel $now } }
+    catch { if ($Loud) { Write-Host '  The website did not take it. This helper tries again.' } }
+  }
+}
 # Once a day, every listed folder whose drive is here. Runs apart from the rest, because it can take a while.
-function Update-Folders($c) {
+function Update-Folders($c, [switch]$Loud) {
   $one = New-Object Threading.Mutex($false, 'QuestBaseFiles')
   try { if (-not $one.WaitOne(0)) { return } } catch [Threading.AbandonedMutexException] { }
-  $now = [long]([datetime]::UtcNow - [datetime]'1970-01-01').TotalSeconds
+  try { [Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal' } catch { }
+  if (Test-Path $autoFile) { Find-Folders $c -Loud:$Loud }
+  $now = Get-Unix
+  if (-not (Test-Path $healthFile) -or [long]"$(Get-Content $healthFile -TotalCount 1)" -lt $now - 3600) {
+    try { $h = @(Get-Health); if ($h) { Send-Text $c 'drive&step=health' ($h -join "`n") } } catch { }
+    Set-Content $healthFile $now
+  }
   $here = @(Get-CimInstance Win32_LogicalDisk | Where-Object { $_.Size } | ForEach-Object { Get-Drive "$($_.DeviceID)\" })
   foreach ($f in @(Read-Folders)) {
     if ($now - [long]$f.at -lt 86400) { continue }
@@ -293,7 +346,9 @@ function Update-Folders($c) {
     if (-not $d) { continue }
     $root = $d.mount + $f.rel
     if (-not (Test-Path -LiteralPath $root)) { continue }
-    try { if (Send-Folder $c $root $f.rel $d '') { Write-Folders @(Read-Folders | ForEach-Object { if ($_.vol -eq $f.vol -and $_.rel -eq $f.rel) { $_.at = $now }; $_ }) } } catch { }
+    try { $n = Send-Folder $c $root $f.rel $d '' 1
+      if ($n -eq -1) { Write-Folders @(Read-Folders | Where-Object { -not ($_.vol -eq $f.vol -and $_.rel -eq $f.rel) }); Set-Skip $f.vol $f.rel $now }
+      elseif ($n) { Write-Folders @(Read-Folders | ForEach-Object { if ($_.vol -eq $f.vol -and $_.rel -eq $f.rel) { $_.at = $now }; $_ }) } } catch { }
   }
 }
 
@@ -350,7 +405,7 @@ function Start-Loop {
   if (-not $c) { throw 'Not connected yet.' }
   $body = Join-Path $dir 'task.tmp'; $answer = Join-Path $dir 'answer.tmp'
   if (Test-Path $sshOn) { Remove-SshList }
-  $last = [datetime]::MinValue; $checked = [datetime]::MinValue; $acted = [datetime]::MinValue; $listed = [datetime]::MinValue; $wait = 5
+  $last = [datetime]::MinValue; $checked = [datetime]::MinValue; $acted = [datetime]::MinValue; $listed = [datetime]::MinValue; $drives = ''; $wait = 5
   while ($true) {
     if (((Get-Date) - $checked).TotalSeconds -ge 1800) {
       $checked = Get-Date
@@ -361,10 +416,14 @@ function Start-Loop {
       }
     }
     if ((Test-Path $actFile) -and ((Get-Date) - $acted).TotalSeconds -ge 600) { $acted = Get-Date; try { Send-Activity $c } catch { } }
-    if ((Test-Path $listFile) -and ((Get-Date) - $listed).TotalSeconds -ge 300) {
-      $listed = Get-Date; try { Send-Now $c } catch { }
-      $old = [long]([datetime]::UtcNow - [datetime]'1970-01-01').TotalSeconds - 86400
-      if (@(Read-Folders | Where-Object { [long]$_.at -lt $old })) { Start-Process powershell.exe -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$app`" files-now" -WindowStyle Hidden }
+    if ((Test-Path $listFile) -or (Test-Path $autoFile)) {
+      # At once when a drive is plugged in or out, and otherwise every 5 minutes.
+      $plugged = @(Get-CimInstance Win32_LogicalDisk -ErrorAction SilentlyContinue | Where-Object { $_.Size } | ForEach-Object { "$($_.DeviceID)$($_.VolumeSerialNumber)" }) -join ' '
+      if ($plugged -ne $drives -or ((Get-Date) - $listed).TotalSeconds -ge 300) {
+        $change = $plugged -ne $drives; $drives = $plugged; $listed = Get-Date; try { Send-Now $c } catch { }
+        $old = (Get-Unix) - 86400; $sick = -not (Test-Path $healthFile) -or [long]"$(Get-Content $healthFile -TotalCount 1)" -lt $old + 82800
+        if ($sick -or ($change -and (Test-Path $autoFile)) -or @(Read-Folders | Where-Object { [long]$_.at -lt $old })) { Start-Process powershell.exe -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$app`" files-now" -WindowStyle Hidden }
+      }
     }
     try {
       if (((Get-Date) - $last).TotalSeconds -ge 300) {
@@ -417,14 +476,23 @@ switch ($Action) {
   }
   'activity-off' { Remove-Item $actFile, $actDay, $vidDay -ErrorAction SilentlyContinue; 'App time is no longer sent. What was sent stays on the website.' }
   'files-add' { $c = Get-Config; if (-not $c) { throw 'Connect this computer to the website first.' }; Add-Folder $c }
+  'files-auto' {
+    $c = Get-Config; if (-not $c) { throw 'Connect this computer to the website first.' }
+    Set-Content $autoFile '1'; try { Send-Now $c } catch { }
+    Write-Host 'From now on every drive you plug in here is listed by itself. This first time can take a few minutes.'
+    Remove-Item $healthFile -ErrorAction SilentlyContinue; Update-Folders $c -Loud; 'Done. It is on the website under Drives.'
+  }
+  'files-auto-off' { Remove-Item $autoFile -ErrorAction SilentlyContinue; $c = Get-Config; if ($c) { try { Send-Now $c } catch { } }; 'New drives are no longer listed by themselves. What is listed already is still renewed. See: files-list' }
+  'health' { $l = @(Get-Health); if ($l) { 'state, degrees, hours, damaged sectors, wear, disk'; $l | ForEach-Object { ($_ -split "`t", 2)[1] -replace "`t", ', ' } } else { 'No disk here says anything about its health.' } }
   'files-now' { $c = Get-Config; if ($c) { Update-Folders $c } }
   'files-list' { $l = @(Read-Folders); if ($l) { $l | ForEach-Object { $_.path } } else { 'No folder is listed yet.' } }
   'files-off' {
     $was = @(Read-Folders); $left = @($was | Where-Object { $_.path.TrimEnd('\') -ne $Folder.TrimEnd('\') })
     if ($left.Count -eq $was.Count) { throw 'That folder is not listed. See: files-list' }
+    $was | Where-Object { $_.path.TrimEnd('\') -eq $Folder.TrimEnd('\') } | ForEach-Object { Set-Skip $_.vol $_.rel 9999999999 }
     if ($left) { Write-Folders $left } else { Remove-Item $listFile }
     'It is no longer renewed. The last list stays on the website until you delete it there.'
   }
   'uninstall' { Stop-Helper; if (Test-Path $sshOn) { Remove-SshList } Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; 'Removed. Also press Disconnect on the website.' }
-  default { Get-Content $PSCommandPath -TotalCount 14 }
+  default { Get-Content $PSCommandPath -TotalCount 16 }
 }

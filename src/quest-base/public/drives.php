@@ -1,7 +1,8 @@
 <?php
 // A list of what is on every disk, flash drive and cloud, so you can find a file while its drive
 // is in a drawer, and see what has too few copies. Only names, sizes and dates are kept here.
-// Two files count as the same when their name and size are the same.
+// Two files count as the same when their name and size are the same. A ghost file is only a name on that
+// disk, with its contents in a cloud, so it never counts as a copy.
 declare(strict_types=1);
 
 const DRIVE_KINDS = ['internal', 'external', 'flash', 'nas', 'cloud', 'other'];
@@ -22,6 +23,11 @@ function drive_tables(PDO $pdo): void
     $pdo->exec('CREATE TABLE IF NOT EXISTS drive_dirs (id INTEGER PRIMARY KEY, listing INTEGER NOT NULL, parent INTEGER NOT NULL, path TEXT NOT NULL, files INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0, todo INTEGER NOT NULL DEFAULT 0, UNIQUE (listing, path))');
     $pdo->exec('CREATE INDEX IF NOT EXISTS drive_dirs_parent ON drive_dirs (listing, parent)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS drive_files (listing INTEGER NOT NULL, dir INTEGER NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, at INTEGER NOT NULL, type TEXT NOT NULL, PRIMARY KEY (listing, dir, name)) WITHOUT ROWID');
+    // Added in version 32: what the disk says about its own health, drives you removed, and ghost files.
+    $has = fn (string $t) => array_column($pdo->query("PRAGMA table_info($t)")->fetchAll(), 'name');
+    in_array('health', $has('drives'), true) || $pdo->exec("ALTER TABLE drives ADD COLUMN health TEXT NOT NULL DEFAULT ''");
+    in_array('ignored', $has('drives'), true) || $pdo->exec('ALTER TABLE drives ADD COLUMN ignored INTEGER NOT NULL DEFAULT 0');
+    in_array('ghost', $has('drive_files'), true) || $pdo->exec('ALTER TABLE drive_files ADD COLUMN ghost INTEGER NOT NULL DEFAULT 0');
     $pdo->exec('CREATE INDEX IF NOT EXISTS drive_files_same ON drive_files (size, name)');
     // What you said about a folder: "keep" is important, "skip" can be lost.
     $pdo->exec('CREATE TABLE IF NOT EXISTS marks (drive TEXT NOT NULL, path TEXT NOT NULL, level TEXT NOT NULL, PRIMARY KEY (drive, path))');
@@ -69,8 +75,12 @@ function drive_begin(array $d, string $host): int
     $rel = trim(str_replace('\\', '/', $s('rel', 1000)), '/');
     $id = substr(hash('sha256', "$vol|$rel"), 0, 16);
     $kind = in_array($s('kind'), DRIVE_KINDS, true) ? $s('kind') : 'other';
+    if (($d['auto'] ?? 0) && q('SELECT 1 FROM drives WHERE id = ? AND ignored = 1', [$id])) {
+        header('Content-Type: text/plain');
+        exit('ignored'); // you removed it from the page, so it is not listed again by itself
+    }
     q('INSERT INTO drives (id, vol, rel, name, kind, offsite) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING', [$id, $vol, $rel, $s('name', 80) ?: 'Drive', $kind, (int) ($d['offsite'] ?? 0)]);
-    q('UPDATE drives SET host = ?, mount = ?, total = ?, free = ?, seen_at = ? WHERE id = ?', [$host, $s('mount', 1000), (int) $s('total'), (int) $s('free'), time(), $id]);
+    q('UPDATE drives SET host = ?, mount = ?, total = ?, free = ?, seen_at = ?, ignored = 0 WHERE id = ?', [$host, $s('mount', 1000), (int) $s('total'), (int) $s('free'), time(), $id]);
     foreach (q('SELECT id FROM listings WHERE drive = ? AND id <> (SELECT listing FROM drives WHERE id = ?)', [$id, $id]) as $old) {
         drop_listing((int) $old['id']); // one that never finished
     }
@@ -78,11 +88,11 @@ function drive_begin(array $d, string $host): int
     return (int) db()->lastInsertId();
 }
 
-function drive_put(int $listing, int $dir, string $name, int $size, int $at): void
+function drive_put(int $listing, int $dir, string $name, int $size, int $at, int $ghost = 0): void
 {
     static $st = null;
-    $st ??= db()->prepare('INSERT OR REPLACE INTO drive_files VALUES (?, ?, ?, ?, ?, ?)');
-    $st->execute([$listing, $dir, $name, $size, $at, file_type($name)]);
+    $st ??= db()->prepare('INSERT OR REPLACE INTO drive_files (listing, dir, name, size, at, type, ghost) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    $st->execute([$listing, $dir, $name, $size, $at, file_type($name), $ghost]);
 }
 
 /** The list is complete: adds up the folders, and lets it take the place of the old one. */
@@ -127,6 +137,27 @@ function drive_step(string $host): never
             [$vol, $mount] = explode("\t", trim($l, "\r"), 2) + ['', ''];
             $vol !== '' && q('UPDATE drives SET host = ?, mount = ?, seen_at = ? WHERE vol = ?', [$host, mb_scrub($mount), time(), $vol]);
         }
+        // Which computers list new drives by themselves.
+        $auto = json_decode((string) setting('drives_auto'), true) ?: [];
+        if (isset($auto[$host]) !== (($_GET['auto'] ?? '') === '1')) {
+            if (isset($auto[$host])) {
+                unset($auto[$host]);
+            } else {
+                $auto[$host] = time();
+            }
+            setting('drives_auto', json_encode((object) $auto));
+        }
+        out(200, ['ok' => true]);
+    }
+    if ($step === 'health') { // drive, state, degrees, hours, damaged sectors, wear in percent, name of the disk
+        foreach (explode("\n", (string) file_get_contents('php://input', false, null, 0, 65536)) as $l) {
+            [$vol, $state, $temp, $hours, $sectors, $wear, $disk] = explode("\t", trim($l, "\r"), 7) + array_fill(0, 7, '');
+            if ($vol === '' || !in_array($state, ['good', 'warn', 'bad'], true)) {
+                continue;
+            }
+            $n = fn (string $x, int $max) => is_numeric($x) ? max(0, min($max, (int) $x)) : null;
+            q('UPDATE drives SET health = ? WHERE vol = ?', [json_encode(['state' => $state, 'temp' => $n($temp, 200), 'hours' => $n($hours, 10000000), 'sectors' => $n($sectors, 1000000000), 'wear' => $n($wear, 1000), 'disk' => mb_substr(mb_scrub($disk), 0, 80), 'at' => time()], JSON_UNESCAPED_UNICODE), $vol]);
+        }
         out(200, ['ok' => true]);
     }
     if ($step === 'begin') {
@@ -151,10 +182,10 @@ function drive_step(string $host): never
         $l = rtrim($l, "\r");
         if (str_starts_with($l, "D\t")) {
             $dir = dir_id($run, trim(str_replace('\\', '/', mb_scrub(substr($l, 2))), '/'), $known);
-        } elseif (str_starts_with($l, "F\t")) {
+        } elseif (str_starts_with($l, "F\t") || str_starts_with($l, "G\t")) { // G is a ghost
             $got++;
             [, $size, $at, $name] = explode("\t", $l, 4) + ['', '0', '0', ''];
-            $name !== '' && $dir && drive_put($run, $dir, mb_scrub($name), max(0, (int) $size), ctype_digit($at) ? (int) $at : (int) strtotime($at));
+            $name !== '' && $dir && drive_put($run, $dir, mb_scrub($name), max(0, (int) $size), ctype_digit($at) ? (int) $at : (int) strtotime($at), (int) ($l[0] === 'G'));
         }
     }
     q('UPDATE listings SET got = got + ? WHERE id = ?', [$got, $run]);
@@ -166,12 +197,18 @@ function drives_state(): array
 {
     $online = array_column(q('SELECT host FROM helpers WHERE seen_at > ?', [time() - 900]), 'host');
     $list = [];
+    $removed = [];
     foreach (q('SELECT * FROM drives ORDER BY name') as $d) {
+        if ($d['ignored']) {
+            $removed[] = ['id' => $d['id'], 'name' => $d['name']];
+            continue;
+        }
+        $d['health'] = json_decode($d['health'], true);
         $d['here'] = $d['kind'] === 'cloud' && $d['host'] === '' || ($d['seen_at'] > time() - 900 && in_array($d['host'], $online, true));
         $d['offsite'] = (bool) $d['offsite'];
         $list[] = $d;
     }
-    return ['drives' => $list, 'marks' => q('SELECT * FROM marks ORDER BY drive, path')];
+    return ['auto' => array_keys(json_decode((string) setting('drives_auto'), true) ?: []), 'removed' => $removed, 'drives' => $list, 'marks' => q('SELECT * FROM marks ORDER BY drive, path')];
 }
 
 /** Everything inside a folder: its own number and those below it. '0' is the letter after '/'. */
@@ -192,7 +229,7 @@ function drive_check(array $mark, array $drives, array $skips): array
             $args = [...$args, ...$a];
         }
     }
-    $st = db()->prepare("SELECT d.path, f.name, f.size, (SELECT group_concat(DISTINCT x.listing) FROM drive_files x WHERE x.size = f.size AND x.name = f.name) AS at_ FROM drive_dirs d JOIN drive_files f ON f.listing = d.listing AND f.dir = d.id WHERE d.listing = ? AND f.size > 0 AND $where");
+    $st = db()->prepare("SELECT d.path, f.name, f.size, (SELECT group_concat(DISTINCT x.listing) FROM drive_files x WHERE x.size = f.size AND x.name = f.name AND x.ghost = 0) AS at_ FROM drive_dirs d JOIN drive_files f ON f.listing = d.listing AND f.dir = d.id WHERE d.listing = ? AND f.size > 0 AND $where");
     $st->execute([$d['listing'], ...$args]);
     $by = array_column($drives, null, 'listing');
     $r = ['drive' => $d['id'], 'path' => $mark['path'], 'files' => 0, 'bytes' => 0, 'copies' => 0, 'kinds' => 0, 'away' => 0, 'good' => 0, 'missing' => [], 'on' => []];
@@ -229,7 +266,7 @@ function drive_risk(array $drives, array $marks): array
     $by = array_column($drives, null, 'listing');
     $sum = [];
     $st = db()->query("SELECT f.listing, d.path, f.type, COUNT(*) AS n, SUM(f.size) AS b FROM drive_files f JOIN drive_dirs d ON d.id = f.dir JOIN drives g ON g.listing = f.listing
-        WHERE f.type IN ('photo', 'video', 'document') AND f.size > 0 AND NOT EXISTS (SELECT 1 FROM drive_files x JOIN drives o ON o.listing = x.listing WHERE x.size = f.size AND x.name = f.name AND o.vol <> g.vol) GROUP BY f.listing, f.dir, f.type");
+        WHERE f.type IN ('photo', 'video', 'document') AND f.size > 0 AND f.ghost = 0 AND NOT EXISTS (SELECT 1 FROM drive_files x JOIN drives o ON o.listing = x.listing WHERE x.size = f.size AND x.name = f.name AND x.ghost = 0 AND o.vol <> g.vol) GROUP BY f.listing, f.dir, f.type");
     while ($r = $st->fetch()) {
         $d = $by[$r['listing']];
         foreach ($marks as $m) {
@@ -285,7 +322,7 @@ function drive_cloud(int $run): never
 function drives_op(array $in): void
 {
     $str = fn (string $k, int $n = 2000) => is_string($in[$k] ?? null) ? mb_substr(trim($in[$k]), 0, $n) : '';
-    $copies = '(SELECT COUNT(DISTINCT o.vol) FROM drive_files x JOIN drives o ON o.listing = x.listing WHERE x.size = f.size AND x.name = f.name) AS copies';
+    $copies = '(SELECT COUNT(DISTINCT o.vol) FROM drive_files x JOIN drives o ON o.listing = x.listing WHERE x.size = f.size AND x.name = f.name AND x.ghost = 0) AS copies';
     switch ($in['op'] ?? '') {
         case 'drives':
             out(200, drives_state());
@@ -306,7 +343,7 @@ function drives_op(array $in): void
             }
             out(200, [
                 'folders' => q('SELECT path, files, bytes FROM drive_dirs WHERE listing = ? AND parent = ?', [$listing, $dir['id']]),
-                'files' => q("SELECT f.name, f.size, f.at, $copies FROM drive_files f WHERE f.listing = ? AND f.dir = ? ORDER BY f.name LIMIT 3000", [$listing, $dir['id']]),
+                'files' => q("SELECT f.name, f.size, f.at, f.ghost, $copies FROM drive_files f WHERE f.listing = ? AND f.dir = ? ORDER BY f.name LIMIT 3000", [$listing, $dir['id']]),
             ]);
 
         case 'drive_find': // every word has to be in the name or in the folder it is in
@@ -317,7 +354,7 @@ function drives_op(array $in): void
             $name = $and("f.name LIKE ? ESCAPE '\\'");
             $type = isset(FILE_TYPES[$str('type')]) ? $str('type') : '';
             $on = $str('drive') !== '' ? [$str('drive')] : [];
-            $files = q("SELECT g.id AS drive, d.path, f.name, f.size, f.at, $copies FROM drives g JOIN drive_files f ON f.listing = g.listing JOIN drive_dirs d ON d.id = f.dir WHERE " . $and("(f.name LIKE ? ESCAPE '\\' OR d.path LIKE ? ESCAPE '\\')")
+            $files = q("SELECT g.id AS drive, d.path, f.name, f.size, f.at, f.ghost, $copies FROM drives g JOIN drive_files f ON f.listing = g.listing JOIN drive_dirs d ON d.id = f.dir WHERE " . $and("(f.name LIKE ? ESCAPE '\\' OR d.path LIKE ? ESCAPE '\\')")
                 . ($type ? ' AND f.type = ?' : '') . ($on ? ' AND g.id = ?' : '') . " ORDER BY ($name) DESC, f.at DESC LIMIT 200", [...array_merge(...array_map(fn ($l) => [$l, $l], $like)), ...($type ? [$type] : []), ...$on, ...$like]);
             $folders = $type ? [] : q('SELECT g.id AS drive, d.path, d.files, d.bytes FROM drives g JOIN drive_dirs d ON d.listing = g.listing WHERE d.files > 0 AND ' . $and("d.path LIKE ? ESCAPE '\\'") . ($on ? ' AND g.id = ?' : '') . ' ORDER BY length(d.path) LIMIT 12', [...$like, ...$on]);
             out(200, ['files' => $files, 'folders' => $folders]);
@@ -338,8 +375,13 @@ function drives_op(array $in): void
                 drop_listing((int) $l['id']);
             }
             q('DELETE FROM marks WHERE drive = ?', [$str('id')]);
-            q('DELETE FROM drives WHERE id = ?', [$str('id')]);
+            // Remembered, so it does not come back by itself the next time it is plugged in.
+            q("UPDATE drives SET ignored = 1, listing = 0, files = 0, bytes = 0, listed_at = 0, health = '' WHERE id = ?", [$str('id')]);
             q("DELETE FROM settings WHERE name = 'drive_risk'");
+            out(200, drives_state());
+
+        case 'drive_back': // its computer lists it again within a day, while it is connected
+            q('UPDATE drives SET ignored = 0 WHERE id = ?', [$str('id')]);
             out(200, drives_state());
 
         case 'drive_cloud':

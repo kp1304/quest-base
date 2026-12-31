@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The dashboard. It only shows things. Pressing one opens it.
-import { ArrowLeftRight, Briefcase, CircleHelp, House } from '@lucide/vue'
+import { ArrowLeftRight, Briefcase, CircleHelp, House, TriangleAlert } from '@lucide/vue'
 import { computed } from 'vue'
 import EmptyState from '@/components/EmptyState.vue'
 import Section from '@/components/Section.vue'
@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { isDone, stateOf } from '@/lib/model'
 import { goTo } from '@/lib/route'
-import { coming, dated, gear, quests, services, sideOf, unsorted } from '@/lib/store'
+import { app, coming, dated, gear, quests, services, sideOf, unsorted } from '@/lib/store'
 
 const GROUPS: [string, string[]][] = [['Computers', ['laptop', 'desktop', 'phone']], ['Servers', ['server']], ['At home', ['storage', 'network', 'screen', 'other']], ['Domains and licences', ['domain', 'license']]]
 const shelves = computed(() => GROUPS.map(([title, kinds]) => ({ title, items: gear.value.filter(g => kinds.includes(g.kind)) })).filter(g => g.items.length))
@@ -40,6 +40,10 @@ const groups = computed(() => split.value ? Object.keys(NAMES).filter(g => ['per
       </div>
     </section>
 
+    <Item v-for="d in app.sick" :key="d.id" variant="outline" class="border-2 bg-card" :class="d.state === 'bad' ? 'border-destructive' : 'border-warning'" role="alert">
+      <ItemContent><ItemTitle class="text-base"><TriangleAlert class="size-5" :class="d.state === 'bad' ? 'text-destructive' : 'text-warning'" />{{ d.state === 'bad' ? `${d.name} is failing` : `Keep an eye on ${d.name}` }}</ItemTitle><ItemDescription class="line-clamp-none">{{ d.state === 'bad' ? 'The disk itself says so. Copy what matters off it now, and replace it.' : 'The disk reports wear, damage or heat. Make sure what is on it has another copy.' }}</ItemDescription></ItemContent>
+      <ItemActions><Button variant="secondary" @click="goTo('drives')">Open Drives</Button></ItemActions>
+    </Item>
     <Item v-if="unsorted.length" variant="outline" class="bg-card">
       <ItemContent><ItemTitle class="text-base">{{ unsorted.length }} {{ unsorted.length > 1 ? 'things are' : 'thing is' }} not under personal or work yet</ItemTitle><ItemDescription class="line-clamp-none">Until then they show on both sides.</ItemDescription></ItemContent>
       <ItemActions><Button variant="secondary" @click="goTo('sort')">Sort them</Button></ItemActions>

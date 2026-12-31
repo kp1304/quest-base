@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // What is on every disk, also when it is in a drawer, and which important files have too few copies.
-import { Ban, Check as CheckIcon, Copy, Download, Folder as FolderIcon, Pencil, Plus, RefreshCw, Search as SearchIcon, ShieldCheck, Star, X } from '@lucide/vue'
+import { Ban, Check as CheckIcon, Copy, Download, Folder as FolderIcon, Ghost, HeartPulse, Pencil, Plus, RefreshCw, Search as SearchIcon, ShieldCheck, Star, X } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import Art from '@/components/Art.vue'
 import AddDriveDialog from '@/components/dialogs/AddDriveDialog.vue'
@@ -18,7 +18,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { api } from '@/lib/api'
 import type { Check, Drive, Folder, Found, Mark, Risk, State } from '@/lib/drives'
-import { DRIVE_KINDS, drives, markOf, placeOf } from '@/lib/drives'
+import { DRIVE_KINDS, drives, HEALTH, healthText, markOf, placeOf } from '@/lib/drives'
 import { downloadUrl, sizeText } from '@/lib/files'
 import { dayOf } from '@/lib/model'
 import { app, fail, say } from '@/lib/store'
@@ -26,6 +26,9 @@ import { closeDialog, confirm, openDialog, ui } from '@/lib/ui'
 
 const state = ref<State>(), checks = ref<{ checks: Check[], risk: Risk[] }>(), cloud = ref(false)
 const byId = computed(() => Object.fromEntries((state.value?.drives || []).map(d => [d.id, d])))
+const HEALTH_LOOK = { good: 'success', warn: 'warning', bad: 'destructive' } as const
+const lazy = computed(() => app.helpers.filter(h => !state.value?.auto.includes(h.host)).map(h => h.host))
+const bringBack = (id: string) => drives('drive_back', { id }).then(s => { state.value = s; say('It is listed again within a day, while it is connected.') }, fail)
 const count = (n: number, one = 'file', many = 'files') => `${n.toLocaleString('en')} ${n === 1 ? one : many}`
 const last = (p: string) => p.slice(p.lastIndexOf('/') + 1)
 
@@ -43,8 +46,9 @@ onMounted(async () => {
     if (document.hidden || !state.value) return
     const s = await drives().catch(() => null), sign = (x: State) => x.drives.map(d => d.id + d.listing).join()
     if (!s) return
-    const fresh = sign(s) !== sign(state.value)
+    const fresh = sign(s) !== sign(state.value), on = s.auto.find(h => !state.value!.auto.includes(h))
     state.value = s
+    if (on) { if (ui.dialog === 'drive') closeDialog(); say(`${on} now lists its drives by itself. The first ones show up here in a few minutes.`) }
     if (fresh) { if (ui.dialog === 'drive') { closeDialog(); say('The list is here.') } recheck() }
   }, 8000)
 })
@@ -108,7 +112,7 @@ const editing = ref('')
 const saveDrive = async (v: Record<string, any>) => { try { state.value = await drives('drive_save', { id: editing.value, ...v }); editing.value = ''; await recheck() } catch (x) { fail(x) } }
 const removeDrive = async () => {
   const id = editing.value
-  if (await confirm({ title: `Remove ${byId.value[id].name}?`, text: 'Its list goes from this page. The files on it are not touched. While its folder is still on the helper’s list, it comes back with the next one.', yes: 'Remove', danger: true })) { editing.value = ''; at.value = undefined; drives('drive_delete', { id }).then(s => { state.value = s; recheck() }, fail) }
+  if (await confirm({ title: `Remove ${byId.value[id].name}?`, text: 'Its list goes from this page, and it is not listed again by itself. The files on it are not touched.', yes: 'Remove', danger: true })) { editing.value = ''; at.value = undefined; drives('drive_delete', { id }).then(s => { state.value = s; recheck() }, fail) }
 }
 const ART: Record<string, string> = { cloud: 'domain', nas: 'server', internal: 'desktop' }
 </script>
@@ -116,11 +120,11 @@ const ART: Record<string, string> = { cloud: 'domain', nas: 'server', internal: 
 <template>
   <div class="grid gap-5">
     <PageHeader title="Drives" description="What is on every disk, also when it is not plugged in.">
-      <Button v-if="state" @click="openDialog('drive')"><Plus />Add a drive</Button>
+      <Button v-if="state" @click="openDialog('drive')"><Plus />List your drives</Button>
     </PageHeader>
     <EmptyState v-if="app.mode !== 'server'" art="storage" title="This page needs your own server" text="It keeps the lists of what is on your drives." />
     <p v-else-if="!state" class="text-muted-foreground" role="status">Opening your drives</p>
-    <EmptyState v-else-if="!state.drives.length" art="storage" title="Find any file, on any drive" text="List your disks, flash drives and clouds once. Then search all of them together, and see which important files have too few copies."><Button @click="openDialog('drive')"><Plus />Add a drive</Button></EmptyState>
+    <EmptyState v-else-if="!state.drives.length" art="storage" title="Find any file, on any drive" text="Turn it on once per computer, and every disk and flash drive you plug in is listed by itself. Your files stay where they are: only names, sizes and dates are kept here."><Button @click="openDialog('drive')"><Plus />List your drives</Button></EmptyState>
     <template v-else>
       <div class="flex flex-wrap items-center gap-3">
         <div class="relative min-w-0 flex-1 basis-full sm:basis-64"><SearchIcon class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" /><Input v-model="text" type="search" :placeholder="drive ? `Search on ${drive.name}` : 'Search on every drive'" :aria-label="drive ? `Search on ${drive.name}` : 'Search on every drive'" class="pl-9" autocapitalize="none" autocorrect="off" spellcheck="false" /></div>
@@ -143,8 +147,8 @@ const ART: Record<string, string> = { cloud: 'domain', nas: 'server', internal: 
         <section v-if="found.files.length" class="grid gap-2" aria-label="Files"><h2 class="text-sm text-muted-foreground">{{ found.files.length === 200 ? 'The first 200 files' : count(found.files.length) }}</h2>
           <div class="divided rounded-lg border bg-card px-2">
             <div v-for="f in found.files" :key="f.drive! + f.path + '/' + f.name" class="flex items-center gap-3 px-2 py-2">
-              <span class="[&>svg]:size-6"><FileIcon :name="f.name" /></span>
-              <div class="min-w-0 flex-1 text-sm text-muted-foreground"><p class="text-base text-foreground wrap-anywhere">{{ f.name }}</p><p class="wrap-anywhere">{{ placeOf(byId[f.drive!], f.path!) }}</p><PlaceLine :drive="byId[f.drive!]" /><p>{{ sizeText(f.size) }}, {{ dayOf(f.at) }}, {{ f.copies > 1 ? `on ${f.copies} drives` : 'on this drive only' }}</p></div>
+              <span class="[&>svg]:size-6"><Ghost v-if="f.ghost" class="text-muted-foreground" aria-label="Ghost" role="img" /><FileIcon v-else :name="f.name" :class="!byId[f.drive!]?.here && 'text-muted-foreground! [stroke-dasharray:3_2.5]'" /></span>
+              <div class="min-w-0 flex-1 text-sm text-muted-foreground"><p class="text-base text-foreground wrap-anywhere">{{ f.name }}</p><p class="wrap-anywhere">{{ placeOf(byId[f.drive!], f.path!) }}</p><PlaceLine :drive="byId[f.drive!]" /><p>{{ f.ghost ? 'Ghost: only its name is here' : `${sizeText(f.size)}, ${dayOf(f.at)}, ${f.copies > 1 ? `on ${f.copies} drives` : 'on this drive only'}` }}</p></div>
               <RowMenu :label="`More for ${f.name}`" :choices="fileMenu(byId[f.drive!], f.path!, f.name)" />
             </div>
           </div>
@@ -153,17 +157,17 @@ const ART: Record<string, string> = { cloud: 'domain', nas: 'server', internal: 
 
       <!-- one drive -->
       <template v-else-if="drive">
-        <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4"><div class="min-w-0 text-sm text-muted-foreground"><PlaceLine :drive="drive" /><p class="wrap-anywhere">{{ placeOf(drive, at!.path) }}</p></div>
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4"><div class="min-w-0 text-sm text-muted-foreground"><PlaceLine :drive="drive" /><p class="wrap-anywhere">{{ placeOf(drive, at!.path) }}</p><p v-if="drive.health && !at!.path" class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1"><Badge :variant="HEALTH_LOOK[drive.health.state]"><HeartPulse />{{ HEALTH[drive.health.state] }}</Badge>{{ healthText(drive.health) }}{{ drive.here ? '' : `, as of ${dayOf(drive.health.at)}` }}</p><p v-if="!drive.here" class="mt-1 flex items-start gap-1.5"><Ghost class="mt-0.5 size-4 shrink-0" />These are ghosts: you see their names, and need the drive to open them.</p></div>
           <div class="flex flex-wrap gap-2"><Button size="sm" :variant="level(drive.id, at!.path) === 'keep' ? 'default' : 'secondary'" :aria-pressed="level(drive.id, at!.path) === 'keep'" @click="mark(drive.id, at!.path, own(drive.id, at!.path) === 'keep' ? '' : 'keep')"><Star />{{ level(drive.id, at!.path) === 'keep' ? 'Important' : 'Mark as important' }}</Button><Button v-if="!at!.path" size="sm" variant="secondary" @click="editing = drive.id"><Pencil />Edit drive</Button><Button v-if="!at!.path && drive.kind === 'cloud' && !drive.host" size="sm" variant="secondary" :disabled="!!reading" @click="readCloud()"><RefreshCw />Read again</Button></div></div>
         <p v-if="problem" class="text-destructive" role="alert">{{ problem }}</p>
         <p v-else-if="!inside" class="text-muted-foreground" role="status">Opening the folder</p>
         <EmptyState v-else-if="!inside.folders.length && !inside.files.length" art="storage" title="Nothing listed here" text="The next list from its computer fills this in." />
         <template v-else>
           <section v-if="inside.folders.length" class="grid gap-2" aria-label="Folders"><h2 class="text-sm text-muted-foreground">Folders</h2>
-            <div class="file-grid"><div v-for="f in inside.folders" :key="f.path" class="relative flex min-w-0 items-center gap-3 rounded-xl bg-card py-1.5 pr-1 pl-4 hover:bg-accent"><FolderIcon class="size-6 shrink-0 fill-current text-shelf" /><div class="min-w-0 flex-1"><button type="button" class="block w-full truncate text-left outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-3 focus-visible:after:ring-ring/50" :title="last(f.path)" @click="open(drive.id, f.path)">{{ last(f.path) }}</button><p class="truncate text-xs text-muted-foreground">{{ count(f.files) }}, {{ sizeText(f.bytes) }}</p></div><Star v-if="level(drive.id, f.path) === 'keep'" class="size-4 shrink-0 fill-current text-primary" role="img" aria-label="Important" /><Ban v-if="level(drive.id, f.path) === 'skip'" class="size-4 shrink-0 text-muted-foreground" role="img" aria-label="Does not matter" /><RowMenu :label="`More for ${last(f.path)}`" :choices="folderMenu(drive.id, f.path)" /></div></div>
+            <div class="file-grid"><div v-for="f in inside.folders" :key="f.path" class="relative flex min-w-0 items-center gap-3 rounded-xl bg-card py-1.5 pr-1 pl-4 hover:bg-accent"><FolderIcon class="size-6 shrink-0" :class="drive.here ? 'fill-current text-shelf' : 'text-muted-foreground [stroke-dasharray:3_2.5]'" /><div class="min-w-0 flex-1"><button type="button" class="block w-full truncate text-left outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-3 focus-visible:after:ring-ring/50" :title="last(f.path)" @click="open(drive.id, f.path)">{{ last(f.path) }}</button><p class="truncate text-xs text-muted-foreground">{{ count(f.files) }}, {{ sizeText(f.bytes) }}</p></div><Star v-if="level(drive.id, f.path) === 'keep'" class="size-4 shrink-0 fill-current text-primary" role="img" aria-label="Important" /><Ban v-if="level(drive.id, f.path) === 'skip'" class="size-4 shrink-0 text-muted-foreground" role="img" aria-label="Does not matter" /><RowMenu :label="`More for ${last(f.path)}`" :choices="folderMenu(drive.id, f.path)" /></div></div>
           </section>
           <section v-if="inside.files.length" class="grid gap-2" aria-label="Files"><h2 class="text-sm text-muted-foreground">Files</h2>
-            <div class="divided rounded-lg border bg-card px-2"><div v-for="f in inside.files" :key="f.name" class="flex min-h-13 items-center gap-3 px-2"><span class="[&>svg]:size-6"><FileIcon :name="f.name" /></span><span class="min-w-0 flex-1 wrap-anywhere">{{ f.name }}<span class="block text-xs text-muted-foreground">{{ sizeText(f.size) }}, {{ dayOf(f.at) }}</span></span><Badge :variant="f.copies >= 3 ? 'success' : f.copies === 2 ? 'secondary' : 'warning'">{{ f.copies > 1 ? `${f.copies} drives` : 'Only here' }}</Badge><RowMenu :label="`More for ${f.name}`" :choices="fileMenu(drive, at!.path, f.name)" /></div></div>
+            <div class="divided rounded-lg border bg-card px-2"><div v-for="f in inside.files" :key="f.name" class="flex min-h-13 items-center gap-3 px-2"><span class="[&>svg]:size-6"><Ghost v-if="f.ghost" class="text-muted-foreground" aria-label="Ghost" role="img" /><FileIcon v-else :name="f.name" :class="!drive.here && 'text-muted-foreground! [stroke-dasharray:3_2.5]'" /></span><span class="min-w-0 flex-1 wrap-anywhere" :class="(!!f.ghost || !drive.here) && 'text-muted-foreground'">{{ f.name }}<span class="block text-xs text-muted-foreground">{{ f.ghost ? 'Only its name is here, the contents are in a cloud' : sizeText(f.size) }}, {{ dayOf(f.at) }}</span></span><Badge v-if="f.ghost" variant="secondary">Ghost</Badge><Badge v-else :variant="f.copies >= 3 ? 'success' : f.copies === 2 ? 'secondary' : 'warning'">{{ f.copies > 1 ? `${f.copies} drives` : 'Only here' }}</Badge><RowMenu :label="`More for ${f.name}`" :choices="fileMenu(drive, at!.path, f.name)" /></div></div>
           </section>
         </template>
       </template>
@@ -171,18 +175,20 @@ const ART: Record<string, string> = { cloud: 'domain', nas: 'server', internal: 
       <!-- all drives -->
       <template v-else>
         <div class="fluid-grid gap-4 [--min:19rem]">
-          <div v-for="d in state.drives" :key="d.id" class="relative flex items-start gap-4 rounded-xl border bg-card p-4 hover:bg-accent/40">
-            <span class="grid h-16 w-20 shrink-0 place-items-center rounded-lg bg-spot p-2"><Art :name="ART[d.kind] || 'storage'" class="size-full" /></span>
+          <div v-for="d in state.drives" :key="d.id" class="relative flex items-start gap-4 rounded-xl border bg-card p-4 hover:bg-accent/40 max-[24rem]:gap-3 max-[24rem]:p-3">
+            <span class="grid h-16 w-20 shrink-0 place-items-center rounded-lg bg-spot p-2 max-[24rem]:h-11 max-[24rem]:w-13 max-[24rem]:p-1"><Art :name="ART[d.kind] || 'storage'" class="size-full" /></span>
             <div class="min-w-0 flex-1 text-sm text-muted-foreground">
               <button type="button" class="text-left text-lg leading-tight font-bold text-foreground outline-none wrap-anywhere after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-3 focus-visible:after:ring-ring/50" @click="open(d.id)">{{ d.name }}</button>
               <p>{{ DRIVE_KINDS[d.kind] }}{{ d.offsite ? ', away from home' : '' }}</p>
               <p>{{ d.listing ? `${count(d.files)}, ${sizeText(d.bytes)}` : 'Waiting for its list' }}</p>
+              <Badge v-if="d.health" class="mt-1.5" :variant="HEALTH_LOOK[d.health.state]" :title="healthText(d.health)"><HeartPulse />{{ HEALTH[d.health.state] }}</Badge>
               <p class="mt-1 flex items-center gap-1.5"><i class="size-2.5 rounded-full" :class="d.here ? 'bg-success' : 'bg-muted-foreground'" />{{ d.here ? (d.host ? `Connected to ${d.host}` : 'Online') : d.place || `Last seen ${dayOf(d.seen_at)}${d.host ? ` in ${d.host}` : ''}` }}</p>
             </div>
             <Button size="icon" variant="ghost" class="relative z-1 -mt-1 -mr-2" :aria-label="`Edit ${d.name}`" @click="editing = d.id"><Pencil /></Button>
           </div>
         </div>
 
+        <p class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground"><span v-if="state.auto.length">New drives are listed by themselves on {{ state.auto.join(', ') }}.</span><Button v-if="lazy.length" size="sm" variant="secondary" @click="openDialog('drive')">Do that on {{ lazy.join(', ') }} too</Button></p>
         <Section title="Are your important files safe?" description="The 3-2-1 rule: 3 copies, on 2 kinds of storage, with 1 away from home.">
           <p v-if="!checks" class="px-2 text-muted-foreground" role="status">Comparing your drives</p>
           <p v-else-if="!checks.checks.length" class="px-2">Nothing is marked as important yet. Open a drive, and press the star on a folder you would hate to lose.</p>
@@ -205,11 +211,12 @@ const ART: Record<string, string> = { cloud: 'domain', nas: 'server', internal: 
           </div>
           <Button v-if="checks.risk.length > 8" size="sm" variant="ghost" class="mt-2" :aria-expanded="moreRisk" @click="moreRisk = !moreRisk">{{ moreRisk ? 'Show fewer' : `Show ${checks.risk.length - 8} more` }}</Button>
         </Section>
-        <p class="flex items-start gap-2 text-sm text-muted-foreground"><ShieldCheck class="mt-0.5 size-4 shrink-0" />Files count as the same when their name and size match. Two folders on one disk count as one copy. This page only looks: it does not copy anything.</p>
+        <p class="flex items-start gap-2 text-sm text-muted-foreground"><ShieldCheck class="mt-0.5 size-4 shrink-0" />Files count as the same when their name and size match. Two folders on one disk count as one copy. A ghost, which is only a name with its contents in a cloud, does not count. This page only looks: your files stay where they are, and nothing in them is sent.</p>
+        <p v-if="state.removed.length" class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Removed: <Button v-for="d in state.removed" :key="d.id" size="sm" variant="ghost" :aria-label="`Bring back ${d.name}`" @click="bringBack(d.id)"><RefreshCw />{{ d.name }}</Button></p>
       </template>
     </template>
 
-    <AddDriveDialog v-if="ui.dialog === 'drive'" :cloud="cloud" @nextcloud="readCloud()" />
+    <AddDriveDialog v-if="ui.dialog === 'drive'" :cloud="cloud" :auto="state?.auto || []" @nextcloud="readCloud()" />
     <DriveDialog v-if="editing && byId[editing]" :key="editing" :drive="byId[editing]" @close="editing = ''" @save="saveDrive" @remove="removeDrive" />
   </div>
 </template>
