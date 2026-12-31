@@ -145,7 +145,7 @@ const reload = (key: string, x: any) => { setField(draft.value, key, x); if (err
             <p>{{ cap(updateText(v)) || 'Nothing is waiting.' }}<template v-if="v.scanned"> Looked at on {{ v.scanned }}.</template></p>
             <details v-if="v.updates.names.length" class="text-sm"><summary class="w-fit cursor-pointer rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring">Which ones</summary><p class="mt-2 max-h-48 overflow-y-auto wrap-anywhere text-muted-foreground" tabindex="0">{{ v.updates.names.join(', ') }}<template v-if="v.updates.all > v.updates.names.length"> and {{ v.updates.all - v.updates.names.length }} more</template></p></details>
           </section>
-          <label v-if="route.mode === 'view' && type === 'service' && v.state === 'stopped'" class="flex min-h-10 items-center gap-3"><Checkbox :model-value="!!v.off" @update:model-value="setOff({ id: route.id, ...v } as Row, !!$event)" />It is off on purpose</label>
+          <label v-if="route.mode === 'view' && type === 'service' && ['stopped', 'failed'].includes(v.state)" class="flex min-h-10 items-center gap-3"><Checkbox :model-value="!!v.off" @update:model-value="setOff({ id: route.id, ...v } as Row, !!$event)" />It is off on purpose</label>
 
           <section v-if="route.mode === 'view' && type === 'asset'" class="grid gap-2">
             <h3 class="text-lg font-bold">On this machine</h3>

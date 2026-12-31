@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { AREAS, endOf, isDone, stateOf } from '@/lib/model'
 import { area, goTo, openItem } from '@/lib/route'
+import { isSilent } from '@/lib/servers'
 import { app, dated, gear as machines, isHere, nudges, putOff, quests as tasks, renew, services as running, sideOf, unsorted } from '@/lib/store'
 
 const gear = computed(() => machines.value.filter(isHere)), quests = computed(() => tasks.value.filter(isHere)), services = computed(() => running.value.filter(isHere))
@@ -20,7 +21,7 @@ const shelves = computed(() => GROUPS.map(([title, kinds]) => ({ title, items: g
 const count = (s: string) => dated.value.filter(u => stateOf(u) === s).length
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const headline = computed(() => !gear.value.length && !quests.value.length ? 'Your base is empty' : count('late') ? plural(count('late'), 'thing is overdue', 'things are overdue') : count('soon') ? plural(count('soon'), 'thing', 'things') + ' due this month' : 'All quiet at the base')
-const facts = computed(() => [plural(quests.value.filter(q => !isDone(q)).length, 'open quest', 'open quests'), plural(services.value.filter(s => s.state === 'running').length, 'service running', 'services running'), count('ask') && plural(count('ask'), 'item needs a date', 'items need a date')].filter(Boolean).join(', '))
+const facts = computed(() => [plural(quests.value.filter(q => !isDone(q)).length, 'open quest', 'open quests'), plural(services.value.filter(s => s.state === 'running' && s.kind !== 'cron' && !isSilent(s)).length, 'service running', 'services running'), count('ask') && plural(count('ask'), 'item needs a date', 'items need a date')].filter(Boolean).join(', '))
 </script>
 
 <template>

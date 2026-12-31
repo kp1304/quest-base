@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Every computer with what runs on it. What needs you comes first, and one kind of service can be picked.
-import { BellOff, ExternalLink, Monitor, Plus, RefreshCw, ShieldAlert, Unplug } from '@lucide/vue'
+// What needs you comes first, then every server and computer with the apps on it. One kind of service can be picked.
+import { BellOff, Monitor, Plus, RefreshCw, Unplug } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import EmptyState from '@/components/EmptyState.vue'
 import FilterBar from '@/components/FilterBar.vue'
@@ -11,16 +11,16 @@ import PageHeader from '@/components/PageHeader.vue'
 import type { Choice } from '@/components/RowMenu.vue'
 import RowMenu from '@/components/RowMenu.vue'
 import Section from '@/components/Section.vue'
+import ServerCard from '@/components/ServerCard.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Item, ItemActions, ItemContent, ItemTitle } from '@/components/ui/item'
 import { api } from '@/lib/api'
 import type { Row } from '@/lib/model'
-import { clock } from '@/lib/model'
 import { GROUPS, groupOf, purposeOf } from '@/lib/purpose'
-import { newItem, openItem, route, setFilter } from '@/lib/route'
-import { hasUpdate, needy, setOff, stopped, updateParts } from '@/lib/servers'
+import { newItem, route, setFilter } from '@/lib/route'
+import { needy, setOff, stopped } from '@/lib/servers'
 import type { Helper } from '@/lib/store'
 import { app, fail, gear as machines, HELPER_VERSION, hostHere, isHere, nameOf, say, scans, services as running, sync } from '@/lib/store'
 import { confirm, openDialog } from '@/lib/ui'
@@ -37,26 +37,20 @@ const shown = computed(() => services.value.filter(x => (term.value || x.state !
 const elsewhere = computed(() => term.value ? running.value.filter(x => !isHere(x) && words(x).includes(term.value)).length : 0)
 
 const helperOf = (g: Row) => app.helpers.find(h => h.host === g.host)
-const groups = (l: Row[]) => order.map(g => ({ key: g, name: GROUPS[g].name, list: l.filter(s => groupOf(s) === g) })).filter(x => x.list.length)
 const cards = computed(() => {
-  const list = gear.value.filter(g => shown.value.some(s => s.asset === g.id) || (!narrow.value && (g.kind === 'server' || !!helperOf(g)))).sort((a, b) => +(b.kind === 'server') - +(a.kind === 'server') || a.name.localeCompare(b.name)).map(g => ({ id: g.id, name: g.name, gear: g as Row | undefined, helper: helperOf(g), groups: groups(shown.value.filter(s => s.asset === g.id)) }))
+  const list = gear.value.filter(g => shown.value.some(s => s.asset === g.id) || (!narrow.value && (g.kind === 'server' || !!helperOf(g)))).sort((a, b) => a.name.localeCompare(b.name)).map(g => ({ id: g.id, name: g.name, gear: g as Row | undefined, helper: helperOf(g), list: shown.value.filter(s => s.asset === g.id) }))
   const loose = shown.value.filter(s => !nameOf(s.asset))
-  return loose.length ? [...list, { id: 'loose', name: 'Not linked to a computer', gear: undefined, helper: undefined, groups: groups(loose) }] : list
+  return loose.length ? [...list, { id: 'loose', name: 'Not linked to a computer', gear: undefined, helper: undefined, list: loose }] : list
 })
-const about = (c: { gear?: Row, helper?: Helper }) => {
-  const h = c.helper, g = c.gear
-  return !g ? 'Open one and choose what it runs on.' : [g.addr, h?.models.length && `${h.models.length} AI model${h.models.length > 1 ? 's' : ''}`, h && !h.online ? (h.seen ? 'last seen ' + clock(h.seen) : 'never seen') : g.scanned ? 'looked at ' + g.scanned : 'not looked at yet'].filter(Boolean).join(', ')
-}
+// Servers are on all the time and come first. Your own computers only run a few things on the side.
+const shelves = computed(() => [
+  { name: 'Servers', cards: cards.value.filter(c => c.gear?.kind === 'server') },
+  { name: 'Computers', cards: cards.value.filter(c => c.gear && c.gear.kind !== 'server') },
+  { name: 'Other services', cards: cards.value.filter(c => !c.gear) },
+].filter(x => x.cards.length))
 
 /* what needs you, on this side */
 const asks = computed(() => needy.value.filter(isHere)), down = computed(() => stopped.value.filter(isHere))
-const silent = computed(() => gear.value.filter(g => g.kind === 'server' && helperOf(g)?.online === false))
-// The machines' own background work is only worth a look when something is wrong with it.
-const open = ref<string[]>([])
-const quiet = (id: string, key: string) => key === 'system' && !narrow.value && !open.value.includes(id)
-const seen = (id: string, g: { key: string, list: Row[] }) => quiet(id, g.key) ? g.list.filter(s => s.state !== 'running') : g.list
-const flip = (id: string) => { open.value = open.value.includes(id) ? open.value.filter(x => x !== id) : [...open.value, id] }
-const unknown = computed(() => services.value.filter(s => !purposeOf(s) && s.state !== 'gone').length)
 
 const rescan = (host: string) => api({ op: 'scan', host }).then(() => say(`Asked ${host} to look again. It takes a minute.`), fail)
 const disconnect = async (h: Helper) => {
@@ -82,38 +76,21 @@ const strays = computed(() => app.helpers.filter(h => hostHere(h.host) && !machi
       <Item v-for="s in scans" :key="s.id" size="sm" class="px-2"><ItemContent><ItemTitle class="text-base">{{ s.data.host }}</ItemTitle></ItemContent><ItemActions><Button size="sm" @click="openDialog('scan', s.id)">Choose gear</Button></ItemActions></Item>
     </Section>
 
-    <Section v-if="asks.length || down.length || silent.length" title="Needs you" class="border-2 border-warning">
+    <Section v-if="asks.length || down.length" title="Needs you" class="border-2 border-warning">
       <div class="divided">
         <NeedRow v-for="g in asks" :key="g.id" :item="g" picture><Button v-if="helperOf(g)?.online" size="icon" variant="ghost" :aria-label="`Look at ${g.name} again`" title="Look again now" @click="rescan(g.host)"><RefreshCw /></Button></NeedRow>
-        <ItemRow v-for="g in silent" :key="`off-${g.id}`" :item="g" picture><Badge variant="destructive">Offline</Badge></ItemRow>
         <ItemRow v-for="s in down" :key="s.id" :item="s" picture place><StatusBadge :item="s" /><Button size="icon" variant="ghost" class="relative z-1" :aria-label="`${s.name} is off on purpose`" title="Off on purpose" @click="setOff(s, true)"><BellOff /></Button></ItemRow>
       </div>
     </Section>
 
     <FilterBar v-if="services.length" v-model:filter="kind" v-model:search="search" :options="kinds" />
-    <p v-if="unknown && !narrow" class="text-muted-foreground">{{ unknown }} {{ unknown === 1 ? 'service has' : 'services have' }} no purpose written yet. Open one and fill in <b>What it is for</b>, and it stays that way after every scan.</p>
 
-    <div v-if="cards.length" class="fluid-grid items-start gap-5 [--min:min(22rem,100%)]">
-      <Section v-for="c in cards" :key="c.id" :title="c.name" :description="about(c)">
-        <template v-if="c.gear" #action><div class="flex items-center"><Button variant="ghost" size="sm" :aria-label="`Open ${c.name}`" @click="openItem(c.id)">Open</Button><RowMenu v-if="c.helper" :label="`More for ${c.name}`" :choices="menu(c.helper)" /></div></template>
-        <div v-if="c.helper || c.gear?.updates" class="mb-2 flex flex-wrap gap-2 px-2">
-          <Badge v-if="c.helper" :variant="c.helper.online ? 'success' : 'destructive'">{{ c.helper.online ? 'Online' : 'Offline' }}</Badge>
-          <Badge v-for="(x, i) in updateParts(c.gear)" :key="i" :variant="x.calm ? 'secondary' : 'warning'"><ShieldAlert v-if="x.safety" />{{ x.text }}</Badge>
-          <Badge v-if="c.gear?.updates && !c.gear.updates.all && !c.gear.updates.reboot" variant="secondary">Up to date</Badge>
-          <Badge v-if="c.helper && c.helper.version < HELPER_VERSION" variant="warning">Helper is outdated</Badge>
-        </div>
-        <div v-for="g in c.groups" :key="g.key" class="mt-3 first-of-type:mt-0">
-          <div class="flex min-h-9 items-center justify-between gap-2 px-2"><h3 class="text-sm font-bold text-muted-foreground">{{ g.name }}</h3>
-            <Button v-if="g.key === 'system' && !narrow && g.list.some(s => s.state === 'running')" variant="ghost" size="sm" :aria-expanded="open.includes(c.id)" @click="flip(c.id)">{{ open.includes(c.id) ? 'Hide' : `${g.list.filter(s => s.state === 'running').length} running fine` }}</Button>
-          </div>
-          <div class="divided"><ItemRow v-for="s in seen(c.id, g)" :key="s.id" :item="s" picture>
-            <div class="grid justify-items-end gap-1"><StatusBadge :item="s" /><Badge v-if="hasUpdate(s, c.gear)" variant="warning">Update waiting</Badge></div>
-            <Button v-if="s.url" as="a" :href="s.url" target="_blank" rel="noopener noreferrer" size="icon" variant="ghost" class="relative z-1" :aria-label="`Go to ${s.name}`" title="Go to it"><ExternalLink /></Button>
-          </ItemRow></div>
-        </div>
-        <p v-if="!c.groups.length" class="px-2 py-3 text-muted-foreground">No services recorded.</p>
-      </Section>
-    </div>
+    <template v-if="shelves.length">
+      <section v-for="x in shelves" :key="x.name" class="grid gap-3" :aria-label="x.name">
+        <h2 v-if="shelves.length > 1" class="text-lg font-bold">{{ x.name }}</h2>
+        <div class="fluid-grid items-start gap-5 [--min:min(22rem,100%)]"><ServerCard v-for="c in x.cards" :key="c.id" :name="c.name" :gear="c.gear" :helper="c.helper" :services="c.list" :choices="c.helper && menu(c.helper)" :all="narrow" /></div>
+      </section>
+    </template>
     <EmptyState v-else-if="!elsewhere" art="server" :title="services.length ? 'Nothing matches' : 'No services yet'" :text="services.length ? 'Try another filter or search.' : 'Connect a computer and its services appear here by themselves.'" />
 
     <OtherSide :count="elsewhere" />

@@ -10,7 +10,7 @@ export const KINDS = ['laptop', 'desktop', 'server', 'storage', 'network', 'doma
 export const SERVICE_KINDS = ['website', 'container', 'cron', 'game', 'system']
 export const LINES: Record<string, string> = { main: 'Main quest', side: 'Side quest', hobby: 'Hobby quest', daily: 'Daily quest' }
 export const SPEC: Record<string, string> = { model: 'Model', cpu: 'Processor', ram: 'Memory', gpu: 'Graphics', disk: 'Storage', screen: 'Screen', os: 'System' }
-export const STATES: Record<string, string> = { running: 'Running', stopped: 'Stopped', gone: 'Gone' }
+export const STATES: Record<string, string> = { running: 'Running', stopped: 'Stopped', failed: 'Failed', idle: 'Not running', gone: 'Gone' }
 export const PUB = /^(ssh-(?:ed25519|rsa|dss)|ecdsa-sha2-nistp\d+|sk-[\w@.-]+)\s+([A-Za-z0-9+/=]{40,})(?:\s+(.*))?$/
 
 const SSH = /^[a-z_][\w.-]{0,31}@[a-z0-9](?:[a-z0-9.-]{0,200}[a-z0-9])?(?::\d{1,5})?$/i
@@ -129,7 +129,7 @@ export const clean = (t: string, v: any, old: any = {}): Item => {
   if (t === 'app') // what an app or window counts as, used on My day
     return { ...b, group: s(o.group, 20), label: s(o.label, 60), whole: !!o.whole }
   if (t === 'service')
-    return { ...b, kind: pick(o.kind, SERVICE_KINDS, 'system'), asset: s(o.asset), url: /^https?:\/\//.test(o.url || '') ? s(o.url, 300) : '', schedule: s(o.schedule, 80), state: pick(o.state, Object.keys(STATES), ''), off: !!o.off && o.state === 'stopped', auto: !!o.auto, what: s(o.what), group: s(o.group, 20), image: s(o.image), ports: (Array.isArray(o.ports) ? o.ports.join(',') : s(o.ports)).split(/[,\s]+/).filter((p: string) => /^(127\.0\.0\.1:)?\d{1,5}$/.test(p)).slice(0, 12).join(', ') }
+    return { ...b, kind: pick(o.kind, SERVICE_KINDS, 'system'), asset: s(o.asset), url: /^https?:\/\//.test(o.url || '') ? s(o.url, 300) : '', schedule: s(o.schedule, 80), state: pick(o.state, Object.keys(STATES), ''), off: !!o.off && ['stopped', 'failed'].includes(o.state), last: /^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(o.last || '') ? o.last : '', auto: !!o.auto, what: s(o.what), group: s(o.group, 20), image: s(o.image), ports: (Array.isArray(o.ports) ? o.ports.join(',') : s(o.ports)).split(/[,\s]+/).filter((p: string) => /^(127\.0\.0\.1:)?\d{1,5}$/.test(p)).slice(0, 12).join(', ') }
   if (t === 'key') {
     const m = PUB.exec(s(o.pub, 4000))
     return { ...b, asset: s(o.asset), made: date(o.made), every: Math.max(0, Math.min(120, Math.round(+o.every) || 0)), pub: m ? [m[1], m[2], (m[3] || '').replace(/[^\w@.\-+:, ]/g, '')].join(' ').trim() : '' }

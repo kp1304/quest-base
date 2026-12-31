@@ -29,7 +29,7 @@ short() { printf %s "${1%%.*}" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_-' '-'; }
 if [ -r "$conf/name" ]; then host=$(cat "$conf/name"); else host=$(short "$(hostname -s 2>/dev/null || hostname)"); fi
 q() { printf %s "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/' ; [ -n "$1" ] || printf '""'; }
 gb() { awk -v b="$1" 'BEGIN{printf "%.0f GB", b/1073741824}'; }
-svc() { svcs="$svcs${svcs:+,}{\"name\":$(q "$1"),\"kind\":\"$2\",\"state\":\"$3\",\"schedule\":$(q "${4:-}"),\"image\":$(q "${5:-}"),\"ports\":[$(ports "${6:-}")],\"about\":$(q "${7:-}")}"; }
+svc() { svcs="$svcs${svcs:+,}{\"name\":$(q "$1"),\"kind\":\"$2\",\"state\":\"$3\",\"schedule\":$(q "${4:-}"),\"image\":$(q "${5:-}"),\"ports\":[$(ports "${6:-}")],\"about\":$(q "${7:-}"),\"last\":$(q "${8:-}")}"; }
 # Ports from any text: "8080" when others can reach it, "127.0.0.1:8080" when only this machine can.
 ports() { printf %s "$1" | tr ', ' '\n\n' | sed 's/->.*//; s/\(:[0-9]*\)-[0-9]*$/\1/; s/%[^:]*:/:/' | awk -F: 'NF>1&&$NF~/^[0-9]+$/{p=$NF;h=substr($0,1,length($0)-length(p)-1); if(h~/^127\.|^\[?::1\]?$/){if(!(p in l)){l[p]=1;o[++n]=p}} else {if(!(p in l))o[++n]=p;l[p]=2}} END{for(i=1;i<=n&&i<=12;i++)printf "%s\"%s%s\"",(i>1?",":""),(l[o[i]]==1?"127.0.0.1:":""),o[i]}'; }
 up() { pgrep -x "$1" >/dev/null 2>&1; }
@@ -133,10 +133,16 @@ else
     [ -f "$f" ] && [ ! -L "$f" ] || continue; n=$(basename "$f" .service)
     case $n in snap*|*@) continue;; esac
     done_="$done_$n "; p=$(printf '%s\n' "$listen" | awk -v n="$n" '$1==n{print $2}')
-    # A job that runs on a timer is not broken when it is idle.
-    if systemctl is-active -q "$n" 2>/dev/null; then svc "$n" system running "" "" "$p" "$(about "$n")"
-    elif systemctl is-active -q "$n.timer" 2>/dev/null; then svc "$n" cron running "On a timer" "" "" "$(about "$n")"
-    else svc "$n" system stopped "" "" "" "$(about "$n")"; fi
+    Type=""; ActiveState=""; UnitFileState=""; ExecMainExitTimestamp=""
+    while IFS='=' read -r k v; do case $k in Type|ActiveState|UnitFileState|ExecMainExitTimestamp) printf -v "$k" %s "$v";; esac; done < <(systemctl show -p Type,ActiveState,UnitFileState,ExecMainExitTimestamp "$n.service" 2>/dev/null)
+    last=$(printf %s "$ExecMainExitTimestamp" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}' | head -n 1)
+    # A job on a timer is not broken when it is idle, and neither is something that ran once or that you turned off.
+    st=stopped
+    case $ActiveState in active|reloading|activating) st=running;; failed) st=failed;; *) if [ "$Type" = oneshot ] || case $UnitFileState in enabled*) false;; *) true;; esac; then st=idle; fi;; esac
+    if { [ "$Type" = oneshot ] || [ "$st" != running ]; } && systemctl is-active -q "$n.timer" 2>/dev/null; then
+      [ "$st" = failed ] || st=running
+      svc "$n" cron "$st" "On a timer" "" "" "$(about "$n")" "$last"
+    else svc "$n" system "$st" "" "" "$p" "$(about "$n")"; fi
   done
   # Installed programs that others can talk to, such as Apache or a database.
   for n in $(printf '%s\n' "$listen" | awk '!s[$1]++{print $1}'); do
@@ -147,10 +153,16 @@ else
 fi
 
 if command -v docker >/dev/null 2>&1; then
-  while IFS='|' read -r n st im po; do [ -n "$n" ] || continue
-    [ "$st" = running ] || st=stopped
+  while IFS='|' read -r n st im po up_; do [ -n "$n" ] || continue
+    # One that finished without an error and is not told to start again has done its work.
+    case $st in
+      running) ;;
+      created) st=idle;;
+      exited) st=stopped; case $up_ in 'Exited (0)'*) case $(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$n" 2>/dev/null) in no|on-failure) st=idle;; esac;; esac;;
+      *) st=stopped;;
+    esac
     svc "$n" container "$st" "" "$im" "$(printf %s "$po" | tr ',' '\n' | grep -e '->')"
-  done < <(docker ps -a --format '{{.Names}}|{{.State}}|{{.Image}}|{{.Ports}}' 2>/dev/null)
+  done < <(docker ps -a --format '{{.Names}}|{{.State}}|{{.Image}}|{{.Ports}}|{{.Status}}' 2>/dev/null)
 fi
 while IFS='|' read -r when n; do [ -n "$n" ] && svc "$n" cron running "$when"; done < <(crontab -l 2>/dev/null | awk '
   /^[ \t]*(#|$)/ || /^[ \t]*[A-Za-z_]+[ \t]*=/ {next}
