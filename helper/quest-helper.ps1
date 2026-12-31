@@ -9,7 +9,7 @@
 # it also sends app time. It cannot run commands for the website. With -Updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys.
 param([Parameter(Position = 0)][string]$Action = 'help', [string]$Url, [string]$Code, [string]$CfId, [string]$CfSecret, [string]$Name, [string]$Updates, [switch]$Ssh)
-$ver = 7
+$ver = 8
 $raw = 'https://raw.githubusercontent.com'
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -18,7 +18,7 @@ $ollama = $(if ($env:OLLAMA_URL) { $env:OLLAMA_URL } else { 'http://127.0.0.1:11
 $watch = $(if ($env:ACTIVITYWATCH_URL) { $env:ACTIVITYWATCH_URL } else { 'http://127.0.0.1:5600' })
 $dir = Join-Path $env:LOCALAPPDATA 'QuestHelper'
 $actFile = Join-Path $dir 'activity'
-$actDay = Join-Path $dir 'activity-day'
+$actDay = Join-Path $dir 'activity-sent'
 $app = Join-Path $dir 'quest-helper.ps1'
 $cfgFile = Join-Path $dir 'config.json'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -172,19 +172,19 @@ function Get-Address { # ZeroTier first, because it works away from home too
   "$(@($all | Where-Object { $_.InterfaceIndex -eq $r.InterfaceIndex })[0].IPAddress)"
 }
 # How long each app was in front while you were at the computer. ActivityWatch keeps the record
-# here; this asks it for a total per day. Window names only leave this computer with "titles".
+# here; this asks it for a total per quarter of an hour. Window names only leave this computer with "titles".
 function Send-Activity($c) {
   $by = $(if ("$(Get-Content $actFile)" -eq 'titles') { '"app", "title"' } else { '"app"' })
   $day = $(if (Test-Path $actDay) { [datetime]::ParseExact("$(Get-Content $actDay -TotalCount 1)", 'yyyy-MM-dd', $null) } else { (Get-Date).Date.AddDays(-30) })
-  $answer = Join-Path $dir 'activity.tmp'; $iso = { param($d) $d.ToString('yyyy-MM-ddT00:00:00zzz', [Globalization.CultureInfo]::InvariantCulture) }
+  $answer = Join-Path $dir 'activity.tmp'; $iso = { param($d) $d.ToString('yyyy-MM-ddTHH:mm:00zzz', [Globalization.CultureInfo]::InvariantCulture) }
   while ($day -le (Get-Date).Date) {
-    $ask = @{ timeperiods = @("$(& $iso $day)/$(& $iso $day.AddDays(1))"); query = @(
+    $ask = @{ timeperiods = @(0..95 | ForEach-Object { "$(& $iso $day.AddMinutes(15 * $_))/$(& $iso $day.AddMinutes(15 * $_ + 15))" }); query = @(
       'afk = flood(query_bucket(find_bucket("aw-watcher-afk_")));', 'win = flood(query_bucket(find_bucket("aw-watcher-window_")));',
-      'win = filter_period_intersect(win, filter_keyvals(afk, "status", ["not-afk"]));', "RETURN = limit_events(sort_by_duration(merge_events_by_keys(win, [$by])), 400);") } | ConvertTo-Json -Compress
+      'win = filter_period_intersect(win, filter_keyvals(afk, "status", ["not-afk"]));', "RETURN = limit_events(sort_by_duration(merge_events_by_keys(win, [$by])), 40);") } | ConvertTo-Json -Compress
     try { Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$watch/api/0/query/" -ContentType 'application/json' -Body $ask -OutFile $answer -TimeoutSec 60 }
     catch { throw 'ActivityWatch does not answer on this computer. Install it from https://activitywatch.net and start it. This helper keeps looking for it.' }
     $name = $day.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
-    Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=activity&day=$name" -Headers $c.headers -InFile $answer -ContentType 'application/json' -TimeoutSec 60 | Out-Null
+    Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=quarters&day=$name" -Headers $c.headers -InFile $answer -ContentType 'application/json' -TimeoutSec 60 | Out-Null
     Set-Content $actDay $name; $day = $day.AddDays(1)
   }
   Remove-Item $answer -ErrorAction SilentlyContinue

@@ -10,7 +10,7 @@
 # it also sends app time. It cannot run commands for the website. With --updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys, and for cron
 # jobs it reads the schedule and program name only.
-VER=7
+VER=8
 set -u
 export LC_ALL=C
 OLLAMA=${OLLAMA_URL:-http://127.0.0.1:11434}
@@ -205,18 +205,26 @@ my_address() { # ZeroTier first, because it works away from home too
   printf %s "$a"
 }
 # How long each app was in front while you were at the computer. ActivityWatch keeps the record
-# here; this asks it for a total per day. Window names only leave this computer with "titles".
+# here; this asks it for a total per quarter of an hour. Window names only leave this computer with "titles".
 next_day() { date -d "$1 +1 day" +%F 2>/dev/null || date -j -v+1d -f %F "$1" +%F; }
 days_ago() { date -d "$1 days ago" +%F 2>/dev/null || date -v-"$1"d +%F; }
+quarters() { # the 96 quarters of an hour of day $1, which ends where day $2 begins
+  i=0; while [ $i -lt 96 ]; do
+    e=$((i + 1)); [ $e = 96 ] && end="$2T00:00:00$z" || end=$(printf '%sT%02d:%02d:00%s' "$1" $((e / 4)) $((e % 4 * 15)) "$z")
+    [ $i = 0 ] || printf ,; printf '"%sT%02d:%02d:00%s/%s"' "$1" $((i / 4)) $((i % 4 * 15)) "$z" "$end"; i=$e
+  done
+}
 send_activity() {
-  url=$(cat "$conf/url"); what=$(cat "$conf/activity"); day=$(cat "$conf/activity-day" 2>/dev/null || days_ago 30); now_=$(date +%F); z=$(date +%z); z="${z%??}:${z#???}"
+  url=$(cat "$conf/url"); what=$(cat "$conf/activity"); rm -f "$conf/activity-day"
+  day=$(cat "$conf/activity-sent" 2>/dev/null || days_ago 30); now_=$(date +%F); z=$(date +%z); z="${z%??}:${z#???}"
   [ "$what" = titles ] && by='\"app\",\"title\"' || by='\"app\"'
   a=$(mktemp) || return 1; n=0
   while [ $n -lt 40 ]; do n=$((n + 1)); after=$(next_day "$day"); [ -n "$after" ] || break
-    printf '{"timeperiods":["%sT00:00:00%s/%sT00:00:00%s"],"query":["afk = flood(query_bucket(find_bucket(\\"aw-watcher-afk_\\")));","win = flood(query_bucket(find_bucket(\\"aw-watcher-window_\\")));","win = filter_period_intersect(win, filter_keyvals(afk, \\"status\\", [\\"not-afk\\"]));","RETURN = limit_events(sort_by_duration(merge_events_by_keys(win, [%s])), 400);"]}' "$day" "$z" "$after" "$z" "$by" |
+    { printf '{"timeperiods":['; quarters "$day" "$after"
+      printf '],"query":["afk = flood(query_bucket(find_bucket(\\"aw-watcher-afk_\\")));","win = flood(query_bucket(find_bucket(\\"aw-watcher-window_\\")));","win = filter_period_intersect(win, filter_keyvals(afk, \\"status\\", [\\"not-afk\\"]));","RETURN = limit_events(sort_by_duration(merge_events_by_keys(win, [%s])), 40);"]}' "$by"; } |
       curl -fsS --max-time 60 -H 'Content-Type: application/json' --data-binary @- -o "$a" "$WATCH/api/0/query/" 2>/dev/null || { rm -f "$a"; return 1; }
-    call -f -o /dev/null -H 'Content-Type: application/json' --data-binary @"$a" "$url/agent.php?do=activity&day=$day" 2>/dev/null || { rm -f "$a"; return 2; }
-    echo "$day" > "$conf/activity-day"; [ "$day" != "$now_" ] || break; day=$after
+    call -f -o /dev/null -H 'Content-Type: application/json' --data-binary @"$a" "$url/agent.php?do=quarters&day=$day" 2>/dev/null || { rm -f "$a"; return 2; }
+    echo "$day" > "$conf/activity-sent"; [ "$day" != "$now_" ] || break; day=$after
   done
   rm -f "$a"
 }
@@ -280,11 +288,12 @@ case ${1:-} in
     printf '%s\n' "$json";;
   activity) [ -r "$conf/curl" ] || { echo "Connect this computer to the website first."; exit 1; }
     case ${2:-} in
-      on|titles) printf %s "$2" > "$conf/activity"; rm -f "$conf/activity-day"; send_activity; case $? in
+      on|titles) printf %s "$2" > "$conf/activity"; rm -f "$conf/activity-sent"; send_activity; case $? in
           0) echo "App time is sent every 10 minutes, starting with the last 30 days.";;
-          1) echo "ActivityWatch does not answer on this computer. Install it from https://activitywatch.net and start it. This helper keeps looking for it.";;
+          1) if curl -fsS --max-time 5 -o /dev/null "$WATCH/api/0/info" 2>/dev/null; then echo "ActivityWatch runs, but has not recorded any window yet. On GNOME it needs the extension Focused Window D-Bus. This helper keeps trying."
+             else echo "ActivityWatch does not answer on this computer. Install it from https://activitywatch.net and start it. This helper keeps looking for it."; fi;;
           *) echo "The website did not take it yet. The helper keeps trying.";; esac;;
-      off) rm -f "$conf/activity" "$conf/activity-day"; echo "App time is no longer sent. What was sent stays on the website.";;
+      off) rm -f "$conf/activity" "$conf/activity-sent"; echo "App time is no longer sent. What was sent stays on the website.";;
       *) echo "Use: activity on, activity titles, or activity off"; exit 1;; esac;;
   uninstall) [ ! -f "$conf/ssh" ] || ssh_remove; stop; rm -rf "$conf" "$(dirname "$app")"; rm -f "$unit" "$plist"; echo "Removed. Also press Disconnect on the website.";;
   *) sed -n '2,13p' "$src";;

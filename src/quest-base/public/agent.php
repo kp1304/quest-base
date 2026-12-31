@@ -99,6 +99,7 @@ switch ($do) {
         q('UPDATE helpers SET seen_at = ? WHERE host = ?', [time(), $host]);
         out(200, ['ok' => true]);
 
+    case 'quarters': // the same, by quarter of an hour
     case 'activity': // app time, only from a computer where you turned it on
         activity($host);
 

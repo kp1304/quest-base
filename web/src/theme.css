@@ -21,6 +21,8 @@
   --sidebar: #0c3035; --sidebar-foreground: #eef6f5; --sidebar-accent: #1c4c52; --sidebar-border: #1f5158;
   --shelf: #8d4a2c; --spot-from: #ffe3cb; --spot-to: #ffd2ad; --hero-from: #ffe3cb; --hero-to: #ffd2ad;
   --quest-from: #3d1f3b; --quest-to: #4a2647; --quest-foreground: #fff4ee;
+  /* charts, in an order that was checked for colour blindness on this card colour */
+  --viz-1: #257de0; --viz-2: #f47230; --viz-3: #00b894; --viz-4: #f2a600; --viz-5: #ee7fac; --viz-6: #008a17; --viz-7: #6a4ce2; --viz-8: #7d8a8c;
 }
 [data-skin=neon] {
   color-scheme: dark;
@@ -36,6 +38,7 @@
   --sidebar: #1b1632; --sidebar-foreground: #e5e0f2; --sidebar-accent: #393061; --sidebar-border: #332b59;
   --shelf: #72c5da; --spot-from: #3b3069; --spot-to: #4f3767; --hero-from: #231c42; --hero-to: #443270;
   --quest-from: #4c2f5d; --quest-to: #352c60; --quest-foreground: #e5e0f2;
+  --viz-1: #338ced; --viz-2: #e76624; --viz-3: #00a888; --viz-4: #d28e05; --viz-5: #e24d8b; --viz-6: #0aac23; --viz-7: #9887ef; --viz-8: #8f86ad;
 }
 
 @theme inline {

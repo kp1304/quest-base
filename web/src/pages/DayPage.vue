@@ -3,6 +3,7 @@
 // your own devices; this page only shows it and lets you name things.
 import { ChevronLeft, ChevronRight, Download, MapPin, Monitor, Smartphone, Trash2 } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import DayClock from '@/components/DayClock.vue'
 import DateInput from '@/components/DateInput.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import LeafletMap from '@/components/LeafletMap.vue'
@@ -14,7 +15,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/co
 import { NativeSelect } from '@/components/ui/native-select'
 import { api } from '@/lib/api'
 import type { AppTime, Day, Stay } from '@/lib/day'
-import { appName, bounds, byGroup, GROUPS, groupOf, hm, move, placeAt, span, stays, windowName } from '@/lib/day'
+import { appName, blocks, bounds, byGroup, clockTime, GROUPS, groupOf, hm, KINDS, kindOf, move, placeAt, quarters, span, stays, windowName } from '@/lib/day'
 import { clean, dayOf, hash, isDate, today } from '@/lib/model'
 import { app, change, fail, places, rules, say } from '@/lib/store'
 import { confirm, openDialog, ui } from '@/lib/ui'
@@ -70,6 +71,28 @@ const setRule = (name: string, whole: boolean, to: { group?: string, label?: str
 }
 const setGroup = (name: string, whole: boolean, group: string) => setRule(name, whole, { group }, group ? `${name} now counts as ${GROUPS[group].name}, on every day.` : `${name} is sorted automatically again.`)
 const rename = (app: string, to: string) => { const label = to.trim() === app ? '' : to.trim(); if (label !== (ruleOf(app, true)?.label || '')) setRule(app, true, { label }, label ? `${app} is now called ${label}.` : `${app} has its own name again.`) }
+/* the clock, and what it adds up to */
+const quarter = computed(() => quarters((data.value?.slots || []).filter(a => !hosts.value.includes(host.value) || a.host === host.value), rules.value, n => ruleOf(appName(n), true)?.label || appName(n)))
+const clocked = computed(() => quarter.value.some(Boolean))
+const stretches = computed(() => blocks(quarter.value)), allStretches = ref(false)
+const listed = computed(() => { const long = stretches.value.filter(b => b.to - b.from > 1); return allStretches.value || !long.length ? stretches.value : long })
+const byKind = (l: { app: string, title: string, seconds: number }[]) => { const o: Record<string, number> = { work: 0, play: 0, rest: 0 }; for (const x of l) o[kindOf(groupOf(x.app, x.title, rules.value))] += x.seconds; return o }
+const usual = computed(() => { // the other days of these two weeks that have anything
+  const d = [...new Set(data.value?.days.map(x => x.day))].filter(x => x !== day.value), sum = byKind((data.value?.days || []).filter(x => x.day !== day.value))
+  return d.length >= 3 && !hosts.value.includes(host.value) ? Object.fromEntries(Object.entries(sum).map(([k, s]) => [k, s / d.length])) : null
+})
+const kinds = computed(() => { const now = byKind(used.value); return Object.entries(KINDS).map(([k, v]) => {
+  const d = usual.value && day.value !== today() ? now[k] - usual.value[k] : 0
+  return { key: k, name: v.name, colour: v.colour, seconds: now[k], note: Math.abs(d) < 600 ? '' : `${span(Math.abs(d))} ${d > 0 ? 'more' : 'less'} than usual` }
+}) })
+const edges = computed(() => { const i = quarter.value.findIndex(Boolean), j = quarter.value.findLastIndex(Boolean) + 1; return { from: i, to: j, away: Math.max(0, (j - i) * 900 - quarter.value.reduce((n, q) => n + (q?.seconds || 0), 0)) } })
+const focus = computed(() => stretches.value.filter(b => b.kind === 'work').sort((a, b) => b.to - b.from - a.to + a.from)[0])
+const onClock = computed(() => { const l = visits.value, one = l[0]?.device; return l.filter(s => s.device === one).map(s => ({ from: (s.from - range.value.from) / 900, to: (s.to - range.value.from) / 900, name: nameAt(s) })) })
+const nowSlot = computed(() => day.value === today() && data.value ? (Date.now() / 1000 - range.value.from) / 900 : null)
+const heat = computed(() => {
+  const h = (data.value?.hours || []).filter(x => !hosts.value.includes(host.value) || x.host === host.value)
+  return Array.from({ length: 14 }, (_, i) => move(day.value, i - 13)).map(d => ({ day: d, hours: Array.from({ length: 24 }, (_, n) => Math.min(3600, h.filter(x => x.day === d && x.hour === n).reduce((a, x) => a + x.seconds, 0))) }))
+})
 const fortnight = computed(() => {
   const days = Array.from({ length: 14 }, (_, i) => move(day.value, i - 13)).map(d => { const l = (data.value?.days || []).filter(x => x.day === d); return { day: d, seconds: l.reduce((n, x) => n + x.seconds, 0), groups: byGroup(l, rules.value) } })
   return { days, top: Math.max(3600, ...days.map(d => d.seconds)) }
@@ -105,6 +128,28 @@ const csv = async () => {
         <Button v-if="day !== today()" variant="ghost" @click="day = today()">Today</Button>
       </div>
 
+      <Section v-if="data && total" title="Your 24 hours" :description="clocked ? '' : 'The clock fills in once the helper on that computer has updated itself.'">
+        <template v-if="hosts.length > 1" #action><NativeSelect v-model="host" aria-label="Computer"><option value="">All computers</option><option v-for="h in hosts" :key="h" :value="h">{{ h }}</option></NativeSelect></template>
+        <div class="grid items-center gap-5 px-2" :class="clocked && 'lg:grid-cols-[minmax(0,26rem)_1fr]'">
+          <DayClock v-if="clocked" :quarters="quarter" :total="total" :places="onClock" :now="nowSlot" />
+          <div class="grid min-w-0 content-start gap-5 self-start">
+            <dl class="grid grid-cols-2 gap-x-5 gap-y-4 xl:grid-cols-4">
+              <div v-for="k in kinds" :key="k.key"><dt class="flex items-center gap-2 text-sm"><i class="size-3 shrink-0 rounded-sm" :style="{ background: k.colour }" />{{ k.name }}</dt><dd class="text-2xl font-bold">{{ k.seconds ? span(k.seconds) : 'None' }}</dd><dd v-if="k.note" class="text-sm text-muted-foreground">{{ k.note }}</dd></div>
+              <div v-if="clocked"><dt class="flex items-center gap-2 text-sm"><i class="size-3 shrink-0 rounded-sm border bg-muted" />Away in between</dt><dd class="text-2xl font-bold">{{ edges.away >= 60 ? span(edges.away) : 'None' }}</dd><dd class="text-sm text-muted-foreground">{{ clockTime(edges.from) }} to {{ clockTime(edges.to) }}</dd></div>
+            </dl>
+            <template v-if="clocked">
+              <p v-if="focus && focus.to - focus.from >= 3">Longest stretch of work: <b>{{ span((focus.to - focus.from) * 900) }}</b>, {{ clockTime(focus.from) }} to {{ clockTime(focus.to) }}.</p>
+              <div>
+                <ol class="divided">
+                  <li v-for="b in listed" :key="b.from" class="grid grid-cols-[auto_auto_1fr] items-baseline gap-x-3 border border-transparent py-1.5"><i class="size-3 rounded-sm" :style="{ background: KINDS[b.kind].colour }" /><span class="tabular-nums">{{ clockTime(b.from) }} to {{ clockTime(b.to) }}</span><span class="min-w-0 wrap-anywhere">{{ KINDS[b.kind].name }} <span class="text-muted-foreground">{{ b.apps.join(', ') }}</span></span></li>
+                </ol>
+                <Button v-if="stretches.length !== listed.length || allStretches" variant="ghost" size="sm" class="mt-1" @click="allStretches = !allStretches">{{ allStretches ? 'Hide the short ones' : `Show ${stretches.length - listed.length} shorter` }}</Button>
+              </div>
+            </template>
+          </div>
+        </div>
+      </Section>
+
       <div v-if="data" class="grid items-start gap-5 xl:grid-cols-2">
         <Section title="Where you were" :description="all ? 'Every place you have been. Bigger means more often.' : visits.length ? '' : 'Nothing was reported on this day.'">
           <template v-if="data.trackers.some(t => t.points)" #action><Button variant="ghost" size="sm" @click="show">{{ all ? 'Back to this day' : 'All places ever' }}</Button></template>
@@ -124,7 +169,6 @@ const csv = async () => {
 
         <div class="grid gap-5">
           <Section title="App time" :description="total ? `${span(total)} at your computer${hosts.length > 1 && !hosts.includes(host) ? 's' : ''}` : data.hosts.some(h => h.seen) ? 'No app time on this day.' : ''">
-            <template v-if="hosts.length > 1" #action><NativeSelect v-model="host" aria-label="Computer"><option value="">All computers</option><option v-for="h in hosts" :key="h" :value="h">{{ h }}</option></NativeSelect></template>
             <EmptyState v-if="!total && !data.hosts.some(h => h.seen)" art="desktop" title="No computer sends app time yet" text="It needs ActivityWatch, a free program that keeps the record on the computer itself.">
               <Button @click="openDialog('watch')"><Monitor />Set it up</Button>
             </EmptyState>
@@ -160,6 +204,13 @@ const csv = async () => {
                 <span class="flex flex-col-reverse gap-px overflow-hidden rounded-t-sm" :style="{ height: d.seconds / fortnight.top * 80 + '%' }"><i v-for="g in d.groups" :key="g.group" class="block" :style="{ flexGrow: g.seconds, background: GROUPS[g.group].colour }" /></span>
                 <span class="text-center text-xs" :class="d.day === day ? 'font-bold' : 'text-muted-foreground'">{{ d.day.slice(8) }}</span>
               </button>
+            </div>
+          </Section>
+
+          <Section v-if="heat.some(d => d.hours.some(Boolean))" title="When you are at the computer" description="Each square is one hour. Fuller colour means more of it.">
+            <div class="mx-2 grid gap-0.5 text-xs" role="img" :aria-label="`Hours used in the two weeks up to ${day}. The same numbers per day are in Two weeks.`">
+              <div v-for="d in heat" :key="d.day" class="grid grid-cols-[1.75rem_repeat(24,minmax(0,1fr))] items-center gap-0.5"><span class="text-muted-foreground" :class="d.day === day && 'font-bold text-foreground'">{{ d.day.slice(8) }}</span><i v-for="(s, h) in d.hours" :key="h" class="h-4 rounded-[2px]" :title="`${d.day} ${clockTime(h * 4)}, ${s ? span(s) : 'nothing'}`" :style="{ background: s ? `color-mix(in oklab, var(--viz-1) ${Math.round(20 + s / 36 * .8)}%, var(--muted))` : 'var(--muted)' }" /></div>
+              <div class="grid grid-cols-[1.75rem_repeat(8,minmax(0,1fr))] gap-0.5 text-muted-foreground"><span /><span v-for="h in 8" :key="h">{{ String((h - 1) * 3).padStart(2, '0') }}</span></div>
             </div>
           </Section>
         </div>

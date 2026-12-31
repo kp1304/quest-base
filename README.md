@@ -80,12 +80,14 @@ Where you were and what your computers were used for, one day at a time. It is a
 - Name a place once, and every visit gets that name.
 - The map pictures come from OpenStreetMap. It can see your address on the internet and which area you look at, not your points or visits.
 
-**App time** needs [ActivityWatch](https://activitywatch.net) on the computer. It keeps the record there, and the helper sends a total per day, starting with the last 30 days. Turn it on at the computer itself:
+**App time** needs [ActivityWatch](https://activitywatch.net) on the computer. It keeps the record there, and the helper sends a total per quarter of an hour, starting with the last 30 days. Turn it on at the computer itself:
 
     bash ~/.local/share/quest-helper/quest-helper.sh activity titles      # or: activity on, without window names
     powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\QuestHelper\quest-helper.ps1" activity-titles
 
 - Apps and windows are sorted into work, learning and so on by themselves. Open an app in the list to change that, for the whole app or one window.
+- The clock shows a day from midnight at the top: work, games and fun, or chat and browsing. The inner ring is where your phone was. “Away in between” is the time you were not at a computer between the first and the last use.
+- “Usual” is the average of the other days in the last two weeks.
 - Apps go by a readable name, such as Terminal for `org.gnome.Ptyxis`, and the same app counts as one across computers. Open it to give it your own name.
 - Names of private browser windows are not kept. Other window names can still be personal, such as the subject of a mail.
 - iPhones do not let any app read their screen time, so only computers are counted.

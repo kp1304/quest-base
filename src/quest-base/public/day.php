@@ -25,32 +25,52 @@ function track(): never
     out(200, []);
 }
 
-/** One day of app time, as ActivityWatch on that computer answered it. Replaces what was there for that day. */
+/**
+ * One day of app time, as ActivityWatch on that computer answered it: a list of 96 quarters of an
+ * hour, or a single list for the whole day from an older helper. Replaces what was there for that day.
+ */
 function activity(string $host): never
 {
     $day = (string) ($_GET['day'] ?? '');
     preg_match('/\A20\d\d-\d\d-\d\d\z/', $day) || out(422, ['error' => 'Needs a day']);
-    $j = json_decode((string) file_get_contents('php://input', false, null, 0, 1048576), true);
-    is_array($j) && array_is_list($j) && is_array($j[0] ?? null) || out(422, ['error' => 'Not an answer from ActivityWatch']);
-    $sum = [];
-    foreach ($j[0] as $e) {
-        $s = $e['duration'] ?? 0;
-        if (!is_array($e['data'] ?? null) || !is_numeric($s) || $s < 5) {
-            continue;
+    $j = json_decode((string) file_get_contents('php://input', false, null, 0, 2097152), true);
+    is_array($j) && array_is_list($j) && in_array(count($j), [1, 96], true) || out(422, ['error' => 'Not an answer from ActivityWatch']);
+    $text = fn (mixed $s) => is_string($s) ? mb_substr(trim((string) preg_replace('/[\p{C}]+/u', '', $s)), 0, 200) : '';
+    $sum = $slots = [];
+    foreach ($j as $slot => $events) {
+        foreach (is_array($events) ? $events : [] as $e) {
+            $s = $e['duration'] ?? 0;
+            if (!is_array($e['data'] ?? null) || !is_numeric($s) || $s <= 0) {
+                continue;
+            }
+            [$app, $title] = [$text($e['data']['app'] ?? '') ?: 'Unknown', $text($e['data']['title'] ?? '')];
+            // Private windows count as browser time, but what was in them is not kept.
+            if (preg_match('/incognito|inprivate|private browsing|penyamaran|samaran/i', $title)) {
+                $title = '';
+            }
+            $sum[$app][$title] = ($sum[$app][$title] ?? 0) + $s;
+            $slots[$slot][$app][$title] = ($slots[$slot][$app][$title] ?? 0) + $s;
         }
-        $text = fn (string $k) => is_string($e['data'][$k] ?? null) ? mb_substr(trim((string) preg_replace('/[\p{C}]+/u', '', $e['data'][$k])), 0, 200) : '';
-        [$app, $title] = [$text('app') ?: 'Unknown', $text('title')];
-        // Private windows count as browser time, but what was in them is not kept.
-        if (preg_match('/incognito|inprivate|private browsing|penyamaran|samaran/i', $title)) {
-            $title = '';
-        }
-        $sum[$app][$title] = ($sum[$app][$title] ?? 0) + $s;
     }
     db()->beginTransaction();
     q('DELETE FROM activity WHERE host = ? AND day = ?', [$host, $day]);
     foreach ($sum as $app => $titles) {
         foreach ($titles as $title => $s) {
-            q('INSERT INTO activity VALUES (?, ?, ?, ?, ?)', [$host, $day, (string) $app, (string) $title, (int) min(86400, $s)]);
+            $s >= 5 && q('INSERT INTO activity VALUES (?, ?, ?, ?, ?)', [$host, $day, (string) $app, (string) $title, (int) min(86400, $s)]);
+        }
+    }
+    if (count($j) === 96) {
+        q('DELETE FROM activity_slots WHERE host = ? AND day = ?', [$host, $day]);
+        foreach ($slots as $slot => $apps) {
+            foreach ($apps as $app => $titles) {
+                foreach ($titles as $title => $s) {
+                    if ($s < 5) {
+                        continue;
+                    }
+                    q('INSERT OR IGNORE INTO activity_names (app, title) VALUES (?, ?)', [(string) $app, (string) $title]);
+                    q('INSERT INTO activity_slots SELECT ?, ?, ?, id, ? FROM activity_names WHERE app = ? AND title = ?', [$day, $host, $slot, (int) min(900, round($s)), (string) $app, (string) $title]);
+                }
+            }
         }
     }
     db()->commit();
@@ -85,6 +105,8 @@ function day_op(array $in): void
                 'trackers' => trackers(),
                 'apps' => q('SELECT host, app, title, seconds FROM activity WHERE day = ? ORDER BY seconds DESC', [$day]),
                 'days' => q('SELECT day, app, title, SUM(seconds) AS seconds FROM activity WHERE day > date(?, \'-14 days\') AND day <= ? GROUP BY day, app, title', [$day, $day]),
+                'slots' => q('SELECT s.host, s.slot, n.app, n.title, s.seconds FROM activity_slots s JOIN activity_names n ON n.id = s.name WHERE s.day = ? ORDER BY s.slot, s.seconds DESC', [$day]),
+                'hours' => q('SELECT day, host, slot / 4 AS hour, SUM(seconds) AS seconds FROM activity_slots WHERE day > date(?, \'-14 days\') AND day <= ? GROUP BY day, host, slot / 4', [$day, $day]),
                 'hosts' => q('SELECT host, activity_at AS seen FROM helpers ORDER BY host'),
             ]);
 
@@ -125,6 +147,8 @@ function day_op(array $in): void
         case 'day_delete': // one day, or one computer's or phone's part of it
             q('DELETE FROM places WHERE at >= ? AND at < ?', [(int) ($in['from'] ?? 0), (int) ($in['to'] ?? 0)]);
             q('DELETE FROM activity WHERE day = ?', [(string) ($in['day'] ?? '')]);
+            q('DELETE FROM activity_slots WHERE day = ?', [(string) ($in['day'] ?? '')]);
+            q('DELETE FROM activity_names WHERE id NOT IN (SELECT name FROM activity_slots)');
             out(200, ['ok' => true]);
 
         case 'places_csv':

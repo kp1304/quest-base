@@ -143,6 +143,9 @@ function db(): PDO
     $pdo->exec('CREATE TABLE IF NOT EXISTS places (device TEXT NOT NULL, at INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, acc INTEGER, batt INTEGER, PRIMARY KEY (device, at)) WITHOUT ROWID');
     $pdo->exec('CREATE INDEX IF NOT EXISTS places_at ON places (at)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS activity (host TEXT NOT NULL, day TEXT NOT NULL, app TEXT NOT NULL, title TEXT NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY (day, host, app, title)) WITHOUT ROWID');
+    // The same per quarter of an hour, 0 to 95. Names are kept once, because they repeat a lot.
+    $pdo->exec('CREATE TABLE IF NOT EXISTS activity_names (id INTEGER PRIMARY KEY, app TEXT NOT NULL, title TEXT NOT NULL, UNIQUE (app, title))');
+    $pdo->exec('CREATE TABLE IF NOT EXISTS activity_slots (day TEXT NOT NULL, host TEXT NOT NULL, slot INTEGER NOT NULL, name INTEGER NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY (day, host, slot, name)) WITHOUT ROWID');
     $pdo->exec('CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)');
     return $pdo;
 }

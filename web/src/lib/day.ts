@@ -4,7 +4,8 @@ import type { Row } from './model'
 export interface Point { device: string, at: number, lat: number, lon: number, acc: number | null, batt: number | null }
 export interface Tracker { id: string, name: string, asset: string, paused: number, seen: number, linked: number, points: number }
 export interface AppTime { host: string, app: string, title: string, seconds: number }
-export interface Day { points: Point[], trackers: Tracker[], apps: AppTime[], days: { day: string, app: string, title: string, seconds: number }[], hosts: { host: string, seen: number }[] }
+export interface Slot extends AppTime { slot: number }
+export interface Day { points: Point[], trackers: Tracker[], apps: AppTime[], days: { day: string, app: string, title: string, seconds: number }[], slots: Slot[], hours: { day: string, host: string, hour: number, seconds: number }[], hosts: { host: string, seen: number }[] }
 export interface Stay { device: string, lat: number, lon: number, from: number, to: number, open: boolean, points: number }
 
 /** Metres between two points. */
@@ -40,12 +41,21 @@ export const span = (s: number) => { const m = Math.round(s / 60), h = Math.floo
 
 /* what the time was for */
 export const GROUPS: Record<string, { name: string, colour: string }> = {
-  work: { name: 'Work', colour: '#35b8dc' }, learn: { name: 'Learning', colour: '#3dc49a' }, fun: { name: 'Games and video', colour: '#e8659d' },
-  talk: { name: 'Chat and mail', colour: '#d9b53f' }, ai: { name: 'AI', colour: '#9b7ff0' }, web: { name: 'Other browsing', colour: '#6f8cff' }, other: { name: 'Other', colour: '#8f86ad' },
+  work: { name: 'Work', colour: 'var(--viz-1)' }, game: { name: 'Games', colour: 'var(--viz-2)' }, web: { name: 'Other browsing', colour: 'var(--viz-3)' },
+  fun: { name: 'Video, music and social', colour: 'var(--viz-4)' }, talk: { name: 'Chat and mail', colour: 'var(--viz-5)' }, learn: { name: 'Learning', colour: 'var(--viz-6)' },
+  ai: { name: 'AI', colour: 'var(--viz-7)' }, other: { name: 'Other', colour: 'var(--viz-8)' },
 }
+/** The big picture: three kinds of time, for the clock. */
+export const KINDS: Record<string, { name: string, groups: string[], colour: string }> = {
+  work: { name: 'Work', groups: ['work', 'learn', 'ai'], colour: 'var(--viz-1)' },
+  play: { name: 'Games and fun', groups: ['game', 'fun'], colour: 'var(--viz-2)' },
+  rest: { name: 'Chat and browsing', groups: ['web', 'talk', 'other'], colour: 'var(--viz-3)' },
+}
+export const kindOf = (group: string) => Object.keys(KINDS).find(k => KINDS[k].groups.includes(group)) || 'rest'
 const KNOWN: [RegExp, string][] = [
   [/claude|chatgpt|gemini|copilot|ollama|open webui/, 'ai'],
-  [/youtube|netflix|twitch|spotify|vlc|steam|epic games|discord.*voice|parsec|moonlight|minecraft|valorant|slay the spire|genshin|roblox|\bgame|disney\+|bilibili|tiktok|instagram|facebook|reddit/, 'fun'],
+  [/steam|epic games|parsec|moonlight|minecraft|valorant|slay the spire|hacknet|genshin|roblox|\bgames?\b|gameplay/, 'game'],
+  [/youtube|netflix|twitch|spotify|vlc|discord.*voice|disney\+|bilibili|tiktok|instagram|facebook|reddit/, 'fun'],
   [/whatsapp|telegram|discord|slack|teams|zoom|meet\b|gmail|outlook|thunderbird|\bmail\b|messenger|\bline\b/, 'talk'],
   [/duolingo|laracasts|udemy|coursera|tutorial|documentation|\bdocs\b|wikipedia|w3schools|\bmdn\b|stack overflow/, 'learn'],
   [/code|phpstorm|sublime|text editor|notepad|terminal|powershell|cmd\.exe|putty|konsole|iterm|warp|github|gitlab|laravel|filament|phpmyadmin|dbeaver|heidisql|tableplus|figma|cloudflare|hostinger|localhost|word|excel|powerpoint|libreoffice|google (docs|sheets|slides)|canva|docker|laragon|filezilla|winscp|postman|quest base|nextcloud|obsidian/, 'work'],
@@ -100,4 +110,33 @@ export const byGroup = (list: { app: string, title: string, seconds: number }[],
   const out: Record<string, number> = {}
   for (const x of list) { const g = groupOf(x.app, x.title, rules); out[g] = (out[g] || 0) + x.seconds }
   return Object.keys(GROUPS).filter(g => out[g]).map(g => ({ group: g, seconds: out[g] }))
+}
+
+/* the 24 hours, in quarters */
+export interface Quarter { kind: string, seconds: number, groups: Record<string, number>, apps: [string, number][] }
+export interface Block { kind: string, from: number, to: number, apps: string[] }
+export const clockTime = (slot: number) => `${String(Math.floor(slot / 4)).padStart(2, '0')}:${String(slot % 4 * 15).padStart(2, '0')}`
+const biggest = (x: Record<string, number>) => Object.entries(x).sort((a, b) => b[1] - a[1])
+/** What each quarter of an hour was mostly used for. `name` turns a raw app name into the one to show. */
+export const quarters = (list: Slot[], rules: Row[], name: (app: string) => string): (Quarter | null)[] => {
+  const out: (Quarter | null)[] = Array(96).fill(null)
+  for (let i = 0; i < 96; i++) {
+    const here = list.filter(x => x.slot === i), kinds: Record<string, number> = {}, apps: Record<string, number> = {}, groups: Record<string, number> = {}
+    for (const x of here) { const g = groupOf(x.app, x.title, rules), k = kindOf(g), n = name(x.app); groups[g] = (groups[g] || 0) + x.seconds; kinds[k] = (kinds[k] || 0) + x.seconds; apps[n] = (apps[n] || 0) + x.seconds }
+    const seconds = here.reduce((n, x) => n + x.seconds, 0)
+    if (seconds >= 30) out[i] = { kind: biggest(kinds)[0][0], seconds: Math.min(900, seconds), groups, apps: biggest(apps) }
+  }
+  return out
+}
+/** Quarters of the same kind in a row become one stretch. One empty quarter does not break it. */
+export const blocks = (q: (Quarter | null)[]): Block[] => {
+  const out: (Block & { sum: Record<string, number> })[] = []
+  q.forEach((x, i) => {
+    if (!x) return
+    let b = out.at(-1)
+    if (!b || b.kind !== x.kind || i - b.to > 1) out.push(b = { kind: x.kind, from: i, to: i, apps: [], sum: {} })
+    b.to = i + 1
+    for (const [n, s] of x.apps) b.sum[n] = (b.sum[n] || 0) + s
+  })
+  return out.map(({ sum, ...b }) => ({ ...b, apps: biggest(sum).slice(0, 2).map(x => x[0]) }))
 }
