@@ -4,9 +4,9 @@ import { area, SERVER } from './route'
 export class ApiError extends Error {
   constructor(message: string, public status = 0, public login = false, public passkeys = false, public reachable = false) { super(message) }
 }
-export const api = async (body?: any): Promise<any> => {
+export const api = async (body?: any, side = area.value): Promise<any> => {
   const r = await fetch(SERVER + '/api.php', body
-    ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Quest': '1' }, body: JSON.stringify({ ...body, side: area.value }) }
+    ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Quest': '1' }, body: JSON.stringify({ ...body, side }) }
     : { headers: { 'X-Quest': '1' }, cache: 'no-store' })
   const json = (r.headers.get('content-type') || '').includes('json'), j = json ? await r.json().catch(() => ({})) : {}
   if (r.status === 401 && j.login) { api.onSignedOut(!!j.passkeys); throw new ApiError('Please sign in', 401, true) }

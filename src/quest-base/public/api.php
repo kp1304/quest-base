@@ -103,7 +103,7 @@ switch ($in['op'] ?? 'save') {
             'paired' => (int) $h['paired_at'],
             'online' => $h['seen_at'] > time() - 90 || in_array($h['host'], $busy, true),
         ], q('SELECT * FROM helpers ORDER BY host'));
-        out(200, ['version' => (int) @file_get_contents(__DIR__ . '/../VERSION'), 'passkeys' => count(passkeys()), 'helpers' => $helpers, 'phones' => q('SELECT host, seen_at AS seen FROM phones'), 'sick' => q("SELECT id, name, json_extract(health, '$.state') AS state FROM drives WHERE ignored = 0 AND health <> '' AND json_extract(health, '$.state') <> 'good'"), 'jobs' => q('SELECT id, host, model, label, status FROM jobs WHERE kind = \'\' ORDER BY id')]);
+        out(200, ['contacts_due' => contacts_due(), 'version' => (int) @file_get_contents(__DIR__ . '/../VERSION'), 'passkeys' => count(passkeys()), 'helpers' => $helpers, 'phones' => q('SELECT host, seen_at AS seen FROM phones'), 'sick' => q("SELECT id, name, json_extract(health, '$.state') AS state FROM drives WHERE ignored = 0 AND health <> '' AND json_extract(health, '$.state') <> 'good'"), 'jobs' => q('SELECT id, host, model, label, status FROM jobs WHERE kind = \'\' ORDER BY id')]);
 
     case 'phone_key': // a new key for one phone; its old one stops working
         $host = (string) ($in['host'] ?? '');

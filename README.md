@@ -204,7 +204,14 @@ What is on every disk, flash drive and cloud, also while it is in a drawer. Turn
 
 ### Contacts
 
-Everybody from all your phones and mail accounts in one list. Press **Import**, say where the file comes from, and choose a .vcf or .csv file from an iPhone, Google, Outlook or almost anything else. Contacts in your connected Nextcloud can be read directly.
+Everybody from all your phones and mail accounts in one list. Press **Import**, say where the file comes from, and choose a .vcf or .csv file from an iPhone, Google, Outlook or almost anything else.
+
+With Nextcloud connected under Files, contacts come in by themselves: once a day, when Quest base is open somewhere, it reads all address books there. **Import** has a switch for this and a button to read them now.
+
+- Somebody who changed in Nextcloud changes here too. What you changed here yourself stays, and is not sent to Nextcloud.
+- Somebody who is gone from Nextcloud is never removed by itself. **Gone from Nextcloud** lets you keep or remove them.
+- Somebody you delete here stays in Nextcloud, and does not come back here.
+- iPhones can add Nextcloud as a contacts account, and Android phones can use DAVx⁵. Existing contacts in iCloud or Google have to be put into Nextcloud once.
 
 - Importing the same file again adds nothing twice.
 - **Duplicates** shows who shares a number, a mail address or only a name. `0812…`, `62812…` and `+62 812…` count as the same number. Merging keeps everything, and can be undone right after. **Not the same** hides a pair for good.
