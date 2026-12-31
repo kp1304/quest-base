@@ -2,10 +2,13 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { ref } from 'vue'
 import DataField from '@/components/DataField.vue'
+import ReviewDialog from '@/components/dialogs/ReviewDialog.vue'
 import SshDialog from '@/components/dialogs/SshDialog.vue'
 import RecordPanel from '@/components/RecordPanel.vue'
 import type { FieldDef } from '@/lib/fields'
 import { FIELDS, getField } from '@/lib/fields'
+import { readAnswer } from '@/lib/ai'
+import { today } from '@/lib/model'
 import { newItem, openItem } from '@/lib/route'
 import { app } from '@/lib/store'
 
@@ -23,4 +26,7 @@ export const Add = panel(() => newItem('quest'))
 export const View = panel(() => openItem('main'))
 export const Edit = panel(() => openItem('main', 'edit'))
 export const ViewGear = panel(() => openItem('pc'))
+export const Review: StoryObj = {
+  render: () => ({ components: { ReviewDialog }, setup: () => { app.review = { id: -1, label: 'Bought a Deco X50 yesterday, 2 years warranty', ...readAnswer({ reply: 'I filled in the router and its warranty.', actions: [{ op: 'add', id: 'n1', type: 'asset', fields: { name: 'Deco X50', kind: 'network', bought: today(), warranty: { amount: 2, unit: 'year' } } }, { op: 'add', type: 'upkeep', fields: { name: 'Clean the vents', every: { amount: 2, unit: 'week' }, in: { amount: 2, unit: 'week' } } }, { op: 'complete', id: 'late' }] }, app.items) }; return {} }, template: '<ReviewDialog />' }),
+}
 export const SshSetup: StoryObj = { render: () => ({ components: { SshDialog }, template: '<SshDialog />' }) }

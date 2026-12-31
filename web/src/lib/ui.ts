@@ -1,7 +1,7 @@
 // Things on top of the page: the theme, one dialog at a time, and one question at a time.
 import { reactive, ref } from 'vue'
 
-export type DialogName = 'add' | 'scan' | 'computer' | 'phone' | 'daily' | 'passkey' | 'ssh' | 'track' | 'watch' | 'place' | 'cloud'
+export type DialogName = 'add' | 'scan' | 'computer' | 'phone' | 'daily' | 'passkey' | 'ssh' | 'track' | 'watch' | 'place' | 'cloud' | 'review'
 export const ui = reactive({ dialog: '' as DialogName | '', arg: '' })
 export const openDialog = (name: DialogName, arg = '') => { ui.dialog = name; ui.arg = arg }
 export const closeDialog = () => { ui.dialog = '' }

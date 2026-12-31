@@ -10,7 +10,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { newItem } from '@/lib/route'
 import { app, chooseModel, tellAi } from '@/lib/store'
-import { closeDialog, openDialog } from '@/lib/ui'
+import { closeDialog, openDialog, ui } from '@/lib/ui'
 
 const text = ref(sessionStorage.getItem('draft') || '')
 const FORMS: [string, string, string][] = [['quest', 'Quest', 'quest'], ['upkeep', 'Reminder', 'cron'], ['asset', 'Gear', 'desktop'], ['phone', 'Phone', 'phone'], ['license', 'Licence', 'license'], ['domain', 'Domain', 'domain'], ['service', 'Service', 'container'], ['key', 'SSH key', 'system']]
@@ -19,7 +19,7 @@ const keep = () => { try { sessionStorage.setItem('draft', text.value) } catch {
 const send = async () => {
   const t = text.value.trim()
   if (!t || app.busy) return
-  if (await tellAi(t)) { text.value = ''; keep(); closeDialog() }
+  if (await tellAi(t)) { text.value = ''; keep(); if (ui.dialog === 'add') closeDialog() }
 }
 const enter = (e: KeyboardEvent) => { if (!e.shiftKey && !e.isComposing) { e.preventDefault(); send() } }
 </script>
@@ -27,7 +27,7 @@ const enter = (e: KeyboardEvent) => { if (!e.shiftKey && !e.isComposing) { e.pre
 <template>
   <AppDialog open title="Add something" @close="closeDialog">
     <form class="grid gap-3" @submit.prevent="send">
-      <Label for="say">Just say it, and the AI files it</Label>
+      <Label for="say">Just say it, the AI fills it in, and you check it</Label>
       <Textarea id="say" v-model="text" rows="3" placeholder="Bought a mouse today, warranty 2 years. Remind me to renew the domain on 14 March." enterkeyhint="send" @update:model-value="keep" @keydown.enter="enter" />
       <div class="flex flex-wrap items-center gap-2">
         <div v-if="app.mode !== 'claude'" class="w-60 max-w-full"><NativeSelect :model-value="app.model" aria-label="AI model" :disabled="!app.models.length" @update:model-value="chooseModel(String($event))">

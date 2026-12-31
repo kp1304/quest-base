@@ -54,7 +54,7 @@ What a helper can do: list Ollama models, pass an AI task to Ollama, send a scan
 
 Use `uninstall` in place of `show` to remove it. Log on Linux: `journalctl --user -u quest-helper`.
 
-AI answers are added while Quest base is open in a browser. If it is closed, they wait and are added when you open it.
+Nothing the AI fills in is saved until you have checked it. Quest base shows each entry first, and you can correct it, leave it out or discard it. Answers wait for you, also when the page is closed. The AI only copies what you said, such as "2 years"; Quest base works out the dates itself.
 
 ### What runs where
 

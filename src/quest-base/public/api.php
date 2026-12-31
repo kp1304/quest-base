@@ -117,6 +117,10 @@ switch ($in['op'] ?? 'save') {
             [$in['host'], $in['model'], mb_substr($in['label'], 0, 500), json_encode($request, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
         out(200, ['ok' => true]);
 
+    case 'answer': // shows a finished answer without taking it, so it can be checked first
+        $row = q("SELECT label, content FROM jobs WHERE id = ? AND status = 'done'", [(int) ($in['id'] ?? 0)]);
+        out(200, $row[0] ?? ['gone' => true]);
+
     case 'claim': // hands a finished answer to exactly one open page
         $row = q("DELETE FROM jobs WHERE id = ? AND status IN ('done', 'error') RETURNING label, content, error", [(int) ($in['id'] ?? 0)]);
         out(200, $row[0] ?? ['gone' => true]);

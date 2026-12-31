@@ -1,10 +1,10 @@
 // All data, and every way to change it. The page works in three places: on the homelab server
 // (api.php), as a claude.ai artifact, and as a plain file that keeps its data in the browser.
-import type { Edit } from './ai'
+import type { Edit, Entry } from './ai'
 import type { Item, Items, Lamp, Row } from './model'
 import { computed, reactive, toRaw } from 'vue'
 import { toast } from 'vue-sonner'
-import { prompt, readAnswer, SCHEMA } from './ai'
+import { prompt, readAnswer, SCHEMA, toEdits } from './ai'
 import { api } from './api'
 import { addMonths, clean, endOf, endText, finish, hash, isAuto, isDone, isTermed, LINES, PUB, SERVICE_KINDS, stateOf, today, TYPES, when } from './model'
 import { canPasskey } from './passkeys'
@@ -23,6 +23,7 @@ export const app = reactive({
   mode: '' as '' | 'server' | 'claude' | 'browser', ready: false, problem: '',
   signedOut: false, hasPasskeys: false, passkeys: -1,
   items: {} as Items, helpers: [] as Helper[], phones: [] as { host: string, seen: number }[], jobs: [] as Job[],
+  review: null as { id: number, label: string, message: string, entries: Entry[] } | null,
   models: [] as ModelGroup[], model: '', noModel: 'No AI computer connected', busy: false,
 })
 let db: any = null, sample: any = null, pend = 0, rev = 0, late: Items | null = null, chain: Promise<any> = Promise.resolve(), asking = false, joining = 0, undo: Edit[] | null = null
@@ -130,9 +131,43 @@ const setModels = (g: ModelGroup[], empty: string) => {
   if (!want) try { want = localStorage.getItem(LS + '-model') || '' } catch {}
   app.models = g; app.noModel = empty; app.model = all.includes(want) ? want : all[0] || ''
 }
-const apply = (res: any) => {
-  const { edits, list, message } = readAnswer(res, app.items)
-  edits.length ? change(edits, message, list) : say(message)
+/* What the AI proposes waits until somebody has checked it. On the server it stays in the job, so
+   closing the page loses nothing. Elsewhere it has the id -1 and lasts until the page is closed. */
+const LOCAL = -1, seen = new Set<number>()
+const showLocal = (res: any, label: string) => {
+  const r = readAnswer(res, app.items)
+  if (!r.entries.length) return say(r.message)
+  app.jobs = [{ id: LOCAL, host: '', label, status: 'done' }]
+  app.review = { id: LOCAL, label, ...r }
+  openDialog('review')
+}
+export const openReview = async (j: Job, asked = true) => {
+  if (j.id === LOCAL) return openDialog('review')
+  try {
+    const a = await api({ op: 'answer', id: j.id })
+    if (a.gone) { app.jobs = app.jobs.filter(x => x.id !== j.id); return }
+    let r
+    try { r = readAnswer(JSON.parse(a.content), app.items) }
+    catch { await api({ op: 'claim', id: j.id }); fail(`The model gave an answer that could not be used for “${j.label}”. Try again, or pick a larger model.`); return }
+    if (!r.entries.length) { if (!(await api({ op: 'claim', id: j.id })).gone) say(r.message); app.jobs = app.jobs.filter(x => x.id !== j.id); return }
+    if (!asked && (ui.dialog || panelOpen())) return
+    app.review = { id: j.id, label: j.label, ...r }
+    openDialog('review')
+  }
+  catch (x) { if (asked) fail(x); else seen.delete(j.id) }
+}
+const reviewDone = (id: number) => { app.jobs = app.jobs.filter(x => x.id !== id); app.review = null; closeDialog() }
+/** Saves the entries that were kept. Only one page can do this for each answer. */
+export const saveReview = async (entries: Entry[]) => {
+  const r = app.review
+  if (!r) return
+  if (r.id !== LOCAL) {
+    try { if ((await api({ op: 'claim', id: r.id })).gone) { reviewDone(r.id); return say('This was already saved or discarded on another device.') } }
+    catch (x) { return fail(x) }
+  }
+  reviewDone(r.id)
+  const { edits, list } = toEdits(entries, app.items)
+  edits.length ? change(edits, 'Saved.', list) : say('Nothing to save.')
 }
 /** Sends what somebody typed. Returns true when the text can be cleared. */
 export const tellAi = async (text: string): Promise<boolean> => {
@@ -150,13 +185,13 @@ export const tellAi = async (text: string): Promise<boolean> => {
     }
     else if (app.mode === 'claude') {
       if (!sample) throw new Error('Claude is not available in this view. You can still add things by hand.')
-      apply(await sample.json(prompt(text, app.items), { cache: false }))
+      showLocal(await sample.json(prompt(text, app.items), { cache: false }), text)
     }
     else {
       const r = await fetch('http://localhost:11434/api/chat', { method: 'POST', body: JSON.stringify({ model: app.model, stream: false, think: false, format: SCHEMA, options: { temperature: 0, num_ctx: 16384 }, messages: [{ role: 'user', content: prompt(text, app.items) }] }) }).catch(() => { throw new Error('Could not reach Ollama at localhost:11434. Is it running?') })
       const j = await r.json()
       if (!r.ok) throw new Error(j.error || 'Ollama returned an error.')
-      apply(JSON.parse(j.message.content))
+      showLocal(JSON.parse(j.message.content), text)
     }
     return true
   }
@@ -166,7 +201,11 @@ export const tellAi = async (text: string): Promise<boolean> => {
   }
   finally { app.busy = false }
 }
-export const cancelJob = (id: number) => api({ op: 'cancel', id }).then(sync).catch(fail)
+export const cancelJob = (id: number) => {
+  if (app.review?.id === id) reviewDone(id)
+  if (id === LOCAL) app.jobs = []
+  else api({ op: 'cancel', id }).then(sync).catch(fail)
+}
 
 /* connected computers */
 export const waitForComputer = (since: number) => { joining = since }
@@ -187,13 +226,13 @@ export const sync = async () => {
       const h = app.helpers.find(x => x.online && x.paired >= joining)
       if (h) { joining = 0; if (ui.dialog === 'computer') closeDialog(); say(`${h.host} is connected. Its first scan is on the way.`) }
     }
-    for (const x of j.jobs.filter((y: Job) => y.status === 'done' || y.status === 'error')) {
+    for (const x of j.jobs.filter((y: Job) => y.status === 'error')) {
       const a = await api({ op: 'claim', id: x.id })
       if (a.gone) continue
-      if (a.error) fail(`${x.host} could not do “${x.label}”: ${a.error}`)
-      else try { apply(JSON.parse(a.content)) } catch { fail(`The model gave an answer that could not be used for “${x.label}”. Try again, or pick a larger model.`) }
+      fail(`${x.host} could not do “${x.label}”: ${a.error}`)
     }
-    app.jobs = j.jobs.filter((x: Job) => x.status === 'queued' || x.status === 'running')
+    app.jobs = j.jobs.filter((x: Job) => x.status !== 'error')
+    for (const x of app.jobs.filter(y => y.status === 'done' && !seen.has(y.id))) { seen.add(x.id); await openReview(x, false) }
   }
   finally { asking = false }
 }
@@ -247,7 +286,7 @@ export const start = async () => {
     setInterval(() => {
       if (document.hidden || app.mode !== 'server') return
       tick++
-      if (app.jobs.length || joining || tick % 10 === 0) sync().catch(() => {})
+      if (app.jobs.some(j => j.status !== 'done') || joining || tick % 10 === 0) sync().catch(() => {})
       if (tick % 5 === 0 && !pend) pull().catch(() => {})
     }, 2000)
   }
