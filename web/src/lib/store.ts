@@ -55,6 +55,8 @@ export const say = (message: string, list: string[] = [], canUndo = false) => to
   description: list.join('\n') || undefined, duration: list.length || message.length > 90 ? 20000 : 6000,
   action: canUndo ? { label: 'Undo', onClick: undoLast } : undefined,
 })
+/** Like say, for things that are not items and know how to undo themselves. */
+export const sayUndo = (message: string, back?: () => void) => toast(message, { duration: 10000, action: back ? { label: 'Undo', onClick: back } : undefined })
 export const fail = (x: any) => toast.error(x?.message || String(x))
 
 /* writing: one document per item */

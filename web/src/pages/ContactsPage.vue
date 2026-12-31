@@ -1,0 +1,132 @@
+<script setup lang="ts">
+// Everybody from all your phones and accounts, and who is in there twice.
+import { Download, GitMerge, Import, Mail, Phone, Plus } from '@lucide/vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import ContactDialog from '@/components/dialogs/ContactDialog.vue'
+import ImportDialog from '@/components/dialogs/ImportDialog.vue'
+import EmptyState from '@/components/EmptyState.vue'
+import FilterBar from '@/components/FilterBar.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import Section from '@/components/Section.vue'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { NativeSelect } from '@/components/ui/native-select'
+import type { Contact, Contacts, Group } from '@/lib/contacts'
+import { blank, findGroups, loadContacts, merge, phoneKey, sendContacts, toCards } from '@/lib/contacts'
+import { today, uid } from '@/lib/model'
+import { app, fail, sayUndo } from '@/lib/store'
+import { confirm, openDialog, ui } from '@/lib/ui'
+
+const all = ref<Contacts>(), open = ref(''), draft = ref<Contact>(), search = ref(''), filter = ref('all'), room = ref(100), busy = ref(false)
+onMounted(() => { if (app.mode === 'server') loadContacts().then(c => all.value = c, fail) })
+const sources = computed(() => [...new Set(Object.values(all.value || {}).flatMap(c => c.sources))].sort())
+const groups = computed(() => findGroups(all.value || {}))
+const total = computed(() => Object.keys(all.value || {}).length)
+const options = computed((): [string, string][] => total.value ? [['all', `Everybody, ${total.value}`], ['twice', `Duplicates, ${groups.value.length}`], ...sources.value.map((s): [string, string] => ['s:' + s, s])] : [])
+watch([search, filter], () => { room.value = 100 })
+const rows = computed(() => {
+  const s = search.value.trim().toLowerCase(), number = /^[+\d][\d\s()./-]{2,}$/.test(s) ? s.replace(/\D/g, '').replace(/^(0+|62)/, '') : ''
+  return Object.entries(all.value || {}).map(([id, c]) => ({ id, ...c })).filter(c => (!filter.value.startsWith('s:') || c.sources.includes(filter.value.slice(2)))
+    && (!s || (number && c.phones.some(p => (phoneKey(p.v) || p.v.replace(/\D/g, '')).includes(number))) || [c.name, c.org, c.note, ...c.phones.map(p => p.v), ...c.emails.map(m => m.v)].join('\n').toLowerCase().includes(s)))
+    .sort((a, b) => a.name.localeCompare(b.name))
+})
+const first = (n: string) => ([...n.replace(/[^\p{L}\p{N}]/gu, '')][0] || '?').toUpperCase()
+
+/* every change goes through here, so every change can be undone */
+const apply = async (save: Contacts, drop: string[], message = '', canUndo = true) => {
+  const was = all.value!, back: Contacts = {}, gone: string[] = []
+  for (const i of [...Object.keys(save), ...drop]) was[i] ? back[i] = JSON.parse(JSON.stringify(was[i])) : gone.push(i)
+  busy.value = true
+  try {
+    await sendContacts(JSON.parse(JSON.stringify(save)), drop)
+    const n = { ...was, ...save }
+    drop.forEach(i => delete n[i])
+    all.value = n
+    if (message) sayUndo(message, canUndo ? () => apply(back, gone, 'Undone.', false) : undefined)
+    return true
+  }
+  catch (x) { fail(x); return false }
+  finally { busy.value = false }
+}
+
+/* duplicates */
+const leftOut = ref<Record<string, boolean>>({}), names = ref<Record<string, string>>({}), showGroups = ref(20)
+const key = (g: Group) => g.ids.join()
+const chosen = (g: Group) => g.ids.filter(i => !leftOut.value[key(g) + i])
+const mergeGroup = (g: Group) => { const l = chosen(g); return apply({ [l[0]]: merge(l.map(i => all.value![i]), names.value[key(g)]) }, l.slice(1), `Merged ${l.length} into ${names.value[key(g)] || merge(l.map(i => all.value![i])).name}.`) }
+const split = (g: Group) => apply(Object.fromEntries(g.ids.map(i => [i, { ...all.value![i], apart: [...new Set([...all.value![i].apart, ...g.ids.filter(x => x !== i)])] }])), [], 'They stay separate, and are not shown as duplicates again.')
+const certain = computed(() => groups.value.filter(g => g.sure && g.same))
+const mergeCertain = async () => {
+  const l = certain.value, drop = l.flatMap(g => g.ids.slice(1))
+  if (await confirm({ title: `Merge ${l.length} ${l.length > 1 ? 'groups' : 'group'}?`, text: 'Only those with the same name and the same number or mail address. Everything they have is kept in one contact, and you can undo it right after.', yes: 'Merge' }))
+    apply(Object.fromEntries(l.map(g => [g.ids[0], merge(g.ids.map(i => all.value![i]))])), drop, `Merged ${l.length} ${l.length > 1 ? 'groups' : 'group'}.`)
+}
+
+const add = () => { draft.value = blank(); open.value = uid() }
+const show = (id: string) => { draft.value = undefined; open.value = id }
+const save = async (c: Contact) => { if (await apply({ [open.value]: c }, [], `Saved ${c.name}.`)) { draft.value = undefined; open.value = '' } }
+const remove = async () => { const id = open.value, n = all.value![id].name; if (await confirm({ title: `Delete ${n}?`, text: 'It goes from this list only, not from your phone or account. You can undo this right after.', yes: 'Delete', danger: true })) { open.value = ''; apply({}, [id], `Deleted ${n}.`) } }
+const write = () => {
+  const l = filter.value.startsWith('s:') ? rows.value : Object.values(all.value!), a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([toCards(l)], { type: 'text/vcard' })); a.download = `contacts-${today()}.vcf`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000)
+}
+</script>
+
+<template>
+  <div class="grid gap-5">
+    <PageHeader title="Contacts">
+      <template v-if="all">
+        <Button v-if="total" variant="secondary" @click="write"><Download />Export</Button>
+        <Button variant="secondary" @click="openDialog('import')"><Import />Import</Button>
+        <Button @click="add"><Plus />Add contact</Button>
+      </template>
+    </PageHeader>
+    <EmptyState v-if="app.mode !== 'server'" art="phone" title="This page needs your own server" text="Your contacts are kept there, and nowhere else." />
+    <p v-else-if="!all" class="text-muted-foreground" role="status">Opening your contacts</p>
+    <EmptyState v-else-if="!total" art="phone" title="All your contacts in one place" text="Bring in the list from each phone and each mail account. Then see who is in there twice, and merge them."><Button @click="openDialog('import')"><Import />Import contacts</Button></EmptyState>
+    <template v-else>
+      <FilterBar v-model:filter="filter" v-model:search="search" :options="options" />
+
+      <template v-if="filter === 'twice'">
+        <EmptyState v-if="!groups.length" art="phone" title="No duplicates" text="Nobody shares a number, a mail address or a name." />
+        <div v-if="certain.length" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4"><p class="min-w-0 flex-1 basis-60">{{ certain.length }} {{ certain.length > 1 ? 'groups have' : 'group has' }} the same name and the same number or mail address.</p><Button :disabled="busy" @click="mergeCertain"><GitMerge />Merge {{ certain.length > 1 ? 'all of them' : 'it' }}</Button></div>
+        <div class="grid items-start gap-5 xl:grid-cols-2">
+          <Section v-for="g in groups.slice(0, showGroups)" :key="key(g)" :title="g.why">
+            <div class="divided">
+              <label v-for="i in g.ids" :key="i" class="flex cursor-pointer items-start gap-3 rounded-md px-2 py-2 hover:bg-accent/40">
+                <Checkbox class="mt-1" :model-value="!leftOut[key(g) + i]" @update:model-value="leftOut[key(g) + i] = !$event" />
+                <span class="min-w-0 flex-1 wrap-anywhere">{{ all[i].name }}<span class="block text-sm text-muted-foreground">{{ [...all[i].phones, ...all[i].emails].map(x => x.v).join(', ') || 'No number or mail address' }}</span><span v-if="all[i].org" class="block text-sm text-muted-foreground">{{ all[i].org }}</span></span>
+                <span class="flex max-w-2/5 flex-wrap justify-end gap-1"><Badge v-for="s in all[i].sources" :key="s" variant="secondary">{{ s }}</Badge></span>
+              </label>
+            </div>
+            <div class="mt-3 flex flex-wrap items-center gap-2 px-2">
+              <Button size="sm" :disabled="busy || chosen(g).length < 2" @click="mergeGroup(g)"><GitMerge />Merge {{ chosen(g).length }}</Button>
+              <Button size="sm" variant="secondary" :disabled="busy" @click="split(g)">Not the same</Button>
+              <div v-if="new Set(g.ids.map(i => all![i].name)).size > 1" class="w-full sm:ml-auto sm:w-56"><NativeSelect :model-value="names[key(g)] || merge(g.ids.map(i => all![i])).name" aria-label="Name to keep" @update:model-value="names[key(g)] = String($event)"><option v-for="n in new Set(g.ids.map(i => all![i].name))" :key="n" :value="n">{{ n }}</option></NativeSelect></div>
+            </div>
+          </Section>
+        </div>
+        <Button v-if="groups.length > showGroups" variant="secondary" class="mx-auto" @click="showGroups += 20">Show more</Button>
+      </template>
+
+      <template v-else>
+        <div v-if="rows.length" class="fluid-grid gap-3 [--min:21rem]">
+          <div v-for="c in rows.slice(0, room)" :key="c.id" class="relative flex items-center gap-3 rounded-lg border bg-card p-3 hover:bg-accent/40">
+            <span class="grid size-11 shrink-0 place-items-center rounded-full bg-secondary text-lg font-bold text-secondary-foreground" aria-hidden="true">{{ first(c.name) }}</span>
+            <span class="min-w-0 flex-1"><button type="button" class="text-left outline-none wrap-anywhere after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-3 focus-visible:after:ring-ring/50" @click="show(c.id)">{{ c.name }}</button><span class="block text-sm text-muted-foreground wrap-anywhere">{{ c.phones[0]?.v || c.emails[0]?.v || c.org || 'No number' }}</span></span>
+            <span class="relative z-1 flex">
+              <Button v-if="c.phones[0]" as="a" :href="'tel:' + c.phones[0].v.replace(/[^+\d*#]/g, '')" size="icon" variant="ghost" :aria-label="`Call ${c.name}`"><Phone /></Button>
+              <Button v-if="c.emails[0]" as="a" :href="'mailto:' + encodeURIComponent(c.emails[0].v)" size="icon" variant="ghost" :aria-label="`Mail ${c.name}`"><Mail /></Button>
+            </span>
+          </div>
+        </div>
+        <EmptyState v-else art="phone" title="Nobody matches" text="Try another search." />
+        <Button v-if="rows.length > room" variant="secondary" class="mx-auto" @click="room += 300">Show more of {{ rows.length }}</Button>
+      </template>
+    </template>
+
+    <ContactDialog v-if="open && all && (draft || all[open])" :key="open" :contact="draft || all[open]" :is-new="!!draft" :busy="busy" @close="open = ''; draft = undefined" @save="save" @remove="remove" />
+    <ImportDialog v-if="ui.dialog === 'import' && all" :contacts="all" :save="apply" @done="filter = groups.length ? 'twice' : 'all'" />
+  </div>
+</template>

@@ -7,6 +7,7 @@ require __DIR__ . '/day.php';
 require __DIR__ . '/sorter.php';
 require __DIR__ . '/videos.php';
 require __DIR__ . '/nextcloud.php';
+require __DIR__ . '/contacts.php';
 
 // Other websites cannot send this header, so they cannot act with your login.
 if (($_SERVER['HTTP_X_QUEST'] ?? '') !== '1') {
@@ -35,6 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 day_op($in);
 nc_op($in);
+contacts_op($in);
 switch ($in['op'] ?? 'save') {
     case 'logout':
         q('DELETE FROM sessions WHERE token_hash = ?', [$session]);

@@ -115,6 +115,15 @@ To go back to such a copy, download it, then on the server:
 
 After `quest-install.sh login` makes a new authenticator, connect Nextcloud again.
 
+### Contacts
+
+Everybody from all your phones and mail accounts in one list. Press **Import**, say where the file comes from, and choose a .vcf or .csv file from an iPhone, Google, Outlook or almost anything else. Contacts in your connected Nextcloud can be read directly.
+
+- Importing the same file again adds nothing twice.
+- **Duplicates** shows who shares a number, a mail address or only a name. `0812…`, `62812…` and `+62 812…` count as the same number. Merging keeps everything, and can be undone right after. **Not the same** hides a pair for good.
+- **Export** writes one .vcf file that any phone or account can import. Nothing is changed on your phones or accounts by itself.
+- They are kept in this server's own database and are part of the daily Nextcloud copy, but not of **Copy everything** in Settings.
+
 ### Upkeep
 
 Everything with a date is on one page: licences, domains, rented servers, maintenance, warranties and SSH keys. What is late comes first, then the next 30 days. The same things show up on the dashboard.
