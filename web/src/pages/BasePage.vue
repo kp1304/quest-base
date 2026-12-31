@@ -10,8 +10,9 @@ import Today from '@/components/Today.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
-import { AREAS, endOf, isDone, stateOf } from '@/lib/model'
+import { AREAS, clock, endOf, isDone, stateOf } from '@/lib/model'
 import { area, goTo, openItem } from '@/lib/route'
+import { standbyLate } from '@/lib/servers'
 import { app, dated, gear as machines, isHere, nudges, putOff, quests as tasks, renew, services as running, sideOf, unsorted } from '@/lib/store'
 
 const gear = computed(() => machines.value.filter(isHere)), quests = computed(() => tasks.value.filter(isHere)), services = computed(() => running.value.filter(isHere))
@@ -44,6 +45,9 @@ const facts = computed(() => [plural(quests.value.filter(q => !isDone(q)).length
     <Item v-for="d in app.sick" :key="d.id" variant="outline" class="border-2 bg-card" :class="d.state === 'bad' ? 'border-destructive' : 'border-warning'" role="alert">
       <ItemContent><ItemTitle class="text-base"><TriangleAlert class="size-5" :class="d.state === 'bad' ? 'text-destructive' : 'text-warning'" />{{ d.state === 'bad' ? `${d.name} is failing` : `Keep an eye on ${d.name}` }}</ItemTitle><ItemDescription class="line-clamp-none">{{ d.state === 'bad' ? 'The disk itself says so. Copy what matters off it now, and replace it.' : 'The disk reports wear, damage or heat. Make sure what is on it has another copy.' }}</ItemDescription></ItemContent>
       <ItemActions><Button variant="secondary" @click="goTo('drives')">Open Drives</Button></ItemActions>
+    </Item>
+    <Item v-if="standbyLate && app.standby" variant="outline" class="border-2 border-warning bg-card" role="alert">
+      <ItemContent><ItemTitle class="text-base"><TriangleAlert class="size-5 text-warning" />The standby has no new copy</ItemTitle><ItemDescription class="line-clamp-none">{{ app.standby.good ? `Its last good one is of ${clock(app.standby.good)}.` : 'It has no good copy yet.' }} {{ app.standby.error ? `It says: ${app.standby.error}.` : 'It may be off, or cannot reach this server.' }}</ItemDescription></ItemContent>
     </Item>
     <Item v-if="unsorted.length" variant="outline" class="bg-card">
       <ItemContent><ItemTitle class="text-base">{{ unsorted.length }} {{ unsorted.length > 1 ? 'things are' : 'thing is' }} not sorted yet</ItemTitle><ItemDescription class="line-clamp-none">{{ area === 'work' ? 'They are only in Personal for now. Choose what belongs to work, and it moves here.' : 'They stay in Personal until you move them to work.' }}</ItemDescription></ItemContent>

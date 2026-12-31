@@ -22,7 +22,7 @@ export const HELPER_VERSION = 16
 export const app = reactive({
   mode: '' as '' | 'server' | 'claude' | 'browser', ready: false, problem: '',
   signedOut: false, hasPasskeys: false, passkeys: -1,
-  items: {} as Items, helpers: [] as Helper[], phones: [] as { host: string, seen: number }[], sick: [] as { id: string, name: string, state: string }[], jobs: [] as Job[],
+  items: {} as Items, helpers: [] as Helper[], phones: [] as { host: string, seen: number }[], sick: [] as { id: string, name: string, state: string }[], standby: null as null | { good: number, error: string }, jobs: [] as Job[],
   review: null as { id: number, label: string, message: string, entries: Entry[] } | null,
   models: [] as ModelGroup[], model: '', noModel: 'No AI computer connected', busy: false,
 })
@@ -240,7 +240,7 @@ export const sync = async () => {
   try {
     const j = await api({ op: 'status' })
     if (JSON.stringify(app.helpers) !== JSON.stringify(j.helpers)) app.helpers = j.helpers
-    app.phones = j.phones || []; app.sick = j.sick || []; app.passkeys = canPasskey() ? j.passkeys : -1
+    app.phones = j.phones || []; app.sick = j.sick || []; app.standby = j.standby || null; app.passkeys = canPasskey() ? j.passkeys : -1
     setModels(app.helpers.filter(h => h.models.length).map(h => ({ label: h.host + (h.online ? '' : ' (offline)'), models: h.models.map(m => ({ value: h.host + '|' + m, name: m })) })), 'No AI computer connected')
     if (VERSION && j.version > VERSION && !ui.dialog && !panelOpen()) {
       let done = true

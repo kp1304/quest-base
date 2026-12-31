@@ -1,0 +1,9 @@
+[Unit]
+Description=Make a copy of Quest base for the standby every 30 minutes
+
+[Timer]
+OnCalendar=*:00/30
+Persistent=true
+
+[Install]
+WantedBy=timers.target

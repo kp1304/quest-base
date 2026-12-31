@@ -8,9 +8,21 @@ chmod 600 "$env"
 val() { sed -n "s/^$1=//p" "$env" | tail -n 1; }
 put() { local t; t=$(umask 077; mktemp "$env.XXXXXX"); { grep -v "^$1=" "$env" || true; printf '%s=%s\n' "$1" "$2"; } > "$t"; mv "$t" "$env"; }
 drop() { local t; t=$(umask 077; mktemp "$env.XXXXXX"); { grep -v "^$1=" "$env" || true; } > "$t"; mv "$t" "$env"; }
+# From here on the files fit this server, also when a question below is left unanswered.
+if [ -n "$(val QUEST_PORT)" ]; then sed -i "s|__PORT__|$(val QUEST_PORT)|" "$app/system/apache.conf"; fi
 me=$(val QUEST_USER); shown=""
 if [ "$mode" = auto ] && { [ -z "$(val QUEST_PASSWORD_HASH)" ] || [ -z "$(val QUEST_TOTP)" ]; }; then die "the login is not set up yet, so this needs a person."; fi
  reset=0
+if [ "$mode" = standby ]; then
+  [ "$role" = standby ] || cp -p "$env" "$env.before-standby"  # its own login, which the copies replace
+  put QUEST_LIVE "$2"; bash "$app/system/standby.sh" pair || die "this server is not connected to $2 yet."
+  systemctl stop quest-web quest-php 2>/dev/null || true
+  if [ "$role" != standby ] && [ -s /var/lib/quest-base/quest.sqlite ]; then
+    old=/var/lib/quest-standby/before-$(date +%Y%m%d-%H%M%S).tgz
+    (umask 077; tar -czf "$old" -C /var/lib/quest-base .); echo "What was here is kept in $old"
+  fi
+  role=standby; put QUEST_ROLE standby
+fi
 [ "${1:-}" != login ] || reset=1
 hash() { printf %s "$1" | php -r 'echo password_hash(stream_get_contents(STDIN), PASSWORD_BCRYPT, ["cost" => 12]);'; }
 # Older installs kept the password itself. Keep only a hash of it from now on.
@@ -64,7 +76,7 @@ put QUEST_PORT "$port"
 echo "Saved in $env. Port $port."
 
 say "4. Start"
-sed -i "s|__PORT__|$port|" "$app/system/apache.conf"
+sed -i "s|^Listen 127.0.0.1:.*|Listen 127.0.0.1:$port|" "$app/system/apache.conf"
 for u in quest-php quest-web; do
   sed "s|__FPM__|$FPM|" "$app/system/$u.service" > "/etc/systemd/system/$u.service"
 done
@@ -86,8 +98,23 @@ code=000; for i in $(seq 20); do code=$(curl -s -H 'X-Quest: 1' -o /dev/null -w 
 [ "$code" = 401 ] || { journalctl -u quest-php -u quest-web -n 30 --no-pager; die "Quest base did not start properly (answer: $code). The log is above."; }
 if [ $reset = 1 ]; then runuser -u quest -- php -r '(new PDO("sqlite:/var/lib/quest-base/quest.sqlite"))->exec("DELETE FROM sessions; DELETE FROM passkeys; DELETE FROM settings WHERE name = \"totp_step\"; DELETE FROM login_tries");'; echo "Every device is signed out and all passkeys are removed."; fi
 if [ "$(val QUEST_REPO)" != off ]; then systemctl enable --now quest-update.timer >/dev/null 2>&1; echo "Automatic updates are on."; else systemctl disable --now quest-update.timer >/dev/null 2>&1 || true; echo "Automatic updates are off."; fi
+if [ "$role" != live ]; then
+  # Not the live server, so it stays off. It started just now, which shows that this version works here.
+  systemctl disable --now quest-web quest-php >/dev/null 2>&1 || true
+  if [ "$role" = standby ]; then
+    cp "$app/system/quest-standby.service" "$app/system/quest-standby.timer" /etc/systemd/system/; systemctl daemon-reload
+    systemctl enable --now quest-standby.timer >/dev/null 2>&1
+  fi
+fi
 [ "$mode" != videos ] || { echo "Videos are $(val QUEST_VIDEOS | sed 's/^$/off/')."; exit 0; }
 [ "$mode" != auto ] || { echo "Now running version $VERSION."; exit 0; }
+if [ "$role" = stopped ]; then echo "Quest base stays stopped here, because another server took over."; exit 0; fi
+if [ "$role" = standby ]; then
+  say "5. The first copy"
+  bash "$app/system/standby.sh" fetch || die "the first copy did not work. The reason is above."
+  echo; echo "This server is the standby now. It fetches a copy every 30 minutes, tests it, and is off in between."
+  echo "To let it take over:  sudo bash $app/system/standby.sh takeover"; exit 0
+fi
 echo "Quest base is running, asks for a login, and starts by itself after a reboot."
 
 say "5. Your Cloudflare tunnel"

@@ -4,6 +4,7 @@
 #   sudo bash quest-install.sh login                   new password and authenticator, removes passkeys and signs out every device
 #   sudo bash quest-install.sh updates                 turn automatic updates on or off
 #   sudo bash quest-install.sh videos                  fetch videos from other sites with yt-dlp; again to turn it off
+#   sudo bash quest-install.sh standby 192.168.1.2     be the standby of the server at that address
 #   sudo bash quest-install.sh remove                  remove it, keeping your data
 #   bash quest-install.sh check https://quest.you.com  test the public address afterwards
 #
@@ -46,11 +47,21 @@ echo "Quest base installer, version $VERSION"
 app=/opt/quest-base; env=/etc/quest-base/quest.env
 
 if [ "${1:-}" = remove ]; then
-  systemctl disable --now quest-update.timer quest-tools.timer quest-video.socket quest-web quest-php 2>/dev/null || true
+  systemctl disable --now quest-update.timer quest-tools.timer quest-share.timer quest-standby.timer quest-video.socket quest-web quest-php 2>/dev/null || true
   rm -f /etc/systemd/system/quest-update.* /etc/systemd/system/quest-tools.* /etc/systemd/system/quest-video* /etc/systemd/system/quest-web.service /etc/systemd/system/quest-php.service; systemctl daemon-reload
+  rm -f /etc/systemd/system/quest-share.* /etc/systemd/system/quest-standby.*; systemctl daemon-reload
+  # A standby can no longer sign in here.
+  if id quest-copy >/dev/null 2>&1; then userdel quest-copy; rm -rf /var/lib/quest-share; fi
   rm -rf "$app"; echo "Removed. Your data is still in /var/lib/quest-base and your password in /etc/quest-base."; exit 0
 fi
-case ${1:-} in ''|login|updates|videos|auto) ;; *) die "unknown word: $1";; esac
+role=$(sed -n 's/^QUEST_ROLE=//p' "$env" 2>/dev/null | tail -n 1 || true); role=${role:-live}
+case ${1:-} in ''|login|updates|videos|auto) ;;
+  standby) [[ ${2:-} =~ ^[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?$ ]] || die "add the address of the live server, such as:  sudo bash $0 standby 192.168.1.2";; *) die "unknown word: $1";; esac
+
+if [ "$mode" = login ] && [ "$role" = standby ]; then die "this is the standby. It uses the login of the live server, so change it there."; fi
+if [ "$mode" = standby ] && [ "$role" != standby ] && [ -s /var/lib/quest-base/quest.sqlite ]; then
+  yes "There is a Quest base with its own data here. Replace it with copies of the one on $2?" || die "nothing changed."
+fi
 
 say "1. Packages"
 command -v apt-get >/dev/null || die "this script is for Ubuntu or Debian."
@@ -61,6 +72,7 @@ need=(); fresh_apache=0; fresh_fpm=0
 [ -n "$(fpm)" ] || { need+=(php-fpm php-cli php-sqlite3 php-mbstring); fresh_fpm=1; }
 command -v curl >/dev/null || need+=(curl)
 command -v qrencode >/dev/null || need+=(qrencode)
+if [ "$mode" = standby ]; then command -v ssh >/dev/null || need+=(openssh-client); fi
 if [ $fresh_fpm = 0 ]; then
   v=$(fpm); v=${v#/usr/sbin/php-fpm}
   for x in cli sqlite3 mbstring; do has "php$v-$x" || need+=("php$v-$x"); done

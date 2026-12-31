@@ -1,0 +1,7 @@
+[Unit]
+Description=Make a copy of Quest base for the standby
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/quest-base/system/standby.sh snapshot
+Nice=10
