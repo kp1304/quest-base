@@ -103,12 +103,22 @@ function day_op(array $in): void
             out(200, [
                 'points' => $points,
                 'trackers' => trackers(),
-                'apps' => q('SELECT host, app, title, seconds FROM activity WHERE day = ? ORDER BY seconds DESC', [$day]),
-                'days' => q('SELECT day, app, title, SUM(seconds) AS seconds FROM activity WHERE day > date(?, \'-14 days\') AND day <= ? GROUP BY day, app, title', [$day, $day]),
-                'slots' => q('SELECT s.host, s.slot, n.app, n.title, s.seconds FROM activity_slots s JOIN activity_names n ON n.id = s.name WHERE s.day = ? ORDER BY s.slot, s.seconds DESC', [$day]),
+                'apps' => q('SELECT a.host, a.app, a.title, a.seconds, n.site, n.about, n.grp FROM activity a LEFT JOIN activity_names n ON n.app = a.app AND n.title = a.title WHERE a.day = ? ORDER BY a.seconds DESC', [$day]),
+                'days' => q('SELECT a.day, a.app, a.title, SUM(a.seconds) AS seconds, n.site, n.grp FROM activity a LEFT JOIN activity_names n ON n.app = a.app AND n.title = a.title WHERE a.day > date(?, \'-14 days\') AND a.day <= ? GROUP BY a.day, a.app, a.title', [$day, $day]),
+                'slots' => q('SELECT s.host, s.slot, n.app, n.title, n.site, n.grp, s.seconds FROM activity_slots s JOIN activity_names n ON n.id = s.name WHERE s.day = ? ORDER BY s.slot, s.seconds DESC', [$day]),
                 'hours' => q('SELECT day, host, slot / 4 AS hour, SUM(seconds) AS seconds FROM activity_slots WHERE day > date(?, \'-14 days\') AND day <= ? GROUP BY day, host, slot / 4', [$day, $day]),
+                'sorter' => sorter_state(),
                 'hosts' => q('SELECT host, activity_at AS seen FROM helpers ORDER BY host'),
             ]);
+
+        case 'sorter': // which computer and model may sort window names; empty turns it off
+            $s = ['host' => (string) ($in['host'] ?? ''), 'model' => (string) ($in['model'] ?? '')];
+            $s['host'] === '' || q('SELECT 1 FROM helpers WHERE host = ?', [$s['host']]) || out(422, ['error' => 'That computer is not connected']);
+            q("INSERT INTO settings VALUES ('sorter', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value", [json_encode($s)]);
+            if (($in['again'] ?? false) === true) {
+                q("UPDATE activity_names SET site = '', about = '', grp = '', tries = 0");
+            }
+            out(200, sorter_state());
 
         case 'everywhere': // about 100 m wide squares, busiest first
             out(200, q('SELECT ROUND(lat, 3) AS lat, ROUND(lon, 3) AS lon, COUNT(*) AS n, MIN(at) AS first, MAX(at) AS last FROM places WHERE acc IS NULL OR acc <= 1000 GROUP BY 1, 2 ORDER BY n DESC LIMIT 3000'));

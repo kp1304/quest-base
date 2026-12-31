@@ -14,8 +14,8 @@ import { Input } from '@/components/ui/input'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { NativeSelect } from '@/components/ui/native-select'
 import { api } from '@/lib/api'
-import type { AppTime, Day, Stay } from '@/lib/day'
-import { appName, blocks, bounds, byGroup, clockTime, GROUPS, groupOf, hm, KINDS, kindOf, move, placeAt, quarters, span, stays, windowName } from '@/lib/day'
+import type { AppTime, Day, Stay, Window } from '@/lib/day'
+import { appName, blocks, bounds, byGroup, clockTime, GROUPS, groupOf, hm, KINDS, isBrowser, kindOf, move, pageOf, placeAt, quarters, siteOf, span, stays, windowName } from '@/lib/day'
 import { clean, dayOf, hash, isDate, today } from '@/lib/model'
 import { app, change, fail, places, rules, say } from '@/lib/store'
 import { confirm, openDialog, ui } from '@/lib/ui'
@@ -56,14 +56,26 @@ const total = computed(() => used.value.reduce((n, a) => n + a.seconds, 0)), gro
 const open = ref(''), more = ref(false)
 // The same app counts as one, whatever each computer calls it.
 const list = computed(() => {
-  interface Row { app: string, name: string, raw: Set<string>, seconds: number, titles: Map<string, number>, used: AppTime[] }
+  interface Row { app: string, name: string, raw: Set<string>, seconds: number, used: AppTime[] }
   const m = new Map<string, Row>()
   for (const a of used.value) {
-    const app = appName(a.app), x: Row = m.get(app) || { app, name: ruleOf(app, true)?.label || app, raw: new Set(), seconds: 0, titles: new Map(), used: [] }, t = windowName(a.title, a.app)
-    x.seconds += a.seconds; x.raw.add(a.app); x.used.push(a); if (t) x.titles.set(t, (x.titles.get(t) || 0) + a.seconds); m.set(app, x)
+    const app = appName(a.app), x: Row = m.get(app) || { app, name: ruleOf(app, true)?.label || app, raw: new Set(), seconds: 0, used: [] }
+    x.seconds += a.seconds; x.raw.add(a.app); x.used.push(a); m.set(app, x)
   }
-  return [...m.values()].sort((a, b) => b.seconds - a.seconds).map(x => ({ ...x, titles: [...x.titles].sort((a, b) => b[1] - a[1]).slice(0, 25), groups: byGroup(x.used, rules.value) }))
+  return [...m.values()].sort((a, b) => b.seconds - a.seconds).map(x => ({ ...x, groups: byGroup(x.used, rules.value), sites: isBrowser(x.used[0].app) ? sitesOf(x.used) : [], titles: titlesOf(x.used, 25) }))
 })
+// The windows of an app, or the pages of a site, with what your AI said about them.
+const titlesOf = (l: AppTime[], n: number, site = '') => {
+  const m = new Map<string, { name: string, seconds: number, about: string, one: AppTime }>()
+  for (const a of l) { const t = windowName(a.title, a.app); if (!t) continue; const name = site ? pageOf(t, site) : t, x = m.get(name) || { name, seconds: 0, about: '', one: a }; x.seconds += a.seconds; x.about ||= a.about || ''; m.set(name, x) }
+  return [...m.values()].sort((a, b) => b.seconds - a.seconds).slice(0, n)
+}
+const sitesOf = (l: AppTime[]) => {
+  const m = new Map<string, AppTime[]>()
+  for (const a of l) { const w = siteOf(a.app, a.title, a.site); m.set(w, [...(m.get(w) || []), a]) }
+  return [...m].map(([name, used]) => ({ name, used, seconds: used.reduce((n, x) => n + x.seconds, 0), group: byGroup(used, rules.value).sort((a, b) => b.seconds - a.seconds)[0].group, pages: titlesOf(used, 6, name) })).sort((a, b) => b.seconds - a.seconds)
+}
+const inside = (l: { name: string, seconds: number }[]) => l.slice(0, 3).map(x => `${x.name} ${span(x.seconds)}`).join(', ') + (l.length > 3 ? `, and ${l.length - 3} more` : '')
 const ruleOf = (name: string, whole: boolean) => rules.value.find(r => r.name.toLowerCase() === name.toLowerCase() && !!r.whole === whole)
 const setRule = (name: string, whole: boolean, to: { group?: string, label?: string }, message: string) => {
   const old = ruleOf(name, whole), n = { group: old?.group || '', label: old?.label || '', ...to }
@@ -72,11 +84,11 @@ const setRule = (name: string, whole: boolean, to: { group?: string, label?: str
 const setGroup = (name: string, whole: boolean, group: string) => setRule(name, whole, { group }, group ? `${name} now counts as ${GROUPS[group].name}, on every day.` : `${name} is sorted automatically again.`)
 const rename = (app: string, to: string) => { const label = to.trim() === app ? '' : to.trim(); if (label !== (ruleOf(app, true)?.label || '')) setRule(app, true, { label }, label ? `${app} is now called ${label}.` : `${app} has its own name again.`) }
 /* the clock, and what it adds up to */
-const quarter = computed(() => quarters((data.value?.slots || []).filter(a => !hosts.value.includes(host.value) || a.host === host.value), rules.value, n => ruleOf(appName(n), true)?.label || appName(n)))
+const quarter = computed(() => quarters((data.value?.slots || []).filter(a => !hosts.value.includes(host.value) || a.host === host.value), rules.value, x => siteOf(x.app, x.title, x.site) || ruleOf(appName(x.app), true)?.label || appName(x.app)))
 const clocked = computed(() => quarter.value.some(Boolean))
 const stretches = computed(() => blocks(quarter.value)), allStretches = ref(false)
 const listed = computed(() => { const long = stretches.value.filter(b => b.to - b.from > 1); return allStretches.value || !long.length ? stretches.value : long })
-const byKind = (l: { app: string, title: string, seconds: number }[]) => { const o: Record<string, number> = { work: 0, play: 0, rest: 0 }; for (const x of l) o[kindOf(groupOf(x.app, x.title, rules.value))] += x.seconds; return o }
+const byKind = (l: Window[]) => { const o: Record<string, number> = { work: 0, play: 0, rest: 0 }; for (const x of l) o[kindOf(groupOf(x, rules.value))] += x.seconds; return o }
 const usual = computed(() => { // the other days of these two weeks that have anything
   const d = [...new Set(data.value?.days.map(x => x.day))].filter(x => x !== day.value), sum = byKind((data.value?.days || []).filter(x => x.day !== day.value))
   return d.length >= 3 && !hosts.value.includes(host.value) ? Object.fromEntries(Object.entries(sum).map(([k, s]) => [k, s / d.length])) : null
@@ -179,12 +191,14 @@ const csv = async () => {
                 <div v-for="a in more ? list : list.slice(0, 10)" :key="a.app" class="rounded-md border border-transparent px-2 py-2">
                   <button type="button" class="grid w-full grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50" :aria-expanded="open === a.app" @click="open = open === a.app ? '' : a.app">
                     <span class="min-w-0 wrap-anywhere">{{ a.name }}</span><span class="text-sm text-muted-foreground">{{ span(a.seconds) }}</span>
+                    <span v-if="a.sites.length" class="col-span-2 text-sm text-muted-foreground wrap-anywhere">{{ inside(a.sites) }}</span>
                     <span class="col-span-2 flex h-2 gap-px overflow-hidden rounded-sm bg-muted" aria-hidden="true"><i v-for="g in a.groups" :key="g.group" class="block" :style="{ width: g.seconds / list[0].seconds * 100 + '%', background: GROUPS[g.group].colour }" /></span>
                   </button>
                   <div v-if="open === a.app" class="mt-3 grid gap-2">
-                    <div v-for="[title, s, whole] in [[a.app, a.seconds, true], ...a.titles.map(t => [...t, false])] as [string, number, boolean][]" :key="title + whole" class="grid grid-cols-[1fr_auto] items-center gap-3 text-sm">
-                      <span class="min-w-0 wrap-anywhere">{{ whole ? `All of ${a.name}` : title }} <span class="text-muted-foreground">{{ span(s) }}</span></span>
-                      <NativeSelect :model-value="ruleOf(title, whole)?.group || ''" :aria-label="`What ${whole ? a.name : title} is for`" class="h-9 py-0 text-sm" @update:model-value="setGroup(title, whole, String($event || ''))"><option value="">{{ whole ? 'Automatic' : GROUPS[groupOf(a.app, title, rules)].name }}</option><option v-for="(g, k) in GROUPS" :key="k" :value="k">{{ g.name }}</option></NativeSelect>
+                    <div v-for="x in [{ name: a.app, seconds: a.seconds, whole: true, about: '', now: '', pages: [] as typeof a.titles }, ...(a.sites.length ? a.sites.map(w => ({ name: w.name, seconds: w.seconds, whole: false, about: '', now: w.group, pages: w.pages })) : a.titles.map(t => ({ name: t.name, seconds: t.seconds, whole: false, about: t.about, now: groupOf(t.one, rules), pages: [] as typeof a.titles })))]" :key="x.name + x.whole" class="grid grid-cols-[1fr_auto] items-start gap-x-3 gap-y-1 text-sm">
+                      <span class="min-w-0 self-center wrap-anywhere">{{ x.whole ? `All of ${a.name}` : x.name }} <span class="text-muted-foreground">{{ span(x.seconds) }}<template v-if="x.about">, {{ x.about }}</template></span></span>
+                      <NativeSelect :model-value="ruleOf(x.name, x.whole)?.group || ''" :aria-label="`What ${x.whole ? a.name : x.name} is for`" class="h-9 py-0 text-sm" @update:model-value="setGroup(x.name, x.whole, String($event || ''))"><option value="">{{ x.whole ? 'Automatic' : GROUPS[x.now].name }}</option><option v-for="(g, k) in GROUPS" :key="k" :value="k">{{ g.name }}</option></NativeSelect>
+                      <ul v-if="x.pages.length" class="col-span-2 mb-1 grid gap-1 border-l-2 pl-3 text-muted-foreground"><li v-for="t in x.pages" :key="t.name" class="wrap-anywhere"><span class="text-foreground">{{ t.name }}</span> {{ span(t.seconds) }}<template v-if="t.about">, {{ t.about }}</template></li></ul>
                     </div>
                     <form class="grid gap-1.5" @submit.prevent="rename(a.app, ($event.target as HTMLFormElement).shown.value)">
                       <label :for="'shown-' + a.app" class="text-sm">Name shown <span v-if="[...a.raw].join() !== a.name" class="text-muted-foreground wrap-anywhere">({{ [...a.raw].join(', ') }})</span></label>

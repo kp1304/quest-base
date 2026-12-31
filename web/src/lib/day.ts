@@ -3,9 +3,12 @@ import type { Row } from './model'
 
 export interface Point { device: string, at: number, lat: number, lon: number, acc: number | null, batt: number | null }
 export interface Tracker { id: string, name: string, asset: string, paused: number, seen: number, linked: number, points: number }
-export interface AppTime { host: string, app: string, title: string, seconds: number }
+export interface AppTime { host: string, app: string, title: string, seconds: number, site?: string | null, about?: string | null, grp?: string | null }
+/** Anything with a window name on it. `site`, `about` and `grp` come from your own AI, when it has looked. */
+export type Window = Pick<AppTime, 'app' | 'title' | 'seconds' | 'site' | 'grp'>
+export interface Sorter { host: string, model: string, done: number, waiting: number }
 export interface Slot extends AppTime { slot: number }
-export interface Day { points: Point[], trackers: Tracker[], apps: AppTime[], days: { day: string, app: string, title: string, seconds: number }[], slots: Slot[], hours: { day: string, host: string, hour: number, seconds: number }[], hosts: { host: string, seen: number }[] }
+export interface Day { points: Point[], trackers: Tracker[], apps: AppTime[], sorter: Sorter, days: (Window & { day: string })[], slots: Slot[], hours: { day: string, host: string, hour: number, seconds: number }[], hosts: { host: string, seen: number }[] }
 export interface Stay { device: string, lat: number, lon: number, from: number, to: number, open: boolean, points: number }
 
 /** Metres between two points. */
@@ -61,13 +64,16 @@ const KNOWN: [RegExp, string][] = [
   [/code|phpstorm|sublime|text editor|notepad|terminal|powershell|cmd\.exe|putty|konsole|iterm|warp|github|gitlab|laravel|filament|phpmyadmin|dbeaver|heidisql|tableplus|figma|cloudflare|hostinger|localhost|word|excel|powerpoint|libreoffice|google (docs|sheets|slides)|canva|docker|laragon|filezilla|winscp|postman|quest base|nextcloud|obsidian/, 'work'],
 ]
 const BROWSER = /chrome|firefox|edge|safari|brave|opera|vivaldi|zen\b|arc\b/
-/** Your own rules first, a window's before its app's. A rule is a whole app, or a piece of a window's name. */
-export const groupOf = (app: string, title: string, rules: Row[]) => {
-  const t = title.toLowerCase(), a = app.toLowerCase()
-  const full = appName(app).toLowerCase(), own = rules.filter(r => { const n = r.name.toLowerCase(); return GROUPS[r.group] && (r.whole ? n === full : n === a || t.includes(n)) }).sort((x, y) => (y.whole ? 0 : 1000) + y.name.length - (x.whole ? 0 : 1000) - x.name.length)[0]
+/** Your own rules first, then apps known here, then your AI, then a guess from the name. A window's rule goes before its app's. A rule is a whole app, or a piece of a window's name. */
+export const groupOf = ({ app, title, site, grp }: Omit<Window, 'seconds'>, rules: Row[]) => {
+  const w = siteOf(app, title, site).toLowerCase(), t = title.toLowerCase(), a = app.toLowerCase()
+  const full = appName(app).toLowerCase(), own = rules.filter(r => { const n = r.name.toLowerCase(); return GROUPS[r.group] && (r.whole ? n === full : n === a || n === w || t.includes(n)) }).sort((x, y) => (y.whole ? 0 : 1000) + y.name.length - (x.whole ? 0 : 1000) - x.name.length)[0]
   if (own) return own.group as string
+  const sure = BROWSER.test(a) ? '' : KNOWN.find(k => k[0].test(a) || k[0].test(full))?.[1]
+  if (sure) return sure
+  if (grp && GROUPS[grp]) return grp
   if (BROWSER.test(a)) return KNOWN.find(k => k[0].test(t) || k[0].test(full))?.[1] || 'web'
-  return KNOWN.find(k => k[0].test(a) || k[0].test(full))?.[1] || KNOWN.find(k => k[0].test(t))?.[1] || 'other'
+  return KNOWN.find(k => k[0].test(t))?.[1] || 'other'
 }
 /* names people recognise */
 const NAMES: Record<string, string> = Object.fromEntries(`
@@ -106,9 +112,28 @@ export const windowName = (t: string, app = '') => {
   if (n === 'Terminal') s = s.replace(/^[\w.-]+@[\w.-]+:\s*/, '')
   return n && s.toLowerCase() === n.toLowerCase() ? '' : s
 }
-export const byGroup = (list: { app: string, title: string, seconds: number }[], rules: Row[]) => {
+/* browsers: the site is what matters, not the browser */
+const SITES: [RegExp, string][] = [
+  [/youtube music$/i, 'YouTube Music'], [/youtube( studio)?$/i, 'YouTube'], [/netflix$/i, 'Netflix'], [/spotify/i, 'Spotify'], [/twitch$/i, 'Twitch'], [/tiktok/i, 'TikTok'],
+  [/whatsapp/i, 'WhatsApp'], [/telegram/i, 'Telegram'], [/\bgmail$|@gmail\.com/i, 'Gmail'], [/outlook/i, 'Outlook'], [/facebook$/i, 'Facebook'], [/instagram/i, 'Instagram'], [/reddit$|: r\//i, 'Reddit'], [/\/ x$|\/ twitter$/i, 'X'], [/linkedin/i, 'LinkedIn'],
+  [/github/i, 'GitHub'], [/stack overflow$/i, 'Stack Overflow'], [/laravel/i, 'Laravel'], [/cloudflare/i, 'Cloudflare'], [/hostinger|hpanel/i, 'Hostinger'], [/phpmyadmin/i, 'phpMyAdmin'], [/nextcloud$/i, 'Nextcloud'], [/quest base$/i, 'Quest base'], [/figma$/i, 'Figma'], [/canva$/i, 'Canva'],
+  [/google (docs|dokumen)$/i, 'Google Docs'], [/google (sheets|spreadsheet)$/i, 'Google Sheets'], [/google (slides|slide)$/i, 'Google Slides'], [/google drive$/i, 'Google Drive'], [/google (maps)$/i, 'Google Maps'], [/google (search|penelusuran)$|penelusuran google$/i, 'Google Search'],
+  [/claude$|^claude\b/i, 'Claude'], [/chatgpt/i, 'ChatGPT'], [/gemini$/i, 'Gemini'], [/tokopedia/i, 'Tokopedia'], [/shopee/i, 'Shopee'], [/wikipedia/i, 'Wikipedia'], [/duolingo/i, 'Duolingo'], [/^(new tab|tab baru|start page|new private tab)$/i, 'New tab'],
+]
+export const isBrowser = (app: string) => BROWSER.test(app.toLowerCase())
+/** The website of a browser window, or '' for any other app. Most sites put their name last: "Song - YouTube Music". */
+export const siteOf = (app: string, title: string, given?: string | null) => {
+  if (!isBrowser(app)) return ''
+  const t = windowName(title, app), known = SITES.find(s => s[0].test(t))?.[1]
+  if (known || given || !t) return known || given || 'No name'
+  const parts = t.split(/\s+[-–—|·•:]\s+/), last = parts.at(-1)!.trim()
+  return parts.length > 1 && last.length <= 30 && last.split(' ').length <= 4 ? last : 'Other pages'
+}
+/** The rest of the name, without the site at its end. */
+export const pageOf = (title: string, site: string) => { const i = title.toLowerCase().lastIndexOf(site.toLowerCase()); return i > 3 && i + site.length === title.length ? title.slice(0, i).replace(/[\s\-–—|·•:/]+$/, '') || title : title }
+export const byGroup = (list: Window[], rules: Row[]) => {
   const out: Record<string, number> = {}
-  for (const x of list) { const g = groupOf(x.app, x.title, rules); out[g] = (out[g] || 0) + x.seconds }
+  for (const x of list) { const g = groupOf(x, rules); out[g] = (out[g] || 0) + x.seconds }
   return Object.keys(GROUPS).filter(g => out[g]).map(g => ({ group: g, seconds: out[g] }))
 }
 
@@ -117,12 +142,12 @@ export interface Quarter { kind: string, seconds: number, groups: Record<string,
 export interface Block { kind: string, from: number, to: number, apps: string[] }
 export const clockTime = (slot: number) => `${String(Math.floor(slot / 4)).padStart(2, '0')}:${String(slot % 4 * 15).padStart(2, '0')}`
 const biggest = (x: Record<string, number>) => Object.entries(x).sort((a, b) => b[1] - a[1])
-/** What each quarter of an hour was mostly used for. `name` turns a raw app name into the one to show. */
-export const quarters = (list: Slot[], rules: Row[], name: (app: string) => string): (Quarter | null)[] => {
+/** What each quarter of an hour was mostly used for. `name` says what to call it. */
+export const quarters = (list: Slot[], rules: Row[], name: (x: Slot) => string): (Quarter | null)[] => {
   const out: (Quarter | null)[] = Array(96).fill(null)
   for (let i = 0; i < 96; i++) {
     const here = list.filter(x => x.slot === i), kinds: Record<string, number> = {}, apps: Record<string, number> = {}, groups: Record<string, number> = {}
-    for (const x of here) { const g = groupOf(x.app, x.title, rules), k = kindOf(g), n = name(x.app); groups[g] = (groups[g] || 0) + x.seconds; kinds[k] = (kinds[k] || 0) + x.seconds; apps[n] = (apps[n] || 0) + x.seconds }
+    for (const x of here) { const g = groupOf(x, rules), k = kindOf(g), n = name(x); groups[g] = (groups[g] || 0) + x.seconds; kinds[k] = (kinds[k] || 0) + x.seconds; apps[n] = (apps[n] || 0) + x.seconds }
     const seconds = here.reduce((n, x) => n + x.seconds, 0)
     if (seconds >= 30) out[i] = { kind: biggest(kinds)[0][0], seconds: Math.min(900, seconds), groups, apps: biggest(apps) }
   }

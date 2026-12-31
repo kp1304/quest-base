@@ -145,6 +145,12 @@ function db(): PDO
     $pdo->exec('CREATE TABLE IF NOT EXISTS activity (host TEXT NOT NULL, day TEXT NOT NULL, app TEXT NOT NULL, title TEXT NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY (day, host, app, title)) WITHOUT ROWID');
     // The same per quarter of an hour, 0 to 95. Names are kept once, because they repeat a lot.
     $pdo->exec('CREATE TABLE IF NOT EXISTS activity_names (id INTEGER PRIMARY KEY, app TEXT NOT NULL, title TEXT NOT NULL, UNIQUE (app, title))');
+    // What your own AI made of a window name: the site, a few words, and a group. See sorter.php.
+    $cols = array_column($pdo->query('PRAGMA table_info(activity_names)')->fetchAll(), 'name');
+    foreach (["site TEXT NOT NULL DEFAULT ''", "about TEXT NOT NULL DEFAULT ''", "grp TEXT NOT NULL DEFAULT ''", 'tries INTEGER NOT NULL DEFAULT 0'] as $c) {
+        in_array(strtok($c, ' '), $cols, true) || $pdo->exec("ALTER TABLE activity_names ADD COLUMN $c");
+    }
+    in_array('kind', array_column($pdo->query('PRAGMA table_info(jobs)')->fetchAll(), 'name'), true) || $pdo->exec("ALTER TABLE jobs ADD COLUMN kind TEXT NOT NULL DEFAULT ''");
     $pdo->exec('CREATE TABLE IF NOT EXISTS activity_slots (day TEXT NOT NULL, host TEXT NOT NULL, slot INTEGER NOT NULL, name INTEGER NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY (day, host, slot, name)) WITHOUT ROWID');
     $pdo->exec('CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)');
     return $pdo;

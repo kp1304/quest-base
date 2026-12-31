@@ -9,7 +9,7 @@
 # it also sends app time. It cannot run commands for the website. With -Updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys.
 param([Parameter(Position = 0)][string]$Action = 'help', [string]$Url, [string]$Code, [string]$CfId, [string]$CfSecret, [string]$Name, [string]$Updates, [switch]$Ssh)
-$ver = 8
+$ver = 9
 $raw = 'https://raw.githubusercontent.com'
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -189,6 +189,20 @@ function Send-Activity($c) {
   }
   Remove-Item $answer -ErrorAction SilentlyContinue
 }
+# Has nobody used this computer for 5 minutes, with no Steam game open? Only then is it given
+# work that can wait.
+function Test-Idle {
+  try {
+    if ([int](Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).RunningAppID) { return $false }
+    if (-not ('QuestIdle' -as [type])) {
+      Add-Type 'using System; using System.Runtime.InteropServices; public static class QuestIdle {
+        [StructLayout(LayoutKind.Sequential)] struct Last { public uint size; public uint time; }
+        [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref Last l);
+        public static uint Seconds() { var l = new Last(); l.size = 8; return GetLastInputInfo(ref l) ? unchecked((uint)Environment.TickCount - l.time) / 1000 : 0; } }'
+    }
+    return [QuestIdle]::Seconds() -ge 300
+  } catch { return $false }
+}
 # Versions 4 and 5 could share SSH keys. That is gone, so take its lines out again.
 $sshOn = Join-Path $dir 'ssh-on'
 function Read-Lines([string]$f) { if (Test-Path $f) { @([IO.File]::ReadAllLines($f)) } else { @() } }
@@ -247,7 +261,7 @@ function Start-Loop {
         $last = Get-Date
       }
       # Tasks and answers go through files as raw bytes, so no text gets garbled.
-      $r = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=next" -Headers $c.headers -Body '' -OutFile $body -PassThru -TimeoutSec 60
+      $r = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($c.url)/agent.php?do=next" -Headers ($c.headers + @{ 'X-Quest-Idle' = "$([int](Test-Idle))" }) -Body '' -OutFile $body -PassThru -TimeoutSec 60
       switch ("$($r.Headers['X-Quest-Do'])") {
         'wait' { }
         'scan' { Send-Text $c 'scan' (Get-Scan $c.name) }

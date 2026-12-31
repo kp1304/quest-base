@@ -10,7 +10,7 @@
 # it also sends app time. It cannot run commands for the website. With --updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys, and for cron
 # jobs it reads the schedule and program name only.
-VER=8
+VER=9
 set -u
 export LC_ALL=C
 OLLAMA=${OLLAMA_URL:-http://127.0.0.1:11434}
@@ -251,6 +251,18 @@ self_update() {
   rm -f "$app.new"
 }
 
+# Has nobody used this computer for 5 minutes, with no Steam game open? Only then is it given
+# work that can wait. A server without a desktop always counts as idle.
+idle() {
+  pgrep -f 'SteamLaunch AppId=' >/dev/null 2>&1 && return 1
+  if [ "$(uname)" = Darwin ]; then s=$(ioreg -c IOHIDSystem 2>/dev/null | awk '/HIDIdleTime/{print int($NF/1000000000);exit}'); [ "$(num "${s:-0}")" -ge 300 ]; return; fi
+  b=$(curl -fsS --max-time 3 "$WATCH/api/0/buckets/" 2>/dev/null | grep -o '"aw-watcher-afk_[^"]*"' | head -n 1 | tr -d '"')
+  if [ -n "$b" ]; then
+    e=$(curl -fsS --max-time 3 "$WATCH/api/0/buckets/$b/events?limit=1" 2>/dev/null) || return 1
+    case $e in *'"afk"'*) s=$(printf %s "$e" | tr -d ' \n' | sed -n 's/.*"duration":\([0-9]*\).*/\1/p'); [ "$(num "${s:-0}")" -ge 300 ];; *) return 1;; esac
+  else ! pgrep 'gnome-shell|plasmashell|Xorg|Xwayland|sway|Hyprland' >/dev/null 2>&1; fi
+}
+
 run() {
   url=$(cat "$conf/url") || exit 1; work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; trap 'exit 0' TERM INT
   last=0; upd=0; act=0; wait=5
@@ -263,7 +275,8 @@ run() {
       curl -fsS --max-time 5 "$OLLAMA/api/tags" > "$work/models" 2>/dev/null || : > "$work/models"
       call -o /dev/null --data-binary @"$work/models" "$url/agent.php?do=models" 2>/dev/null && last=$now
     fi
-    code=$(call -o "$work/body" -D "$work/head" -w '%{http_code}' -X POST -d '' "$url/agent.php?do=next" 2>/dev/null)
+    idle && rest=1 || rest=0
+    code=$(call -o "$work/body" -D "$work/head" -w '%{http_code}' -H "X-Quest-Idle: $rest" -X POST -d '' "$url/agent.php?do=next" 2>/dev/null)
     get() { tr -d '\r' < "$work/head" | awk -F': *' -v k="$1" 'tolower($1)==k{print $2;exit}'; }
     if [ "$code" = 401 ]; then echo "The website disconnected this computer."; exit 0; fi
     case "$code $(get x-quest-do)" in

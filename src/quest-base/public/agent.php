@@ -4,6 +4,7 @@
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/day.php';
+require __DIR__ . '/sorter.php';
 require __DIR__ . '/nextcloud.php';
 
 $do = (string) ($_GET['do'] ?? '');
@@ -70,9 +71,14 @@ switch ($do) {
         nc_backup_when_due();
         q('UPDATE helpers SET seen_at = ? WHERE host = ?', [time(), $host]);
         // A task whose helper vanished goes back in the queue, three tries at most.
-        q("UPDATE jobs SET status = CASE WHEN attempts >= 3 THEN 'error' ELSE 'queued' END, error = 'The computer stopped answering' WHERE status = 'running' AND started_at < ?", [time() - 660]);
+        q("UPDATE jobs SET status = CASE WHEN attempts >= 3 THEN 'error' ELSE 'queued' END, error = 'The computer stopped answering' WHERE status = 'running' AND kind = '' AND started_at < ?", [time() - 660]);
+        $idle = ($_SERVER['HTTP_X_QUEST_IDLE'] ?? '') === '1'; // nobody has used it for 5 minutes, and no game runs
         for ($end = time() + 25; ; sleep(1)) {
             $job = q("UPDATE jobs SET status = 'running', attempts = attempts + 1, started_at = ? WHERE id = (SELECT id FROM jobs WHERE host = ? AND status = 'queued' ORDER BY id LIMIT 1) RETURNING id, request", [time(), $host])[0] ?? null;
+            if (!$job && $idle) {
+                $idle = false;
+                $job = sorter_next($host);
+            }
             if ($job) {
                 header('X-Quest-Do: ask');
                 header('X-Quest-Job: ' . $job['id']);
@@ -94,6 +100,10 @@ switch ($do) {
         $j = json_decode((string) file_get_contents('php://input', false, null, 0, 1048576), true);
         $content = $j['message']['content'] ?? null;
         $error = is_string($content) ? null : (is_string($j['error'] ?? null) ? mb_substr($j['error'], 0, 300) : 'Ollama did not answer');
+        if ($sort = q("SELECT id, label FROM jobs WHERE id = ? AND host = ? AND kind = 'sort'", [(int) ($_GET['job'] ?? 0), $host])[0] ?? null) {
+            sorter_result($sort, $error ? null : $content);
+            out(200, ['ok' => true]);
+        }
         q('UPDATE jobs SET status = ?, content = ?, error = ? WHERE id = ? AND host = ? AND status = ?',
             [$error ? 'error' : 'done', $error ? null : $content, $error, (int) ($_GET['job'] ?? 0), $host, 'running']);
         q('UPDATE helpers SET seen_at = ? WHERE host = ?', [time(), $host]);
