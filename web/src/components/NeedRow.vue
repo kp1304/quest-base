@@ -10,8 +10,8 @@ import { openItem } from '@/lib/route'
 import { needs } from '@/lib/servers'
 import { isHere, sideOf } from '@/lib/store'
 
-const props = defineProps<{ item: Row, picture?: boolean, showSide?: boolean }>()
-const what = computed(() => needs(props.item))
+const props = defineProps<{ item: Row, picture?: boolean, showSide?: boolean, all?: boolean }>()
+const what = computed(() => needs(props.item, props.all))
 </script>
 
 <template>

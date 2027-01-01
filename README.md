@@ -73,7 +73,7 @@ Nothing the AI fills in is saved until you have checked it. Quest base shows eac
 
 An app is in the wrong place? Open it and choose its **Group**.
 
-**Needs you**, at the top, lists important updates, a restart that is due, a disk that is over 90% full, a server that is offline, services that have stopped and jobs whose last run failed. Mark a service as off on purpose and it stops asking. It is gone when all is well, and the dashboard shows the same.
+**Needs you**, at the top, lists important updates, a restart that is due, a disk with less than 10 GB left, a server that is offline, services that have stopped and jobs whose last run failed. Mark a service as off on purpose and it stops asking. It is gone when all is well, and the dashboard shows the same.
 
 - **Running** is from the last look, once a day. When a computer does not answer, it says **Was running**, because nobody knows.
 - **Scheduled** means a job is planned. Timers and Windows tasks also show when they last ran, and **Last run failed** when it went wrong. `cron` does not keep results, so there it only says that the job is planned.
@@ -265,8 +265,9 @@ One calendar for all your devices, kept in your Nextcloud. Connect Nextcloud und
 
 ### Upkeep
 
-Everything with a date is on one page: licences, domains, rented servers, maintenance, warranties and SSH keys. What is late comes first, then the next 30 days. The same things show up on the dashboard.
+Everything you look after is on one page: computers, licences, domains, rented servers, maintenance, warranties and SSH keys. What is late comes first, then the next 30 days. The same things show up on the dashboard. What waits on the other side, personal or work, is one button away.
 
+- **Computers** lists waiting important updates, a restart, a disk that is over 90% full and a disk that is failing. The dashboard only tells you about a full disk when less than 10 GB is left, and puts it under **Now** below 2 GB. **Hide disk warning** keeps it off the dashboard until only half of that room is left. Press a computer to see which updates wait and how to install them.
 - **To do** holds maintenance, warranties and your own reminders. Those have a tick.
 - **What runs out** holds licences, domains, rented servers and SSH keys. They are not tasks, so they have no tick. When the date is near or missing, a button says what you can do: **Renewed**, **New date**, **Set date** or **Checked**.
 - A licence, domain or server has a term: you renew it, it renews by itself, it ends on a date, or it is perpetual. **Renewed** moves the date on.
