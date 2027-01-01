@@ -62,8 +62,8 @@ Nothing the AI fills in is saved until you have checked it. Quest base shows eac
 
 - **Needs you** has everything that waits for you, each thing once. **Now** is what no longer works, is overdue, or is due today or tomorrow. Then come this week and later this month. Other quests with a date this week are here too. Things from the other side have a label. Long lists are cut off with a count, but what you are being reminded of always shows.
 - **Quests** has your main quest and the others by kind, the first date on top. **News for you** has the news picked for you.
-- These three change places by themselves. **Needs you** is first while something is due this week, your quests go first when nothing is, and news moves up when it has a warning about something you use.
-- **Your things**, the shelves with your gear, are always at the bottom.
+- These three change places by themselves. **Needs you** is first while something is due this week, your quests go first when nothing is, and news moves up when it has a warning about something you use. A part with nothing in it drops to the very bottom, and comes back up by itself when there is something in it.
+- **Your things**, the shelves with your gear, come after those.
 - Press a title to fold that part. It then says in one line what is inside. This is remembered on each device.
 
 ### What runs where

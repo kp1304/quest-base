@@ -33,7 +33,9 @@ export const needGroups = computed(() => {
   ].filter(g => g.list.length).map(g => ({ ...g, count: g.list.length + g.more }))
 })
 
+/** A part with nothing in it goes to the very bottom, below the shelves, until there is something in it. */
+export const NOTHING = 9
 /** How urgent each part of the dashboard is: the lowest number goes on top. */
-export const needsRank = computed(() => ({ now: 0, week: 2, month: 5 } as Record<string, number>)[needGroups.value[0]?.id] ?? (unsorted.value.length ? 6 : 7))
-export const questsRank = computed(() => { const m = mainQuest.value, n = m?.due ? left(m) : 99; return n <= 1 ? 1 : n <= 7 ? 3 : 4 })
+export const needsRank = computed(() => ({ now: 0, week: 2, month: 5 } as Record<string, number>)[needGroups.value[0]?.id] ?? (unsorted.value.length ? 6 : NOTHING))
+export const questsRank = computed(() => { if (!quests.value.some(q => isHere(q) && !isDone(q) && !pressing.value.includes(q))) return NOTHING; const m = mainQuest.value, n = m?.due ? left(m) : 99; return n <= 1 ? 1 : n <= 7 ? 3 : 4 })
 export const newsRank = (danger: boolean) => danger ? 3.5 : 6.5
