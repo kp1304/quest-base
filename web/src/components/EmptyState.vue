@@ -2,7 +2,7 @@
 import Art from '@/components/Art.vue'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 
-defineProps<{ art: string, title: string, text?: string }>()
+defineProps<{ art: string; title: string; text?: string }>()
 </script>
 
 <template>

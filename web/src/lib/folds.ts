@@ -1,12 +1,16 @@
 // Which parts of the dashboard are folded. Kept on this device.
 import { ref } from 'vue'
+import { keep, kept } from './keep'
 
 const KEY = 'quest-folds'
-let kept: string[] = []
-try { const v = JSON.parse(localStorage.getItem(KEY) || '[]'); if (Array.isArray(v)) kept = v.filter(x => typeof x === 'string') } catch {}
-const folds = ref(kept)
+let before: string[] = []
+try {
+  const v = JSON.parse(kept(KEY) || '[]')
+  if (Array.isArray(v)) before = v.filter(x => typeof x === 'string')
+} catch {} // not readable: nothing is folded
+const folds = ref(before)
 export const isFolded = (id?: string) => !!id && folds.value.includes(id)
 export const flipFold = (id: string) => {
   folds.value = isFolded(id) ? folds.value.filter(x => x !== id) : [...folds.value, id]
-  try { localStorage.setItem(KEY, JSON.stringify(folds.value)) } catch {}
+  keep(KEY, JSON.stringify(folds.value))
 }

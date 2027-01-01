@@ -11,9 +11,13 @@ import { newItem, openItem } from '@/lib/route'
 import { app, gear } from '@/lib/store'
 import { closeDialog } from '@/lib/ui'
 
-const here = isPhone(), phones = computed(() => gear.value.filter(g => g.kind === 'phone')), to = ref(''), ask = ref(false)
+const here = isPhone()
+const phones = computed(() => gear.value.filter(g => g.kind === 'phone'))
+const to = ref('')
+const ask = ref(false)
 const go = async () => {
-  const got = here ? await phoneInfo() : {}, old = app.items[to.value]
+  const got = here ? await phoneInfo() : {}
+  const old = app.items[to.value]
   closeDialog()
   if (old) {
     const spec = { ...old.spec, ...phoneSpec(got, old.spec) }
@@ -21,21 +25,45 @@ const go = async () => {
     return openItem(to.value, 'edit', { spec, scanned: today(), thisPhone: true })
   }
   const spec = phoneSpec(got)
-  newItem('asset', { kind: 'phone', spec, name: here ? spec.model || 'My phone' : '', scanned: here ? today() : '', thisPhone: here })
+  newItem('asset', {
+    kind: 'phone',
+    spec,
+    name: here ? spec.model || 'My phone' : '',
+    scanned: here ? today() : '',
+    thisPhone: here,
+  })
 }
 onMounted(() => {
-  if (here && app.items[myPhone()]?.kind === 'phone') { to.value = myPhone(); return go() }
+  if (here && app.items[myPhone()]?.kind === 'phone') {
+    to.value = myPhone()
+    return go()
+  }
   if (here && !phones.value.length) return go()
   ask.value = true
 })
 </script>
 
 <template>
-  <AppDialog :open="ask" :title="here ? 'Add this phone' : 'Add a phone'" :description="here ? 'Your browser fills in what it knows. You check it and add the rest.' : 'Open Quest base on the phone itself and press Add, then Phone. Most of it fills itself in. Or type it here.'" @close="closeDialog">
+  <AppDialog
+    :open="ask"
+    :title="here ? 'Add this phone' : 'Add a phone'"
+    :description="
+      here
+        ? 'Your browser fills in what it knows. You check it and add the rest.'
+        : 'Open Quest base on the phone itself and press Add, then Phone. Most of it fills itself in. Or type it here.'
+    "
+    @close="closeDialog"
+  >
     <Field v-if="here">
       <FieldLabel for="which">Which gear is this?</FieldLabel>
-      <NativeSelect id="which" v-model="to"><option value="">New phone</option><option v-for="g in phones" :key="g.id" :value="g.id">{{ g.name }}</option></NativeSelect>
+      <NativeSelect id="which" v-model="to"
+        ><option value="">New phone</option>
+        <option v-for="g in phones" :key="g.id" :value="g.id">{{ g.name }}</option></NativeSelect
+      >
     </Field>
-    <template #footer><Button type="button" @click="go">{{ here ? 'Continue' : 'Type it here' }}</Button><Button type="button" variant="secondary" @click="closeDialog">Cancel</Button></template>
+    <template #footer
+      ><Button type="button" @click="go">{{ here ? 'Continue' : 'Type it here' }}</Button
+      ><Button type="button" variant="secondary" @click="closeDialog">Cancel</Button></template
+    >
   </AppDialog>
 </template>

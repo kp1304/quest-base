@@ -340,6 +340,25 @@ The website is a Vue app in `web/`, built from shadcn-vue parts. The server only
 - `src/components` are the parts of this app, made from those. Look in Storybook before making a new one.
 - `src/lib/fields.ts` lists the fields of each kind of item. Adding, viewing and editing are all `RecordPanel.vue`, so a new field goes there once.
 
+### Where is what
+
+| Where | What it is | In Laravel it would be |
+| --- | --- | --- |
+| `src/quest-base/public/api.php`, `agent.php` | which function answers what the page, or a helper, asks | `routes/api.php` |
+| the other files in `public/` | one subject each; `lib.php` lists them all in one line each | controllers |
+| `public/tables.php` | every table | migrations |
+| `src/quest-base/system/` | services and scripts of the server itself: updates, backups, the standby | scheduler and console |
+| `web/src/pages/` | one file per page | the views |
+| `web/src/components/` | pieces of pages. `ui/` comes from shadcn-vue, so leave that as it is | Blade components |
+| `web/src/lib/` | code without anything to look at. Start at the `index.ts` of `store/`, `model/`, `day/` or `contacts/`: it says what is in each file | models and services |
+| `helper/` | the scripts on your computers | |
+
+Four words of Vue you meet everywhere: `ref(x)` holds a value that the page follows (`.value` reads it in the
+script, and a template needs no `.value`), `computed(() => ...)` is worked out again when what it uses changes,
+`defineProps` is what a component is given, and `emit` is how it tells the one above it that something happened.
+
+`npm run format` in `web/` lays out all code the same way, PHP too.
+
 ## A second server that can take over
 
 The standby fetches a copy of everything every 30 minutes and really starts Quest base with it, on 127.0.0.1 only. A copy that does not start, misses something or is damaged is never used. In between, Quest base is off there. It keeps one copy a day for 14 days, and the first of each month, so it is also a second backup next to the one in Nextcloud.
