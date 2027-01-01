@@ -63,6 +63,30 @@ const cleanUpdates = (u: any) => {
   }
 }
 
+/** What a device says about SSH: who may log in there, and where it has been. See lib/sshmap.ts. */
+const cleanSeen = (x: any) => {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null
+  const word = (v: any, max = 255) => text(v, max).replace(/[^\w.:,|+/=[\]%*@-]/g, '')
+  const print = (v: any) => (/^[\w+/]{43}$/.test(v) ? v : '') // the fingerprint of a server
+  return {
+    user: text(x.user, 64),
+    own: list(x.own).slice(0, 12).map(print).filter(Boolean),
+    in: list(x.in)
+      .slice(0, 100)
+      .map(y => ({ key: text(y?.key, 4000), note: text(y?.note, 80), limited: !!y?.limited }))
+      .filter(y => PUB.test(y.key)),
+    known: list(x.known)
+      .slice(0, 150)
+      .map(y => ({ name: word(y?.name), id: print(y?.id) }))
+      .filter(y => y.name && y.id),
+    goes: list(x.goes)
+      .slice(0, 60)
+      .map(y => ({ name: word(y?.name), host: word(y?.host), user: word(y?.user, 64), port: +y?.port || 22 }))
+      .filter(y => y.host),
+    closed: !!x.closed,
+  }
+}
+
 /** The fields of each type, besides name, note and side. `old` is how the item was before. */
 const FIELDS: Record<string, (o: any, old: any) => Record<string, any>> = {
   asset: o => ({
@@ -89,6 +113,7 @@ const FIELDS: Record<string, (o: any, old: any) => Record<string, any>> = {
     diskOk: typeof o.diskOk === 'number' && o.diskOk >= 0 ? o.diskOk : null,
     hw: cleanHw(o.hw),
     updates: cleanUpdates(o.updates),
+    sshSeen: cleanSeen(o.sshSeen),
   }),
   // a name for somewhere you go, used on My day
   place: o => ({
