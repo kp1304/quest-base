@@ -11,6 +11,8 @@ export interface Feed {
   ok_at: number
   error: string
   has: number
+  /** The subject it was found for. */
+  topic: string
 }
 export interface News {
   id: number
@@ -23,6 +25,10 @@ export interface News {
   kept: number
   about: string
   text: string
+  /** The subject the AI gave it, or nothing. */
+  topic: string
+  /** 0 when it is known to have no picture. */
+  pic: number
 }
 export interface NewsState {
   feeds: Feed[]
@@ -56,7 +62,7 @@ export interface Story {
   text: string
   items: Source[]
 }
-export type Source = Pick<News, 'id' | 'title' | 'link' | 'at' | 'read'> & { site: string }
+export type Source = Pick<News, 'id' | 'title' | 'link' | 'at' | 'read' | 'pic'> & { site: string }
 /** A site that was found and tested for you. See newsfind.php. */
 export interface Found {
   id: number
@@ -66,8 +72,8 @@ export interface Found {
   about: string
 }
 
-/** Sites to start with, and the words in "What I like" that they are for. A broad one writes about much more than that. Each address was checked on 2027-01-01. */
-export const IDEAS: { name: string; about: string; url: string; fits: RegExp; broad?: boolean }[] = [
+/** Sites to start with, and the words in "What I like" that they are for. A broad one writes about much more than that. With `section` its items still go under that subject. Each address was checked on 2027-01-01. */
+export const IDEAS: { name: string; about: string; url: string; fits: RegExp; broad?: boolean; section?: boolean }[] = [
   { name: 'Laravel News', about: 'Laravel and PHP', url: 'https://feed.laravel-news.com/', fits: /laravel|\bphp\b/i },
   { name: 'PHP', about: 'New versions of PHP', url: 'https://www.php.net/feed.atom', fits: /\bphp\b/i },
   { name: 'Docker', about: 'Docker and containers', url: 'https://www.docker.com/feed/', fits: /docker|container/i },
@@ -147,6 +153,7 @@ export const IDEAS: { name: string; about: string; url: string; fits: RegExp; br
     url: 'https://www.antaranews.com/rss/terkini.xml',
     fits: /indonesia/i,
     broad: true,
+    section: true,
   },
   {
     name: 'Antara Surabaya',
@@ -166,6 +173,7 @@ export const IDEAS: { name: string; about: string; url: string; fits: RegExp; br
     url: 'https://en.antaranews.com/rss/news.xml',
     fits: /indonesian news in english/i,
     broad: true,
+    section: true,
   },
   {
     name: 'BleepingComputer',
@@ -271,6 +279,44 @@ export const forYouIn = (s?: NewsState) => {
   )
   return (n: News) =>
     n.score > 0 || !!touches(n).name || (n.score < 0 && (about.has(n.feed) || !!named?.test(`${n.title} ${n.text}`)))
+}
+
+/** "pc hardware in indonesia" becomes "PC hardware in Indonesia". */
+export const topicName = (t: string) =>
+  t
+    .replace(/\b(ai|php|pc|nas|ssh|vpn|css|iot|3d|usa|uk)\b/g, w => w.toUpperCase())
+    .replace(/\b(indonesian?|bali|surabaya|jakarta|linux|ubuntu|fedora|debian|windows|steam|docker|laravel)\b/g, w =>
+      w.replace(/^./, c => c.toUpperCase()),
+    )
+    .replace(/^./, c => c.toUpperCase())
+
+/** How well a subject describes a site: words that are in its description, less the ones that are not. */
+const likeness = (topic: string, about: string) =>
+  topic.split(' ').reduce((n, w) => n + (about.toLowerCase().includes(w) ? 1 : -1), 0)
+
+/**
+ * Which of your subjects an item goes under: what the AI says, or one that its title names, or the one that the whole
+ * site is about, or one that its text names. Nothing when none of those helps.
+ */
+export const topicIn = (s?: NewsState) => {
+  const words = s?.words || []
+  // The longest first, so "ubuntu server" goes before "ubuntu".
+  const finds = [...words]
+    .sort((a, b) => b.length - a.length)
+    .map(w => ({
+      w,
+      r: new RegExp(`(^|[^\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'iu'),
+    }))
+  const named = (t: string) => finds.find(f => f.r.test(t))?.w
+  const site = Object.fromEntries(
+    (s?.feeds || []).map(f => {
+      const i = IDEAS.find(x => (!x.broad || x.section) && isIdea(f, x))
+      const fit = i ? words.filter(w => i.fits.test(w)) : []
+      const best = fit.sort((a, b) => likeness(b, i!.about) - likeness(a, i!.about))[0]
+      return [f.id, best || (words.includes(f.topic) ? f.topic : '')]
+    }),
+  )
+  return (n: News) => (words.includes(n.topic) && n.topic) || named(n.title) || site[n.feed] || named(n.text) || ''
 }
 
 /** Some sites write a hundred items a day. Of each day, only the newest few of a site are shown until you open the rest. */

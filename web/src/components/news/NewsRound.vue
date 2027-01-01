@@ -2,9 +2,11 @@
 // The round-up by your own AI, by subject. The sentences are from the AI, the titles and links from the sites.
 import { Sparkles } from '@lucide/vue'
 import { computed } from 'vue'
+import NewsPicture from '@/components/news/NewsPicture.vue'
 import Section from '@/components/Section.vue'
 import { Button } from '@/components/ui/button'
 import type { NewsState, Source, Story } from '@/lib/news'
+import { topicName } from '@/lib/news'
 
 const props = defineProps<{ state: NewsState }>()
 const emit = defineEmits<{ make: []; read: [Source]; setup: [] }>()
@@ -65,38 +67,41 @@ const status = computed(() => {
         There was nothing new about what you like.
       </p>
       <div v-for="[topic, stories] in groups" :key="topic" class="grid gap-2">
-        <h3 class="font-bold text-primary first-letter:uppercase">{{ topic }}</h3>
+        <h3 class="font-bold text-primary">{{ topicName(topic) }}</h3>
         <ul class="grid gap-3">
-          <li v-for="s in stories" :key="s.items[0].id" class="grid max-w-prose gap-1 wrap-anywhere">
-            <a
-              :href="s.items[0].link"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="w-fit rounded-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring"
-              :class="s.items[0].read ? 'text-muted-foreground' : 'font-bold'"
-              @click="emit('read', s.items[0])"
-              @auxclick="emit('read', s.items[0])"
-              >{{ s.items[0].title }}</a
-            >
-            <p v-if="s.text">{{ s.text }}</p>
-            <p class="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
-              <span>{{ s.items[0].site }}</span><span v-if="sources(s).length"
-                >Also:
-                <template v-for="(i, n) in sources(s)" :key="i.id"
-                  ><template v-if="n">, </template
-                  ><a
-                    :href="i.link"
-                    :title="i.title"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="underline"
-                    @click="emit('read', i)"
-                    @auxclick="emit('read', i)"
-                    >{{ i.site }}</a
-                  ></template
-                ></span
+          <li v-for="s in stories" :key="s.items[0].id" class="flex items-start gap-3">
+            <NewsPicture v-if="s.items[0].pic" :id="s.items[0].id" />
+            <div class="grid max-w-prose min-w-0 flex-1 gap-1 wrap-anywhere">
+              <a
+                :href="s.items[0].link"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="w-fit rounded-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring"
+                :class="s.items[0].read ? 'text-muted-foreground' : 'font-bold'"
+                @click="emit('read', s.items[0])"
+                @auxclick="emit('read', s.items[0])"
+                >{{ s.items[0].title }}</a
               >
-            </p>
+              <p v-if="s.text">{{ s.text }}</p>
+              <p class="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
+                <span>{{ s.items[0].site }}</span><span v-if="sources(s).length"
+                  >Also:
+                  <template v-for="(i, n) in sources(s)" :key="i.id"
+                    ><template v-if="n">, </template
+                    ><a
+                      :href="i.link"
+                      :title="i.title"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="underline"
+                      @click="emit('read', i)"
+                      @auxclick="emit('read', i)"
+                      >{{ i.site }}</a
+                    ></template
+                  ></span
+                >
+              </p>
+            </div>
           </li>
         </ul>
       </div>

@@ -151,6 +151,8 @@ On **Files**, press **Add a place**. For a Synology it shows the two steps to do
 
 Open **News** and pick a few sites, or type the address of any site, or what it should be about. The feed is found for you. Your server looks at them once an hour and keeps items for three weeks, or for as long as you keep them. Personal and work each have their own sites.
 
+- The list is split into your subjects, in the order you wrote them, each with its newest five and a button for more. Press a title to fold it. An item goes where your AI says, and before it has read the item, where its words or its site belong. What fits none is under **Other news**.
+- Pictures come from the feed, or from the page of the item. Your server fetches them, so the sites do not see your browser, and does not keep them. See `public/newspics.php`.
 - **Look now** does not wait for the hour. A site that did not answer is named on the page and tried again after 15 minutes.
 - Every site gets its turn in the list, so one with a lot of news does not push out a weekly one. Of each day the page shows five items of a site, and a button for the rest.
 - **For you** follows your words at once: an item that names one, or a site that is all about one. When your AI has read an item, its choice counts instead.
