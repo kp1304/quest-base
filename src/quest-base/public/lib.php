@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/drives.php';
 require_once __DIR__ . '/news.php';
+require_once __DIR__ . '/newsfind.php';
 require_once __DIR__ . '/clouds.php';
 require_once __DIR__ . '/oauth.php';
 require_once __DIR__ . '/grab.php';
@@ -196,6 +197,7 @@ function db(): PDO
     $pdo->exec('CREATE TABLE IF NOT EXISTS activity_slots (day TEXT NOT NULL, host TEXT NOT NULL, slot INTEGER NOT NULL, name INTEGER NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY (day, host, slot, name)) WITHOUT ROWID');
     drive_tables($pdo);
     news_tables($pdo);
+    find_tables($pdo);
     cloud_tables($pdo);
     grab_tables($pdo);
     push_tables($pdo);

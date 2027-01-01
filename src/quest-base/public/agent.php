@@ -98,7 +98,7 @@ switch ($do) {
             $job = $hold !== '' ? null : q("UPDATE jobs SET status = 'running', attempts = attempts + 1, started_at = ? WHERE id = (SELECT id FROM jobs WHERE host = ? AND status = 'queued' ORDER BY id LIMIT 1) RETURNING id, request, kind, hot", [time(), $host])[0] ?? null;
             if (!$job && $idle && $hold === '') {
                 $idle = false;
-                $job = news_next($host) ?? sorter_next($host);
+                $job = find_next($host) ?? news_next($host) ?? sorter_next($host);
             }
             if ($job) {
                 header('X-Quest-Do: ask');
@@ -133,7 +133,8 @@ switch ($do) {
         }
         if ($job && $job['kind'] !== '') {
             q('DELETE FROM jobs WHERE id = ?', [$job['id']]);
-            $job['kind'] === 'news' ? news_result($job, $error ? null : $content) : sorter_result($job, $error ? null : $content);
+            $done = ['news' => news_result(...), 'sites' => find_result(...)][$job['kind']] ?? sorter_result(...);
+            $done($job, $error ? null : $content);
             out(200, ['ok' => true]);
         }
         q('UPDATE jobs SET status = ?, content = ?, error = ? WHERE id = ? AND host = ? AND status = ?',
