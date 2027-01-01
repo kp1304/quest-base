@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import type { Row } from './model'
 import { dateOf, days, isDone, nudgeOf } from './model'
-import { needy, offline, standbyLate, stopped } from './servers'
+import { needy, offline, standbyLate, stopped, stuck } from './servers'
 import { app, coming, isHere, quests, unsorted } from './store'
 
 export type Need =
@@ -18,7 +18,7 @@ export const pressing = computed(() => quests.value.filter(q => q !== mainQuest.
 const due = computed(() => [...coming.value, ...pressing.value].sort((a, b) => left(a) - left(b)))
 
 const items = (l: Row[]): Need[] => l.map(item => ({ id: item.id, kind: 'item', item }))
-const machines = (off: boolean): Need[] => needy.value.filter(g => !!offline(g) === off).map(item => ({ id: `m-${item.id}`, kind: 'machine', item }))
+const machines = (now: boolean): Need[] => needy.value.filter(g => (!!offline(g) || stuck(g)) === now).map(item => ({ id: `m-${item.id}`, kind: 'machine', item }))
 const drives = (bad: boolean): Need[] => app.sick.filter(d => (d.state === 'bad') === bad).map(drive => ({ id: `d-${drive.id}`, kind: 'drive', drive }))
 // Long lists are cut off, but never something you are being reminded of. What is left out is counted.
 const SHOW = 4

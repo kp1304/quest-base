@@ -7,11 +7,13 @@ import FoldButton from '@/components/FoldButton.vue'
 import ItemRow from '@/components/ItemRow.vue'
 import NeedRow from '@/components/NeedRow.vue'
 import Section from '@/components/Section.vue'
+import SickRow from '@/components/SickRow.vue'
 import { Button } from '@/components/ui/button'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { isFolded } from '@/lib/folds'
 import { clock, nudgeOf } from '@/lib/model'
 import { area, goTo } from '@/lib/route'
+import { diskAsks, hideDisk } from '@/lib/servers'
 import { app, putOff, renew, unsorted } from '@/lib/store'
 import { needGroups } from '@/lib/urgent'
 
@@ -27,17 +29,14 @@ const summary = computed(() => needGroups.value.map(g => `${g.count} ${g.name.to
       <template v-if="!isFolded(`needs-${g.id}`)">
         <div class="divided">
           <template v-for="x in g.list" :key="x.id">
-            <Item v-if="x.kind === 'drive'" size="sm" class="px-2 py-1.5">
-              <ItemContent class="min-w-48 gap-0 py-1">
-                <ItemTitle class="text-base font-normal"><TriangleAlert class="size-5 shrink-0" :class="x.drive.state === 'bad' ? 'text-destructive' : 'text-warning'" />{{ x.drive.state === 'bad' ? `${x.drive.name} is failing` : `Keep an eye on ${x.drive.name}` }}</ItemTitle>
-                <ItemDescription class="line-clamp-none">{{ x.drive.state === 'bad' ? 'The disk itself says so. Copy what matters off it now, and replace it.' : 'The disk reports wear, damage or heat. Make sure what is on it has another copy.' }}</ItemDescription>
-              </ItemContent>
-              <ItemActions><Button size="sm" variant="secondary" @click="goTo('drives')">Open Drives</Button></ItemActions>
-            </Item>
+            <SickRow v-if="x.kind === 'drive'" :drive="x.drive" />
             <Item v-else-if="x.kind === 'standby'" size="sm" class="px-2 py-1.5">
               <ItemContent class="gap-0 py-1"><ItemTitle class="text-base font-normal"><TriangleAlert class="size-5 shrink-0 text-warning" />The standby has no new copy</ItemTitle><ItemDescription class="line-clamp-none">{{ app.standby?.good ? `Its last good one is of ${clock(app.standby.good)}.` : 'It has no good copy yet.' }} {{ app.standby?.error ? `It says: ${app.standby.error}.` : 'It may be off, or cannot reach this server.' }}</ItemDescription></ItemContent>
             </Item>
-            <NeedRow v-else-if="x.kind === 'machine'" :item="x.item" show-side />
+            <div v-else-if="x.kind === 'machine'" class="border-t border-transparent">
+              <NeedRow :item="x.item" show-side />
+              <div v-if="diskAsks(x.item)" class="px-2 pb-3"><Button size="sm" variant="secondary" :aria-label="`Hide the disk warning of ${x.item.name}`" @click="hideDisk(x.item, true)">Hide disk warning</Button></div>
+            </div>
             <div v-else class="border-t border-transparent">
               <ItemRow :item="x.item" show-side />
               <div v-if="nudgeOf(x.item)" class="flex flex-wrap gap-2 px-2 pb-3">

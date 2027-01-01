@@ -22,7 +22,7 @@ import { GROUPS, groupOf, purposeOf } from '@/lib/purpose'
 import { newItem, route, setFilter } from '@/lib/route'
 import { needy, setOff, stopped } from '@/lib/servers'
 import type { Helper } from '@/lib/store'
-import { app, fail, gear as machines, HELPER_VERSION, hostHere, isHere, nameOf, say, scans, services as running, sync } from '@/lib/store'
+import { app, fail, gear as machines, HELPER_VERSION, hostHere, isHere, nameOf, rescan, say, scans, services as running, sync } from '@/lib/store'
 import { confirm, openDialog } from '@/lib/ui'
 
 const gear = computed(() => machines.value.filter(isHere)), services = computed(() => running.value.filter(isHere))
@@ -52,7 +52,6 @@ const shelves = computed(() => [
 /* what needs you, on this side */
 const asks = computed(() => needy.value.filter(isHere)), down = computed(() => stopped.value.filter(isHere))
 
-const rescan = (host: string) => api({ op: 'scan', host }).then(() => say(`Asked ${host} to look again. It takes a minute.`), fail)
 const disconnect = async (h: Helper) => {
   if (await confirm({ title: `Disconnect ${h.host}?`, text: 'Its key stops working at once. Its gear and services stay here.', yes: 'Disconnect', danger: true }))
     api({ op: 'disconnect', host: h.host }).then(() => { say(`${h.host} can no longer connect.`); return sync() }).catch(fail)
