@@ -178,6 +178,9 @@ function day_tables(PDO $pdo): void
         seconds INTEGER NOT NULL,
         PRIMARY KEY (day, host, slot, name)
     ) WITHOUT ROWID');
+    // My day adds up the time of every name to see how many still wait for your AI. With three years of data
+    // that took a quarter of a second without this index, and a fifth of that with it.
+    $pdo->exec('CREATE INDEX IF NOT EXISTS activity_slots_name ON activity_slots (name, seconds)');
     $pdo->exec("CREATE TABLE IF NOT EXISTS videos (
         id TEXT PRIMARY KEY,
         title TEXT NOT NULL,
