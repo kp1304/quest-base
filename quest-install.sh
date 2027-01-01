@@ -17,7 +17,7 @@
 # change your existing Apache sites, Nextcloud,
 # Docker, firewall or Cloudflare settings. An update keeps your password and data.
 # Every installed file is readable further down.
-VERSION=53
+VERSION=54
 set -euo pipefail
 export LC_ALL=C
 say() { printf '\n== %s\n' "$*"; }
@@ -9194,7 +9194,7 @@ try {
         exit("it has $n items instead of $argv[1]");
     }
     // The Nextcloud login can only be opened with the login settings that belong to this data.
-    if (setting('nextcloud') !== null && nc_account('personal')['pass'] ?? '' === '') {
+    if (setting('nextcloud') !== null && (nc_account('personal')['pass'] ?? '') === '') {
         exit('the login settings do not fit the data');
     }
 } catch (Throwable $x) {
@@ -9915,7 +9915,7 @@ kplFUVH+BdfoxAKiWXFy2W5jFyx657N27yA+Ck/iQ2FWYdpbK0RR9BsJWgXSKd2EYvGn5d4YM5RSA11C
 lowBfqS5qgwCynrPGYEEF/OYbSzBeO7dVNtv62kjSg8P2hcUtJh3pvaFo2ycsLFDVP82I8n+IwnvMGZuTJ1dwt8Kz4m/Ocptq/itI4k3XtHOJG8M57QZodos
 7+E3Ec57fVgd+JB0mdQalCW7AeQWrJWBqs58kczSzpK+Y6fYMX4YS+aJMeJt2rjuwVc37vhAmbJeXS+huhcTvmLwKldvnG03VS86926m3k0h3RnJd3+I+3AU
 8l7faTKQMHUjcBLDjlt69TR6NlzO/OWUaDrureGxdDEOo4t3Hz7ilBYQoxWJs68U8Nb7yBdCYEx+Luc1zz6vMB+b/+39F9SUQG4Rx/20GN+H7DJHGUqYTe7Z
-6lnsrmZjNpS7CddF9uXE7AcNYDEPlq5ocwW9jtwvx606ToXtghPdecpZ7o2454b98HYne3F8uL//h79If41vKVGmFTfV5IInVvaAWsqJRXHrlFuGg6GZmAJM
+6lnsrmZjNpS7CddF9uXE7AcNYDEPlq5ocwW9jtwvx606ToXtghPdecpZ7o2454b98HYne3F8tL//h79If41vKVGmFTfV5IInVvaAWsqJRXHrlFuGg6GZmAJM
 fQQ5tgtwnKG0wvVGuaXSNsq6R+0AqhweNHEJhOp8mCVpPH53nTt78KYiowgTGLeND4kTXZAwvYobsGZGsyRyKRsg/diHRuovvtASPpPsJMlQzQyq+sep9hva
 GKYranY8bkRPdZ1c80DUBoKD0GxV97B4f9E9brcLZ+ObTqnmPJWJxnTnqvcO2wxLumv0E+TDtjvCRSr6nbMnDNxWc28TpUD8mHAqeo037utkyxRsy/1RYr4z
 E3ud9wqD711cXoBKu1GEua8Sn8t8+lQ7FZOpPcwbSk3aGBNzwcReYctCvQM1reYnSh3XanX+yb7U+QhLuWHtOZS1NOzpU1T4dVLwkT+0RWW4/ibC1tSRlo01
@@ -12502,7 +12502,7 @@ G93Gciw+lnEVW5ynlVdRAxdjcv3AdMqzrbgjeFZma2LPY6fQZIoNknDtpqMIA1bRb75hY7RHRdGJMTUd
 JRpDffMQ9oxK5kKrJCgdn+ttjEbi+lfHTeE9VhRjH5iEpnzUYaGfZNwzN9EHONjcRI9iUY7zg/ESElHKEpAqlFW7lfR1cTkLm9poBr46qML6GWoqU/tcs8xs
 n1ztB0SQWTxJYObu+lAE6TTpRPBDEEkfiZNd7jI3PIy2iwdPj/DZmaTw2bWFByd7Yc512xoXh1GkMF5qjrGO8FCKXGX6Gtuhlq/L9fVVReZSofdfJagVHQm7
 Hr4bRWsOkb+hmJOExhyZ0mV8chCNVK2vooMUQB11qbwn2KowFWSxbi6lq+nRjUXDb1i1Gm0WzBBe82WyvV4jkIwlqn6GB061a9TqUDKzUO0Ztar6HihT1Blb
-LqLbV1880s+ir94j4h2mbZOYNtxMSXPW6dsRxthyhRDiPwLBUNyHeJAQpxPFDSOM9xCGpgkFdYCdzzHsAYoPj8SGqwRC2LY43yXwAezpi/nyiNuzTgMygNfX
+LqLbV1880s+ir94j4h2mbZOYNtxMSXPW6dsRxthyhRDiPwLBUNyHeJAQpxPFDaOM9xCGpgkFdYCdzzHsAYoPj8SGqwRC2LY43yXwAezpi/nyiNuzTgMygNfX
 ZbiGs/I4MheSItZPDwfAZq4lSS1OrH24BzbAqmgAYiRVYlXuFusvCZ90B+hNG1jhPYL/ofVDavR/rxh2tTCVOpRWoQ4i2WOpS8S/QRDUGP6GSHG2U2lRxCXT
 9MXC2yuVVcPYO6LNY84kKu8xO6NnyoR/gjo2ITKLfXBYgCLB5JDCBTqzMQ5fIG3aCXgrB7r4rBxK8qbYGfOm4DKg0ADDBrb99IaxeLpjpoRWsNER9jMsSpQS
 lwn3xV0wmLf6ar4Vh+Mh6z5CBbVSsy5sq3p6eDR1ZXpkKFVfSuPEpWJuIR0uLaEpYqmWCk0PDbdBGj882P2qWXYX0VRRR4sAVTMm7SLWHKlVYtKCVSM4Wmjv
@@ -13634,7 +13634,7 @@ c3DGl1QUKAw9hqsBWCUQameC3GzL8Jycz6RB+nBPR0lJtwxvkovFQLeS0NIN0JkkrL7cWwQUZXJABmkq
 MC3GZXKFRAb8AhT5QYIf9QzTAXqvmUqXoXIKFrsYcGLNA2Fxd7ZWskrZo7Y0wIfBBl93S0ODTwY/wLbWWwHFAPJsS7YAxu+wcqEEGtystmQD7Up5clnJNTZg
 /QKoTtPgnT1bbe62zkRPrQ3eZrk6Gz67Nnj7knI52VHpwzXmWpp+F29qpEM7G5ZW9/Y2xptmj/Q2BZQeJdkIaYKTAXpz6gggh+DqbzPljsaGEU0N3r1N2Vkw
 Jxt5b0xLLsrlDthR3uZMujG3d2463zaspaWBVtkQk1vAJyZbbemePbtRhQlYp7dhb9xdMfrtbcaEp1pShWRnDnR1gP4xIavgb7kMBqncnApgHUDwB/JO2vS7
-RmpAO9uowD8b6wl6RzYFyqCSRtW7dwPSSQL1QqWjhr6xTWQQB3k8ZDzJ3MwVUp1onpQKqorxe9RSkkzvGereXS1BcXirAYE+W9FpT+1QlLIRA52zaBNJqhTL
+RmpAO9uowD8b6wl6RzYFyqCSRtW7dwPSSQL1QqWjhr6xTWQQB3k8ZDzJ3MwVUp1onpQKqorxe9RSkkzvGereXS1BaXirAYE+W9FpT+1QlLIRA52zaBNJqhTL
 oLFNhG/AF2rwK5Xp8mRSaAbDOsAnhCGZTZj3/LIb/yf2/6zcCx/VhB7Ib/4j+78YFM37v8Txv+z/P8a/Mw4+cNLWg3aFa2/ryfuPPxT8luD/WwwEPwvHrfj9
 JpsMvH3y+H0P7/lV4suDGvY/de6UF6ccGTtKeqTrt3tf8e/bT8gNPWtBz9nz5g1c+vRWiWl3nnHbSe80P/vW3mvOnvfUlaVR7Rd3Hlyc9/6HfGHyk1z6jyu7
 f/jTd5+r/IohK7cd99DLgfjMHz6au83NPV2HrT5kUveh3c8dsvTaZb/+++vnX7ns1efGfXB+b2r/zicyw867e7Pexk9O3v2plbl44eD7cktvf3Tbk0LSD8O+
@@ -13684,7 +13684,7 @@ VNWTKQc8k8uemYpSVCHOjky+fRCoBpZNFRSU5kHPniCp11NS0KOfp5D2lDsUT1FuVwKDVCWbDsip1ARo
 8VT6wEe51OupoE8FvayBWV3IN3o9fR70kIiBlAC0KjoiX85kG1ElJaUdoMdqXAEV9MSBTC805gLocdUze7anQW8xIKHigU9XMU8uAH+jfJAKZeiYp8Hw6AuS
 ITUxUKSzlIUlwC9UoKkB0Nbn9Q7q89o1mB2SZDaTnMm2Xgmw2QFkRdboBRn44RFW0+LJK92eIw6d2mgChiTtzVDi8yAKtLdQ/LrnDcDnPVO3ATqg6V8gB3t1
 32y2sYIeGEG7uzP5VKEbtMobAEOZb5TV3nzS83/LgblXATwLrwFxXTIownM0obFWlFpSWpSnkAiyRUEDQiXr5SWWZaaD1igB3ampqQe+RhQ9QhVgemHOAiXP
-cLBDwNqASqBBPNrXGwWjYBSMglEwCkbBKBgFo2AUjIJRMHIBAMeYnr0AMBEA
+cLBDwNqASqBBPNrXGwWjYBSMglEwCkbBKBgFo2AUjIJRMHIBACjK7tQAMBEA
 QUEST_FILE_END
 chown -R root:root "$app"; chmod 644 "$app"/public/* "$app"/helper/* "$app"/system/*
 printf "%s\n" "$VERSION" > "$app/VERSION"
