@@ -1,5 +1,5 @@
 <?php
-// Contacts from all your phones and accounts, together in one place. See web/src/lib/contacts.ts
+// Contacts from all your phones and accounts, together in one place. See web/src/lib/contacts/
 // for how files are read and duplicates are found; this only keeps them.
 declare(strict_types=1);
 

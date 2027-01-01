@@ -1,4 +1,6 @@
 // What a phone says about itself: what its browser tells this page, an iPhone shortcut, or a scan through Termux.
+import { keep, kept } from './keep'
+
 const IPHONE: Record<string, string> = {
   '12,1': '11',
   '12,3': '11 Pro',
@@ -33,18 +35,9 @@ const IPHONE: Record<string, string> = {
 }
 const KEY = 'quest-phone'
 export const isPhone = () => /iPhone|iPad|Android/.test(navigator.userAgent)
-export const myPhone = () => {
-  try {
-    return localStorage.getItem(KEY) || ''
-  } catch {
-    return ''
-  }
-}
-export const rememberPhone = (id: string) => {
-  try {
-    localStorage.setItem(KEY, id)
-  } catch {}
-}
+/** Which phone in Gear this is, when somebody said so. */
+export const myPhone = () => kept(KEY)
+export const rememberPhone = (id: string) => keep(KEY, id)
 
 /** "iPhone" alone never replaces a model somebody typed, and neither does a code such as SM-S911B: that goes behind it. */
 export const phoneSpec = (n: any = {}, old: any = {}) => {

@@ -24,6 +24,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import AreaSwitch from '@/components/AreaSwitch.vue'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { keep, kept } from '@/lib/keep'
 import type { Page } from '@/lib/route'
 import { goTo, href, route } from '@/lib/route'
 import { app, scans } from '@/lib/store'
@@ -79,16 +80,11 @@ const go = (p: Page) => {
 const KEY = 'quest-sidebar'
 const big = matchMedia('(min-width: 80rem)')
 const large = ref(big.matches)
-const choice = ref('')
-try {
-  choice.value = localStorage.getItem(KEY) || ''
-} catch {}
+const choice = ref(kept(KEY))
 const wide = computed(() => (choice.value ? choice.value === 'wide' : large.value))
 const fold = () => {
   choice.value = wide.value ? 'icons' : 'wide'
-  try {
-    localStorage.setItem(KEY, choice.value)
-  } catch {}
+  keep(KEY, choice.value)
 }
 const watchSize = (e: MediaQueryListEvent) => {
   large.value = e.matches

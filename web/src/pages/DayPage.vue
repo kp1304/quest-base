@@ -39,6 +39,7 @@ import {
   stays,
   windowName,
 } from '@/lib/day'
+import { download } from '@/lib/download'
 import { clean, dayOf, hash, isDate, today } from '@/lib/model'
 import { app, change, fail, hostHere, places, rules, say, trackerHere } from '@/lib/store'
 import { confirm, openDialog, ui } from '@/lib/ui'
@@ -378,11 +379,7 @@ const wipe = async () => {
 const csv = async () => {
   try {
     const j = await api({ op: 'places_csv', devices: mine_.value.devices })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([j.csv], { type: 'text/csv' }))
-    a.download = `places-${today()}.csv`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+    download(`places-${today()}.csv`, j.csv, 'text/csv')
   } catch (x) {
     fail(x)
   }

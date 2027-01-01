@@ -1,11 +1,7 @@
+// Signing in with a passkey. The browser and the password manager do the work; the server checks the answer.
 import { api } from './api'
+import { base64url, readBase64url } from './base64'
 
-const b64 = (b: ArrayBuffer) =>
-  btoa(String.fromCharCode(...new Uint8Array(b)))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=/g, '')
-const unb = (t: string) => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))
 const PK = () => (window as any).PublicKeyCredential
 export const canPasskey = () => !!PK() && isSecureContext
 export const passkeyError = (x: any) =>
@@ -39,15 +35,15 @@ export const addPasskey = async (name: string, code: string): Promise<PasskeyLis
   if (q.needCode) return null
   const c = (await navigator.credentials.create({
     publicKey: {
-      challenge: unb(q.challenge),
+      challenge: readBase64url(q.challenge),
       rp: q.rp,
-      user: { ...q.user, id: unb(q.user.id) },
+      user: { ...q.user, id: readBase64url(q.user.id) },
       pubKeyCredParams: [
         { type: 'public-key', alg: -7 },
         { type: 'public-key', alg: -257 },
       ],
       authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
-      excludeCredentials: q.have.map((id: string) => ({ type: 'public-key', id: unb(id) })),
+      excludeCredentials: q.have.map((id: string) => ({ type: 'public-key', id: readBase64url(id) })),
       attestation: 'none',
       timeout: 120000,
     },
@@ -60,9 +56,9 @@ export const addPasskey = async (name: string, code: string): Promise<PasskeyLis
       op: 'passkey_add',
       id: c.id,
       name,
-      client: b64(r.clientDataJSON),
-      auth: b64(r.getAuthenticatorData()),
-      key: b64(key),
+      client: base64url(r.clientDataJSON),
+      auth: base64url(r.getAuthenticatorData()),
+      key: base64url(key),
     }),
   )
 }
@@ -84,15 +80,20 @@ export const passkeySignIn = () => {
     try {
       q = await (Date.now() - at > 240000 ? fresh() : ask)
       c = await navigator.credentials.get({
-        publicKey: { challenge: unb(q.challenge), rpId: q.site, userVerification: 'required', timeout: 120000 },
+        publicKey: {
+          challenge: readBase64url(q.challenge),
+          rpId: q.site,
+          userVerification: 'required',
+          timeout: 120000,
+        },
       })
       const r = c.response
       await api({
         op: 'passkey_login',
         id: c.id,
-        client: b64(r.clientDataJSON),
-        auth: b64(r.authenticatorData),
-        signature: b64(r.signature),
+        client: base64url(r.clientDataJSON),
+        auth: base64url(r.authenticatorData),
+        signature: base64url(r.signature),
         stay,
       })
     } catch (x: any) {

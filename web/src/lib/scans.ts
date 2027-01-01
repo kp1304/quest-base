@@ -1,7 +1,7 @@
 // A scan is what a computer's helper (or a phone) reports about itself.
 import type { Edit } from './ai'
-import type { Items, Row } from './model'
-import { clean, hash, today, uid } from './model'
+import type { Items } from './model'
+import { clean, hash, rowsOf, today, uid } from './model'
 import { phoneSpec } from './phone'
 import { guess } from './purpose'
 
@@ -10,14 +10,10 @@ export const readScan = (x: any) => {
   if (j?.scan !== 1 || !j.host) throw new Error('Not a scan')
   return j
 }
-const all = (items: Items, t: string): Row[] =>
-  Object.entries(items)
-    .filter(([, v]) => v.t === t)
-    .map(([id, v]) => ({ id, ...v }) as Row)
 /** The gear a scan most likely belongs to, by hostname or name. */
 export const guessGear = (items: Items, host: string) => {
   const h = String(host).toLowerCase()
-  const a = all(items, 'asset')
+  const a = rowsOf(items, 'asset')
   return (
     (
       a.find(x => x.host === h) ||
@@ -62,7 +58,7 @@ export const scanEdits = (items: Items, j: any, gear: string): Edit[] => {
     })
     if (!n.pub) continue
     const body = n.pub.split(' ').slice(0, 2).join(' ')
-    const known = all(items, 'key')
+    const known = rowsOf(items, 'key')
     const note = (p: string) => p.split(' ').slice(2).join(' ')
     if (known.some(x => x.pub.startsWith(body))) continue
     // The same file with another key in it: it was renewed, so it stays one entry and its reminder starts again.
@@ -77,7 +73,7 @@ export const scanEdits = (items: Items, j: any, gear: string): Edit[] => {
       ed.push([key, { ...rest, pub: n.pub, made: today() } as any])
     } else ed.push(['k-' + hash(body), n])
   }
-  const mine = all(items, 'service').filter(x => x.asset === id)
+  const mine = rowsOf(items, 'service').filter(x => x.asset === id)
   for (const v of (Array.isArray(j.services) ? j.services : []).slice(0, 200)) {
     const name = String(v.name || '')
       .trim()

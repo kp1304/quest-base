@@ -1,5 +1,6 @@
 // Things on top of the page: the theme, one dialog at a time, and one question at a time.
 import { computed, reactive, ref, watch } from 'vue'
+import { keep, kept } from './keep'
 import { area } from './route'
 
 export type DialogName =
@@ -51,14 +52,7 @@ const known = (id?: string) => THEMES.find(t => t.id === id) || THEMES[0]
    picks the same one before the page is drawn, so change these defaults there too. */
 export type Side = 'personal' | 'work'
 const KEYS: Record<Side, string> = { personal: 'quest-skin', work: 'quest-skin-work' }
-const kept = (side: Side) => {
-  try {
-    return localStorage.getItem(KEYS[side]) || ''
-  } catch {
-    return ''
-  }
-}
-const chosen = reactive<Record<Side, string>>({ personal: kept('personal'), work: kept('work') })
+const chosen = reactive<Record<Side, string>>({ personal: kept(KEYS.personal), work: kept(KEYS.work) })
 /** The theme of each side. Until you choose one for work, it is one that personal does not have. */
 export const skins = computed<Record<Side, string>>(() => {
   const personal = known(chosen.personal).id
@@ -87,9 +81,7 @@ watch(
 )
 export const setSkin = (id: string, side = area.value as Side) => {
   chosen[side] = known(id).id
-  try {
-    localStorage.setItem(KEYS[side], chosen[side])
-  } catch {}
+  keep(KEYS[side], chosen[side])
 }
 
 export interface Question {

@@ -25,6 +25,7 @@ import {
   toCards,
 } from '@/lib/contacts'
 import { api } from '@/lib/api'
+import { download } from '@/lib/download'
 import { AREAS, clock, today, uid } from '@/lib/model'
 import { area, onSide } from '@/lib/route'
 import { app, fail, sayUndo } from '@/lib/store'
@@ -240,11 +241,7 @@ const remove = async () => {
 }
 const write = () => {
   const l = filter.value.startsWith('s:') ? rows.value : Object.values(all.value!)
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([toCards(l)], { type: 'text/vcard' }))
-  a.download = `contacts-${today()}.vcf`
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000)
+  download(`contacts-${today()}.vcf`, toCards(l), 'text/vcard')
 }
 </script>
 

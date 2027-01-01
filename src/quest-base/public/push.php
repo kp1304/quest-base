@@ -3,11 +3,11 @@
 declare(strict_types=1);
 
 const PUSH_HOSTS = '~\A(fcm\.googleapis\.com|([a-z0-9-]+\.)*(push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com))\z~';
-const PUSH_STEPS = [1, 5, 7, 30]; // days before; the same as NUDGES in web/src/lib/model.ts
+const PUSH_STEPS = [1, 5, 7, 30]; // days before; the same as NUDGES in web/src/lib/model/terms.ts
 const PUSH_FROM = 8; // never at night, by the clock of the device itself
 const PUSH_UNTIL = 21;
 
-/** What runs out, by the same rules as nudgeOf() in web/src/lib/model.ts, except that nothing is sent after the end. */
+/** What runs out, by the same rules as nudgeOf() in web/src/lib/model/terms.ts, except that nothing is sent after the end. */
 function push_due(array $items, string $today): array
 {
     $due = [];

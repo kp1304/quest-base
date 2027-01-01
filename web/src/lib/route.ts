@@ -1,6 +1,7 @@
 // The address says which side you are on and what is open: /personal/gear, /work/gear/a-nova/edit,
 // /personal/gear/new-asset. Where the page cannot have addresses of its own, the same goes after a #.
 import { reactive, readonly, ref } from 'vue'
+import { keep, kept } from './keep'
 
 export const PAGES = [
   'base',
@@ -27,18 +28,13 @@ export const preset = () => given
 
 /* the side: personal or work. The last one is remembered on this device. */
 const SIDES = ['personal', 'work']
-let last = 'personal'
-try {
-  last = localStorage.getItem('quest-area') === 'work' ? 'work' : 'personal'
-} catch {}
-export const area = ref(last)
+const last = kept('quest-area') === 'work' ? 'work' : 'personal'
+export const area = ref<string>(last)
 /** Is something with this side shown now? What nobody sorted yet is personal, so work never shows it by accident. */
 export const onSide = (s: string) => s === 'both' || (s || 'personal') === area.value
 const put = (v: string) => {
   area.value = document.documentElement.dataset.area = v
-  try {
-    localStorage.setItem('quest-area', v)
-  } catch {}
+  keep('quest-area', v)
 }
 put(last)
 

@@ -1,6 +1,6 @@
 <?php
 // Your things: gear, quests, upkeep, services and keys. Each is a piece of JSON, and the page decides
-// what is in it. See web/src/lib/model.ts.
+// what is in it. See web/src/lib/model/clean.ts.
 declare(strict_types=1);
 
 const ITEM_TYPES = ['asset', 'upkeep', 'quest', 'service', 'key', 'place', 'app'];

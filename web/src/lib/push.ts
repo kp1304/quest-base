@@ -1,5 +1,6 @@
 // Notifications on this device. The server sends them; public/sw.js shows them.
 import { api } from './api'
+import { base64url } from './base64'
 
 export interface PushState {
   key: string
@@ -14,19 +15,14 @@ export const needsHome = () =>
   !canPush() &&
   (/iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))
 
-const b64 = (b: ArrayBuffer | null) =>
-  btoa(String.fromCharCode(...new Uint8Array(b || new ArrayBuffer(0))))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=/g, '')
 const current = async () =>
   (await (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription()) || null
 const tell = (s: PushSubscription): Promise<PushState> =>
   api({
     op: 'push_on',
     endpoint: s.endpoint,
-    p256dh: b64(s.getKey('p256dh')),
-    auth: b64(s.getKey('auth')),
+    p256dh: base64url(s.getKey('p256dh')),
+    auth: base64url(s.getKey('auth')),
     tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
   })
 /** A new address every time, so one that no longer worked is never used again. */
@@ -58,7 +54,7 @@ const keep = async () => {
   const mine = await current()
   if (!mine) return
   const s = await pushState()
-  s.on && b64(mine.options.applicationServerKey) === s.key ? await tell(mine) : await subscribe(s.key)
+  s.on && base64url(mine.options.applicationServerKey) === s.key ? await tell(mine) : await subscribe(s.key)
 }
 let kept: Promise<void> | undefined
 /** Once per page, also when two places ask. */

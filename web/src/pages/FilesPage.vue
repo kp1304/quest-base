@@ -42,6 +42,7 @@ import { api } from '@/lib/api'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { Cloud, Entry, Place } from '@/lib/files'
 import { byName, downloadUrl, join, list, sizeText, thumbUrl, upload } from '@/lib/files'
+import { keep, kept } from '@/lib/keep'
 import { clock, dayOf } from '@/lib/model'
 import { area } from '@/lib/route'
 import { app, fail, say } from '@/lib/store'
@@ -106,25 +107,20 @@ const forget = async (p: Place) => {
     }, fail)
 }
 /* how it looks, kept on this device */
-const kept = (key: string, first: string) => {
-  const v = ref(first)
-  try {
-    v.value = localStorage.getItem('quest-files-' + key) || first
-  } catch {}
+const choice = (key: string, first: string) => {
+  const v = ref(kept('quest-files-' + key) || first)
   return computed({
     get: () => v.value,
     set: x => {
       v.value = x
-      try {
-        localStorage.setItem('quest-files-' + key, x)
-      } catch {}
+      keep('quest-files-' + key, x)
     },
   })
 }
-const sort = kept('sort', 'name')
-const way = kept('way', 'up')
-const layout = kept('layout', 'grid')
-const dots = kept('dots', '')
+const sort = choice('sort', 'name')
+const way = choice('way', 'up')
+const layout = choice('layout', 'grid')
+const dots = choice('dots', '')
 const hidden = computed(() => (entries.value || []).filter(e => e.name.startsWith('.')).length)
 const shown = computed(() =>
   (entries.value || [])
