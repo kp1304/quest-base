@@ -14,7 +14,7 @@ try {
         exit("it has $n items instead of $argv[1]");
     }
     // The Nextcloud login can only be opened with the login settings that belong to this data.
-    if (setting('nextcloud') !== null && nc_account('personal')['pass'] ?? '' === '') {
+    if (setting('nextcloud') !== null && (nc_account('personal')['pass'] ?? '') === '') {
         exit('the login settings do not fit the data');
     }
 } catch (Throwable $x) {
