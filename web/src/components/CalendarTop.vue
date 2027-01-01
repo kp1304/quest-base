@@ -42,7 +42,7 @@ const web = computed(() => `${calendar.base}/index.php/apps/calendar`)
         <span v-for="n in grid.blanks" :key="'b' + n" />
         <button v-for="(d, i) in grid.days" :key="d" type="button" :aria-pressed="d === day" :aria-label="label(d)" :title="label(d)"
           class="grid h-12 min-w-0 content-between rounded-md border p-1 text-left outline-none hover:bg-accent/40 focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:border-primary aria-pressed:bg-accent" :class="[d < calendar.day && 'opacity-60', d === calendar.day && 'border-ring bg-muted']" @click="day = day === d ? '' : d">
-          <span class="truncate text-sm leading-none" :class="d === calendar.day && 'font-bold'">{{ +d.slice(8) }}<span v-if="i === 0 || d.endsWith('-01')" class="max-sm:hidden"> {{ month(d) }}</span></span>
+          <span class="truncate text-sm leading-none" :class="d === calendar.day && 'font-bold'">{{ +d.slice(8) }}<span v-if="i === 0 || d.endsWith('-01')" class="ml-1 max-sm:hidden">{{ month(d) }}</span></span>
           <span class="flex gap-0.5"><i v-for="e in (on.get(d) || []).slice(0, 4)" :key="e.id" class="h-2 min-w-0 flex-1 rounded-[2px]" :style="{ background: e.colour }" /></span>
         </button>
       </div>
