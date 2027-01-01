@@ -3,11 +3,14 @@
 // only ever fetched from public addresses.
 declare(strict_types=1);
 
+const WEB_MAX = 3145728;
+const FEED_TYPES = 'application/rss+xml, application/atom+xml, application/xml, text/html;q=0.8';
+
 /**
- * Fetches a public page, at most 3 MB. Feeds are written by strangers, so this never reaches into your own
+ * Fetches a public page or picture, at most $max bytes. Feeds are written by strangers, so this never reaches into your own
  * network: the name is looked up once, private addresses are refused, and that same address is then used.
  */
-function web_get(string $url): array
+function web_get(string $url, string $accept = FEED_TYPES, int $max = WEB_MAX): array
 {
     for ($hop = 0; $hop < 5; $hop++) {
         $p = parse_url($url);
@@ -33,7 +36,7 @@ function web_get(string $url): array
         $answer = web_request(
             'GET',
             "$scheme://$ip:$port" . ($p['path'] ?? '/') . (isset($p['query']) ? '?' . $p['query'] : ''),
-            ["Host: $host", 'Accept: application/rss+xml, application/atom+xml, application/xml, text/html;q=0.8'],
+            ["Host: $host", "Accept: $accept"],
             '',
             10,
             ['peer_name' => $host], // the address is a number, but the certificate is for the name
@@ -49,7 +52,7 @@ function web_get(string $url): array
             $url = web_join($url, $to);
             continue;
         }
-        $body = web_text($h, 3145728);
+        $body = web_text($h, $max);
         if ($status !== 200) {
             throw new RuntimeException("$host answered $status");
         }
@@ -147,6 +150,7 @@ function feed_read(string $xml, string $url): ?array
             'link' => $link,
             'text' => $text === $title ? '' : $text,
             'at' => min($at, time()),
+            'pic' => feed_picture($e, $url),
         ];
     }
     return [

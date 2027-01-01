@@ -289,6 +289,10 @@ function news_tables(PDO $pdo): void
         kept INTEGER NOT NULL DEFAULT 0,
         UNIQUE (feed, guid)
     )");
+    add_columns($pdo, 'news', [
+        "topic TEXT NOT NULL DEFAULT ''", // which of your subjects it is about, says the AI
+        "pic TEXT NOT NULL DEFAULT ''", // the address of its picture; see newspics.php
+    ]);
     $pdo->exec('CREATE INDEX IF NOT EXISTS news_at ON news (at)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS news_topics (
         side TEXT NOT NULL,

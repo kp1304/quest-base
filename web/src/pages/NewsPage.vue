@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // News from sites you choose. Works without an AI; with one, it also says what fits you.
-import { CheckCheck, ChevronDown, Plus, RefreshCw, Search, Sparkles } from '@lucide/vue'
+import { CheckCheck, Plus, RefreshCw, Search, Sparkles } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import NewsSitesDialog from '@/components/dialogs/NewsSitesDialog.vue'
 import NewsTasteDialog from '@/components/dialogs/NewsTasteDialog.vue'
@@ -8,21 +8,20 @@ import EmptyState from '@/components/EmptyState.vue'
 import FilterBar from '@/components/FilterBar.vue'
 import { useSites } from '@/components/news/sites'
 import NewsRound from '@/components/news/NewsRound.vue'
-import NewsRow from '@/components/NewsRow.vue'
+import NewsSection from '@/components/news/NewsSection.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import Section from '@/components/Section.vue'
 import { Button } from '@/components/ui/button'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { api } from '@/lib/api'
 import type { News, NewsState, Source } from '@/lib/news'
-import { forYouIn, rows } from '@/lib/news'
+import { forYouIn, topicIn, topicName } from '@/lib/news'
 import { goTo } from '@/lib/route'
 import { app, fail } from '@/lib/store'
 
 const state = ref<NewsState>()
 const filter = ref('')
 const search = ref('')
-const shown = ref(40)
 const get = (more: Record<string, any> = {}) =>
   api({ op: 'news', ...more }).then(s => {
     state.value = s
@@ -53,7 +52,6 @@ const fits = computed(() => state.value?.items.filter(forYou.value) || [])
 const now = computed(() => filter.value || (fits.value.some(n => !n.read) ? 'you' : 'all'))
 const pick = (f: string) => {
   filter.value = f
-  shown.value = 40
 }
 const list = computed(() => {
   const t = search.value.trim().toLowerCase()
@@ -63,12 +61,19 @@ const list = computed(() => {
     )
     .filter(n => !t || `${n.title} ${n.about} ${n.text} ${names.value[n.feed]}`.toLowerCase().includes(t))
 })
-/** The days of which you opened everything from a site. */
-const opened = ref(new Set<string>())
-// When you search or look at what you kept, nothing is left out.
-const lines = computed(() =>
-  search.value.trim() || now.value === 'kept' ? list.value.map(item => ({ item })) : rows(list.value, opened.value),
-)
+/** One section for each of your subjects, in the order you wrote them. A search is one list. */
+const topic = computed(() => topicIn(state.value))
+const groups = computed(() => {
+  if (!list.value.length) return []
+  if (search.value.trim()) return [{ topic: '', title: 'Found', items: list.value }]
+  const by: Record<string, News[]> = {}
+  list.value.forEach(n => (by[topic.value(n)] ||= []).push(n))
+  const some = state.value!.words.filter(w => by[w])
+  return [
+    ...some.map(w => ({ topic: w, title: topicName(w), items: by[w] })),
+    ...(by[''] ? [{ topic: '', title: some.length ? 'Other news' : 'News', items: by[''] }] : []),
+  ]
+})
 const unread = computed(() => state.value?.items.filter(n => !n.read).length || 0)
 const read = (n: News, on: boolean) => {
   if (!!n.read === on) return
@@ -225,34 +230,23 @@ const saved = (s: NewsState) => {
         {{ state.waiting }} {{ state.waiting === 1 ? 'item waits' : 'items wait' }} for your AI. It works while
         {{ state.ai.host }} is idle.
       </p>
-      <Section :title="now === 'you' ? 'For you' : now === 'kept' ? 'Kept' : now === 'new' ? 'Unread' : 'Everything'">
-        <div v-if="list.length" class="divided">
-          <template v-for="r in lines.slice(0, shown)" :key="'item' in r ? r.item.id : r.key">
-            <NewsRow
-              v-if="'item' in r"
-              :item="r.item"
-              :site="names[r.item.feed]"
-              @read="read(r.item, $event)"
-              @keep="keep(r.item, $event)"
-            />
-            <div v-else class="py-1">
-              <Button variant="ghost" size="sm" @click="opened.add(r.key)"
-                ><ChevronDown />{{ r.more }} more from {{ names[r.feed] }}</Button
-              >
-            </div>
-          </template>
-        </div>
-        <p v-else class="px-2 py-3 text-muted-foreground">
-          {{
-            search
-              ? 'Nothing found.'
-              : now === 'kept'
-                ? 'Keep an item with its menu, and it stays here.'
-                : 'Nothing new.'
-          }}
-        </p>
-        <Button v-if="lines.length > shown" variant="ghost" class="mt-2" @click="shown += 40">Show more</Button>
-      </Section>
+      <NewsSection
+        v-for="g in groups"
+        :key="`${now} ${g.topic}`"
+        :topic="g.topic"
+        :title="g.title"
+        :items="g.items"
+        :names="names"
+        :flat="!!search.trim() || now === 'kept'"
+        :limit="groups.length > 1 ? 5 : 40"
+        @read="read"
+        @keep="keep"
+      />
+      <p v-if="!groups.length" class="px-2 py-3 text-muted-foreground">
+        {{
+          search ? 'Nothing found.' : now === 'kept' ? 'Keep an item with its menu, and it stays here.' : 'Nothing new.'
+        }}
+      </p>
     </template>
 
     <NewsSitesDialog v-if="panel === 'sites' && state" :state="state" :sites="sites" @close="panel = ''" />

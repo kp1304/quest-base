@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Bookmark, BookmarkX, Circle, CircleCheck, Flag, ShieldAlert } from '@lucide/vue'
 import { computed } from 'vue'
+import NewsPicture from '@/components/news/NewsPicture.vue'
 import RowMenu from '@/components/RowMenu.vue'
 import { Badge } from '@/components/ui/badge'
 import { dayOf } from '@/lib/model'
@@ -24,6 +25,7 @@ const quest = () => {
 
 <template>
   <div class="relative flex items-start gap-2 rounded-md border border-transparent px-2 py-3 hover:bg-accent/50">
+    <NewsPicture v-if="!small && item.pic" :id="item.id" class="mr-1" />
     <div class="grid min-w-0 flex-1 gap-1">
       <a
         :href="item.link"
