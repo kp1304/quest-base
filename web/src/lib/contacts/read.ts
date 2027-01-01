@@ -1,6 +1,7 @@
 // Reading the files that phones and accounts export: vCard (.vcf) and tables (.csv).
-import type { Contact, Way } from './contact'
+import type { Address, Contact } from './contact'
 import { blank, cleanContact, label } from './contact'
+import { hash } from '../model'
 
 /** Text from a file, whatever it was written in. */
 export const decode = (b: ArrayBuffer) => {
@@ -33,6 +34,10 @@ const quoted = (v: string, charset: string) => {
 const plain = (v: string) => v.replace(/\\([nN,;:\\])/g, (_, c) => (c === 'n' || c === 'N' ? '\n' : c))
 /** The pieces between the semicolons. */
 const parts = (v: string) => (v.match(/(?:\\.|[^;\\])*(?:;|$)/g) || []).map(x => plain(x.replace(/;$/, '')).trim())
+/** The pieces between the commas. */
+const commas = (v: string) => (v.match(/(?:\\.|[^,\\])*(?:,|$)/g) || []).map(x => plain(x.replace(/,$/, '')).trim())
+const GENDERS: Record<string, string> = { M: 'Male', F: 'Female', O: 'Other' }
+const onePlace = (l: string[]) => l.filter(Boolean).join(', ').replace(/\n/g, ', ')
 /** YYYY-MM-DD, or --MM-DD without a year. Apple writes 1604 when the year is not known. */
 const birthday = (v: string, omit = '') => {
   const m = /^(\d{4}|--)-?(\d\d)-?(\d\d)/.exec(v.trim())
@@ -49,22 +54,29 @@ const unfold = (text: string) => {
   }
   return lines
 }
-/** Every card, with the number that stays the same when somebody changes it. */
-export const readCardsById = (text: string): [string, Contact][] => {
+/** Every card, with the number that stays the same when somebody changes it. Pictures in the text go in `pictures`. */
+export const readCardsById = (text: string, pictures?: Map<string, string>): [string, Contact][] => {
   const out: [string, Contact][] = []
   let c: any = null
   let id = ''
   let group = false
-  let named: Record<string, Way> = {} // item1.TEL and item1.X-ABLABEL belong together
+  let named: Record<string, { label: string }> = {} // item1.TEL and item1.X-ABLABEL belong together
+  let dates: { v: string; label: string }[] = []
+  let members: string[] = []
+  const groups: [string, string[]][] = [] // an iPhone keeps a group as a card with the numbers of its people
   for (const l of unfold(text)) {
     if (/^BEGIN:VCARD/i.test(l)) {
       c = blank()
       id = ''
       group = false
       named = {}
+      dates = []
+      members = []
       continue
     }
     if (/^END:VCARD/i.test(l)) {
+      if (c && group && c.name) groups.push([c.name, members])
+      if (c) c.anniversary ||= dates.find(d => /anniversary/i.test(d.label))?.v || ''
       const x = c && !group && cleanContact(c)
       if (x) out.push([id, x])
       c = null
@@ -81,11 +93,12 @@ export const readCardsById = (text: string): [string, Contact][] => {
       .map(label)
       .filter(Boolean)
     const way = (x: string) => {
+      const service = /X-SERVICE-TYPE="?([^;:"]+)/i.exec(params)?.[1]
       const w = {
         v: plain(x)
           .replace(/^(tel|mailto):/i, '')
           .trim(),
-        label: kinds.includes('fax') ? 'fax' : kinds[0] || '',
+        label: service || (kinds.includes('fax') ? 'fax' : kinds[0] || ''),
       }
       if (tag) named[tag] = w
       return w
@@ -98,11 +111,16 @@ export const readCardsById = (text: string): [string, Contact][] => {
       case 'X-ADDRESSBOOKSERVER-KIND':
         group = v.trim().toLowerCase() === 'group'
         break // a list of people, not somebody
+      case 'MEMBER':
+      case 'X-ADDRESSBOOKSERVER-MEMBER':
+        members.push(v.trim())
+        break
       case 'FN':
         c.name = plain(v).trim() || c.name
         break
       case 'N': {
         const [f = '', g = '', mid = '', pre = '', suf = ''] = parts(v)
+        Object.assign(c, { prefix: pre, first: g, middle: mid, last: f, suffix: suf })
         c.name ||= [pre, g, mid, f, suf].filter(Boolean).join(' ')
         break
       }
@@ -112,29 +130,92 @@ export const readCardsById = (text: string): [string, Contact][] => {
       case 'EMAIL':
         c.emails.push(way(v))
         break
+      case 'URL':
+        c.urls.push(way(v))
+        break
+      case 'IMPP':
+      case 'X-SOCIALPROFILE':
+        c.chats.push(way(v))
+        break
+      case 'RELATED':
+      case 'X-ABRELATEDNAMES':
+        if (!/^urn:/i.test(v)) c.related.push(way(v))
+        break
+      case 'X-MANAGERSNAME':
+        if (v.trim()) c.related.push({ v: plain(v), label: 'manager' })
+        break
       case 'X-ABLABEL':
         if (named[tag]) named[tag].label = plain(v).replace(/^_\$!<(.*)>!\$_$/, '$1')
         break
       case 'ORG':
-        c.org = parts(v).filter(Boolean).join(', ')
+        c.org = parts(v)[0] || ''
+        c.dept = parts(v).slice(1).filter(Boolean).join(', ')
         break
       case 'TITLE':
-        if (v.trim()) c.note = [c.note, 'Job: ' + plain(v).trim()].filter(Boolean).join('\n')
+        c.title = plain(v)
         break
+      case 'ROLE':
+        c.role = plain(v)
+        break
+      case 'NICKNAME':
+        c.nick = commas(v).filter(Boolean).join(', ')
+        break
+      case 'CATEGORIES':
+        c.groups.push(...commas(v))
+        break
+      case 'GENDER':
+        c.gender = GENDERS[v.trim()[0]?.toUpperCase()] || ''
+        break
+      case 'LANG':
+        c.lang = [c.lang, plain(v).trim()].filter(Boolean).join(', ')
+        break
+      case 'TZ':
+        c.zone = plain(v)
+        break
+      case 'PHOTO': {
+        const data = raw.replace(/^data:[^,]*,/i, '').replace(/\s/g, '')
+        if (pictures && !/^(https?|uri):/i.test(data) && data.length > 100) {
+          c.photo = `f${hash(data)}-${data.length.toString(36)}`
+          pictures.set(c.photo, data)
+        }
+        break
+      }
+      case 'X-QUEST-PHOTO': // what our own server puts in the place of a picture
+        c.photo = v.trim()
+        break
+      case 'ANNIVERSARY':
+      case 'X-ANNIVERSARY':
+        c.anniversary = birthday(v)
+        break
+      case 'X-ABDATE': {
+        const d = { v: birthday(v), label: '' }
+        if (tag) named[tag] = d
+        dates.push(d)
+        break
+      }
       case 'NOTE':
         c.note = [c.note, plain(v).trim()].filter(Boolean).join('\n')
         break
       case 'BDAY':
         c.bday = birthday(v, /X-APPLE-OMIT-YEAR=(\d{4})/.exec(up)?.[1])
         break
-      case 'ADR':
-        c.address ||= parts(v).filter(Boolean).join(', ').replace(/\n/g, ', ')
+      case 'ADR': {
+        const [box = '', extra = '', street = '', city = '', region = '', zip = '', country = ''] = parts(v)
+        const a = { label: kinds[0] || '', street: onePlace([box, extra, street]), city, region, zip, country }
+        if (tag) named[tag] = a
+        c.addresses.push(a)
         break
+      }
     }
   }
+  const at = new Map(out)
+  for (const [name, ids] of groups)
+    for (const i of ids) {
+      const p = at.get(i) || at.get(i.replace(/^urn:uuid:/i, ''))
+      if (p && !p.groups.includes(name)) p.groups.push(name)
+    }
   return out
 }
-export const readCards = (text: string) => readCardsById(text).map(([, c]) => c)
 /** A csv file as rows of text. Also finds out if it uses commas, semicolons or tabs. */
 export const readTable = (text: string): string[][] => {
   const first = text.split('\n', 1)[0]
@@ -192,7 +273,14 @@ export const readCsv = (text: string): Contact[] => {
   const org = find('organization name', 'organization 1 - name', 'company', 'organization')
   const bday = find('birthday')
   const note = find('notes', 'note')
-  const addr = cols(/address( \d+)? - formatted$/)
+  // Google: "address 1 - city". Outlook: "home city".
+  const places = [
+    ...new Set(h.flatMap(x => /^(address \d+ - |home |business |other )(?=street|city)/.exec(x)?.[1] || [])),
+  ]
+  const labels = find('labels', 'group membership', 'categories')
+  const sites = cols(/^(web ?site( \d+)? - value|web page|personal web page)$/)
+  const nick = find('nickname')
+  const dept = find('organization department', 'organization 1 - department', 'department')
   const jobs = find('organization title', 'organization 1 - title', 'job title')
   return rows.flatMap(r => {
     const g = (l: number[]) => l.map(i => r[i]?.trim()).find(Boolean) || ''
@@ -215,16 +303,36 @@ export const readCsv = (text: string): Contact[] => {
       phones: ways(phones),
       emails: ways(mails).map(w => ({ ...w, label: /mail|address/.test(w.label) ? '' : w.label })),
       org: g(org),
+      first: g(find('first name', 'given name')),
+      middle: g(find('middle name', 'additional name')),
+      last: g(find('last name', 'family name')),
+      nick: g(nick),
+      dept: g(dept),
+      title: g(jobs),
       bday: birthday(g(bday)),
-      address: g(addr).replace(/\n/g, ', '),
-      note: [g(jobs) && 'Job: ' + g(jobs), g(note)].filter(Boolean).join('\n'),
+      addresses: places.map((p): Address => {
+        const a = (...names: string[]) => g(find(...names.map(n => p + n)))
+        return {
+          label: p.startsWith('address') ? a('label', 'type') : p.trim(),
+          street: onePlace([a('po box'), a('extended address'), a('street')]),
+          city: a('city'),
+          region: a('region', 'state'),
+          zip: a('postal code'),
+          country: a('country', 'country/region'),
+        }
+      }),
+      urls: sites.flatMap(i => (r[i] || '').split(' ::: ').map(v => ({ v, label: '' }))),
+      groups: g(labels)
+        .split(/ ::: |;/)
+        .filter(x => !x.trim().startsWith('*')), // Google's own, such as * myContacts
+      note: g(note),
     })
     return x ? [x] : []
   })
 }
 /** Either kind of file. */
-export const readContacts = (text: string): Contact[] => {
-  const l = /BEGIN:VCARD/i.test(text) ? readCards(text) : readCsv(text)
+export const readContacts = (text: string, pictures?: Map<string, string>): Contact[] => {
+  const l = /BEGIN:VCARD/i.test(text) ? readCardsById(text, pictures).map(([, c]) => c) : readCsv(text)
   if (!l.length) throw new Error('There are no contacts in that file.')
   return l
 }

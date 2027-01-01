@@ -96,12 +96,13 @@ $routes = [
     'nc_delete' => nc_delete(...),
     'nc_backup' => nc_backup(...),
 
-    // contacts.php and calendar.php
+    // contacts.php, contact_photos.php and calendar.php
     'contacts' => contacts(...),
     'contacts_change' => contacts_change(...),
     'contacts_follow' => contacts_follow(...),
     'contacts_followed' => contacts_followed(...),
     'contacts_nc' => contacts_nc(...),
+    'contact_photo' => contact_photo(...),
     'calendar' => calendar(...),
 
     // clouds.php

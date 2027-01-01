@@ -42,6 +42,7 @@ require_once __DIR__ . '/nextcloud.php';
 require_once __DIR__ . '/nextcloud_files.php';
 require_once __DIR__ . '/nextcloud_backup.php';
 require_once __DIR__ . '/contacts.php';
+require_once __DIR__ . '/contact_photos.php';
 require_once __DIR__ . '/calendar.php';
 
 // Other places with files, and the lists of what is on every drive.

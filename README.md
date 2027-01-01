@@ -243,13 +243,17 @@ Everybody from all your phones and mail accounts in one list. Press **Import**, 
 With Nextcloud connected under Files, contacts come in by themselves: once a day, when Quest base is open somewhere, it reads all address books there. **Import** has a switch for this and a button to read them now.
 
 - Somebody who changed in Nextcloud changes here too. What you changed here yourself stays, and is not sent to Nextcloud.
+- **Everything Nextcloud knows about somebody comes along**: several numbers, mail addresses and postal addresses with their kind, job, birthday, websites, chat names, related people, notes, groups and the photo. **Edit** shows what is filled in, and **More details** adds the rest.
+- **Groups** are above the list. Press one to see only its people, and **New group** or **Change group** to choose who is in it. Groups of an iPhone that come through Nextcloud are here too.
+- **Photos**: press **Edit** and **Add photo**, then move the face into the circle. A small picture of 320 by 320 is kept in this server's database, and goes into the daily copy. Your own photo stays when the one in Nextcloud changes. A photo in Nextcloud that is only a link to another website is not fetched.
+- Your own photos, groups and other changes are kept here only. They are not sent to Nextcloud or to your phones.
 - Somebody who is gone from Nextcloud is never removed by itself. **Gone from Nextcloud** lets you keep or remove them.
 - Somebody you delete here stays in Nextcloud, and does not come back here.
 - iPhones can add Nextcloud as a contacts account, and Android phones can use DAVx⁵. Existing contacts in iCloud or Google have to be put into Nextcloud once.
 
 - Importing the same file again adds nothing twice.
 - **Duplicates** shows who shares a number, a mail address or only a name. `0812…`, `62812…` and `+62 812…` count as the same number. Merging keeps everything, and can be undone right after. **Not the same** hides a pair for good.
-- **Export** writes one .vcf file that any phone or account can import. Nothing is changed on your phones or accounts by itself.
+- **Export** writes one .vcf file, with the photos, that any phone or account can import. With a group chosen, it holds only that group. Nothing is changed on your phones or accounts by itself.
 - They are kept in this server's own database and are part of the daily Nextcloud copy, but not of **Copy everything** in Settings.
 
 ### Calendar

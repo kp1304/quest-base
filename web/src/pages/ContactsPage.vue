@@ -1,18 +1,31 @@
 <script setup lang="ts">
 // Everybody from all your phones and accounts, and who is in there twice.
-import { Download, Import, Plus } from '@lucide/vue'
+import { Download, Import, Pencil, Plus } from '@lucide/vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import ContactCard from '@/components/contacts/ContactCard.vue'
 import DoubleContacts from '@/components/contacts/DoubleContacts.vue'
 import GoneContacts from '@/components/contacts/GoneContacts.vue'
 import ContactDialog from '@/components/dialogs/ContactDialog.vue'
+import GroupDialog from '@/components/dialogs/GroupDialog.vue'
 import ImportDialog from '@/components/dialogs/ImportDialog.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import FilterBar from '@/components/FilterBar.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { Button } from '@/components/ui/button'
 import type { Contact, Contacts, Follow } from '@/lib/contacts'
-import { blank, findGroups, followNextcloud, loadContacts, phoneKey, sendContacts, toCards } from '@/lib/contacts'
+import {
+  addressText,
+  blank,
+  findGroups,
+  followNextcloud,
+  loadContacts,
+  phoneKey,
+  readPhotos,
+  sendContacts,
+  TEXT_KEYS,
+  toCards,
+  WAYS,
+} from '@/lib/contacts'
 import { api } from '@/lib/api'
 import { download } from '@/lib/download'
 import { AREAS, clock, today, uid } from '@/lib/model'
@@ -65,6 +78,23 @@ const readNow = async () => {
   }
 }
 const sources = computed(() => [...new Set(Object.values(all.value || {}).flatMap(c => c.sources))].sort())
+/** The groups you put people in, with how many are in each. The `groups` below are duplicates. */
+const teams = computed(() => {
+  const n = new Map<string, number>()
+  for (const c of Object.values(all.value || {})) for (const g of c.groups) n.set(g, (n.get(g) || 0) + 1)
+  return [...n].sort(([a], [b]) => a.localeCompare(b))
+})
+const teamNames = computed(() => teams.value.map(t => t[0]))
+const team = computed(() => (filter.value.startsWith('g:') ? filter.value.slice(2) : ''))
+/** The group that is open in its dialog. Empty is a new one. */
+const openTeam = ref<string>()
+const teamDone = (name: string) => {
+  openTeam.value = undefined
+  filter.value = name ? 'g:' + name : 'all'
+}
+watch(teamNames, l => {
+  if (team.value && !l.includes(team.value)) filter.value = 'all'
+})
 const gone = computed(() => Object.entries(all.value || {}).filter(([, c]) => c.left))
 const groups = computed(() => findGroups(all.value || {}))
 const total = computed(() => Object.keys(all.value || {}).length)
@@ -95,9 +125,15 @@ const rows = computed(() => {
     .filter(
       c =>
         (!filter.value.startsWith('s:') || c.sources.includes(filter.value.slice(2))) &&
+        (!team.value || c.groups.includes(team.value)) &&
         (!s ||
           (number && c.phones.some(p => (phoneKey(p.v) || p.v.replace(/\D/g, '')).includes(number))) ||
-          [c.name, c.org, c.note, ...c.phones.map(p => p.v), ...c.emails.map(m => m.v)]
+          [
+            ...TEXT_KEYS.filter(k => k !== 'photo').map(k => c[k]),
+            ...WAYS.flatMap(k => c[k].map(w => w.v)),
+            ...c.addresses.map(addressText),
+            ...c.groups,
+          ]
             .join('\n')
             .toLowerCase()
             .includes(s)),
@@ -165,9 +201,16 @@ const remove = async () => {
       : apply({}, [id], `Deleted ${n}.`)
   }
 }
-const write = () => {
-  const l = filter.value.startsWith('s:') ? rows.value : Object.values(all.value!)
-  download(`contacts-${today()}.vcf`, toCards(l), 'text/vcard')
+const write = async () => {
+  const l = /^[sg]:/.test(filter.value) ? rows.value : Object.values(all.value!)
+  busy.value = true
+  try {
+    download(`contacts-${today()}.vcf`, toCards(l, await readPhotos(l.map(c => c.photo))), 'text/vcard')
+  } catch (x) {
+    fail(x)
+  } finally {
+    busy.value = false
+  }
 }
 </script>
 
@@ -175,7 +218,7 @@ const write = () => {
   <div class="grid gap-5">
     <PageHeader title="Contacts">
       <template v-if="all">
-        <Button v-if="total" variant="secondary" @click="write"><Download />Export</Button>
+        <Button v-if="total" variant="secondary" :disabled="busy" @click="write"><Download />Export</Button>
         <Button variant="secondary" @click="openDialog('import')"><Import />Import</Button>
         <Button @click="add"><Plus />Add contact</Button>
       </template>
@@ -206,6 +249,19 @@ const write = () => {
     >
     <template v-if="all && total">
       <FilterBar v-model:filter="filter" v-model:search="search" :options="options" />
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Groups">
+        <Button
+          v-for="[g, n] in teams"
+          :key="g"
+          size="sm"
+          :variant="team === g ? 'default' : 'outline'"
+          :aria-pressed="team === g"
+          @click="filter = team === g ? 'all' : 'g:' + g"
+          >{{ g }}, {{ n }}</Button
+        >
+        <Button v-if="team" size="sm" variant="secondary" @click="openTeam = team"><Pencil />Change group</Button>
+        <Button v-else size="sm" variant="secondary" @click="openTeam = ''"><Plus />New group</Button>
+      </div>
       <div v-if="loose.length" class="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-4">
         <p class="min-w-0 flex-1 basis-60">
           {{ loose.length }} {{ loose.length > 1 ? 'contacts are' : 'contact is' }} not sorted yet, so only in Personal.
@@ -255,11 +311,22 @@ const write = () => {
       v-if="open && all && (draft || all[open])"
       :key="open"
       :contact="draft || all[open]"
+      :groups="teamNames"
       :is-new="!!draft"
       :busy="busy"
       @close="close"
       @save="save"
       @remove="remove"
+    />
+    <GroupDialog
+      v-if="openTeam !== undefined && all"
+      :group="openTeam"
+      :groups="teamNames"
+      :all="all"
+      :busy="busy"
+      :apply="apply"
+      @close="openTeam = undefined"
+      @done="teamDone"
     />
     <ImportDialog
       v-if="ui.dialog === 'import' && all"

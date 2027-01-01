@@ -1,21 +1,17 @@
 <script setup lang="ts">
 // One person in the list: press it for everything, or call and mail right away.
 import { Mail, Phone } from '@lucide/vue'
+import ContactPhoto from '@/components/contacts/ContactPhoto.vue'
 import { Button } from '@/components/ui/button'
 import type { Contact } from '@/lib/contacts'
 
 defineProps<{ contact: Contact }>()
 const emit = defineEmits<{ open: [] }>()
-const first = (n: string) => ([...n.replace(/[^\p{L}\p{N}]/gu, '')][0] || '?').toUpperCase()
 </script>
 
 <template>
   <div class="relative flex items-center gap-3 rounded-lg border bg-card p-3 hover:bg-accent/40">
-    <span
-      class="grid size-11 shrink-0 place-items-center rounded-full bg-secondary text-lg font-bold text-secondary-foreground"
-      aria-hidden="true"
-      >{{ first(contact.name) }}</span
-    >
+    <ContactPhoto :name="contact.name" :photo="contact.photo" />
     <span class="min-w-0 flex-1"
       ><button
         type="button"
