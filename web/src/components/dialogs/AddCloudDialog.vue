@@ -85,7 +85,15 @@ const save = async () => {
     description="Look at its files and download them here. Quest base cannot change anything there."
     @close="$emit('close')"
   >
-    <ToggleGroup v-model="kind" type="single" variant="outline" aria-label="Which place" :spacing="1" class="flex-wrap"
+    <!-- Pressing the chosen one again gives an empty value: then it stays chosen. -->
+    <ToggleGroup
+      type="single"
+      variant="outline"
+      aria-label="Which place"
+      :spacing="1"
+      :model-value="kind"
+      class="flex-wrap"
+      @update:model-value="$event && (kind = String($event))"
       ><ToggleGroupItem
         v-for="[k, n] in KINDS"
         :key="k"
