@@ -40,7 +40,10 @@ import UpkeepPage from '@/pages/UpkeepPage.vue'
 
 onMounted(start)
 // Opening something from the dashboard, or from a link, takes you to its side.
-watch([() => route.id, () => app.ready], () => { const s = sideOf(app.items[route.id]); if (['personal', 'work'].includes(s) && s !== area.value) moveTo(s) })
+watch([() => route.id, () => app.ready], () => {
+  const s = sideOf(app.items[route.id])
+  if (['personal', 'work'].includes(s) && s !== area.value) moveTo(s)
+})
 </script>
 
 <template>

@@ -1,0 +1,4 @@
+# These come from shadcn-vue and keep the layout they were made with.
+src/components/ui/
+# The colors of a theme stand in pairs on one line.
+src/theme.css

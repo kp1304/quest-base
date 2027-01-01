@@ -6,6 +6,10 @@ import Today from '@/components/Today.vue'
 
 export default { title: 'Dashboard' } satisfies Meta
 
-export const WhatNeedsYou: StoryObj = { render: () => ({ components: { NeedsYou }, template: '<div class="max-w-xl"><NeedsYou /></div>' }) }
-export const Quests: StoryObj = { render: () => ({ components: { QuestsTop }, template: '<div class="max-w-xl"><QuestsTop /></div>' }) }
+export const WhatNeedsYou: StoryObj = {
+  render: () => ({ components: { NeedsYou }, template: '<div class="max-w-xl"><NeedsYou /></div>' }),
+}
+export const Quests: StoryObj = {
+  render: () => ({ components: { QuestsTop }, template: '<div class="max-w-xl"><QuestsTop /></div>' }),
+}
 export const Middle: StoryObj = { render: () => ({ components: { Today }, template: '<Today />' }) }

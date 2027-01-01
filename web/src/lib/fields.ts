@@ -15,8 +15,14 @@ export interface FieldDef {
 }
 const kinds = (l: string[]): [string, string][] => l.map(k => [k, k === 'license' ? 'Licence' : cap(k)])
 const PARTS: Record<string, string[]> = {
-  laptop: Object.keys(SPEC), desktop: Object.keys(SPEC), server: ['model', 'cpu', 'ram', 'disk', 'os'],
-  phone: ['model', 'os', 'ram', 'disk', 'screen'], storage: ['model', 'disk', 'ram'], network: ['model'], screen: ['model', 'screen'], other: ['model'],
+  laptop: Object.keys(SPEC),
+  desktop: Object.keys(SPEC),
+  server: ['model', 'cpu', 'ram', 'disk', 'os'],
+  phone: ['model', 'os', 'ram', 'disk', 'screen'],
+  storage: ['model', 'disk', 'ram'],
+  network: ['model'],
+  screen: ['model', 'screen'],
+  other: ['model'],
 }
 const note: FieldDef = { key: 'note', label: 'Notes', kind: 'note', wide: true }
 
@@ -24,15 +30,42 @@ export const FIELDS: Record<string, FieldDef[]> = {
   asset: [
     { key: 'kind', label: 'Kind', kind: 'select', options: kinds(KINDS) },
     { key: 'where', label: 'Where it is', kind: 'text', show: v => !['domain', 'license'].includes(v.kind) },
-    { key: 'where', label: 'Provider', kind: 'text', placeholder: 'Who sells it', show: v => ['domain', 'license'].includes(v.kind) },
-    { key: 'term', label: 'How long it lasts', kind: 'select', options: [['', 'Not filled in'], ...Object.entries(TERMS)], show: v => isTermed(v) || v.kind === 'server' },
+    {
+      key: 'where',
+      label: 'Provider',
+      kind: 'text',
+      placeholder: 'Who sells it',
+      show: v => ['domain', 'license'].includes(v.kind),
+    },
+    {
+      key: 'term',
+      label: 'How long it lasts',
+      kind: 'select',
+      options: [['', 'Not filled in'], ...Object.entries(TERMS)],
+      show: v => isTermed(v) || v.kind === 'server',
+    },
     { key: 'expires', label: 'Runs until', kind: 'date', show: v => isTermed(v) && v.term !== 'perpetual' },
-    { key: 'every', label: 'Renewed for', kind: 'repeat', show: v => isTermed(v) && ['auto', 'manual'].includes(v.term) },
+    {
+      key: 'every',
+      label: 'Renewed for',
+      kind: 'repeat',
+      show: v => isTermed(v) && ['auto', 'manual'].includes(v.term),
+    },
     { key: 'asset', label: 'Installed on', kind: 'gear', show: v => v.kind === 'license' },
     { key: 'bought', label: 'Bought on', kind: 'date' },
-    { key: 'host', label: 'Computer name', kind: 'text', show: v => ['laptop', 'desktop', 'server', 'storage'].includes(v.kind) || (!!v.host && !isAuto(v.host)) },
+    {
+      key: 'host',
+      label: 'Computer name',
+      kind: 'text',
+      show: v => ['laptop', 'desktop', 'server', 'storage'].includes(v.kind) || (!!v.host && !isAuto(v.host)),
+    },
     { key: 'ssh', label: 'SSH address', kind: 'text', placeholder: 'kp@192.168.1.10', show: v => canSsh(v) },
-    ...Object.entries(SPEC).map(([k, label]): FieldDef => ({ key: 'spec.' + k, label, kind: 'text', show: v => !v.hw && (!!PARTS[v.kind]?.includes(k) || !!v.spec?.[k]) })),
+    ...Object.entries(SPEC).map(([k, label]): FieldDef => ({
+      key: 'spec.' + k,
+      label,
+      kind: 'text',
+      show: v => !v.hw && (!!PARTS[v.kind]?.includes(k) || !!v.spec?.[k]),
+    })),
     note,
   ],
   upkeep: [
@@ -50,7 +83,12 @@ export const FIELDS: Record<string, FieldDef[]> = {
   ],
   service: [
     { key: 'what', label: 'What it is for', kind: 'text', wide: true, placeholder: 'Backs up the photos every night' },
-    { key: 'group', label: 'Group', kind: 'select', options: [['', 'Automatic'], ...Object.entries(GROUPS).map(([k, g]): [string, string] => [k, g.name])] },
+    {
+      key: 'group',
+      label: 'Group',
+      kind: 'select',
+      options: [['', 'Automatic'], ...Object.entries(GROUPS).map(([k, g]): [string, string] => [k, g.name])],
+    },
     { key: 'kind', label: 'Kind', kind: 'select', options: kinds(SERVICE_KINDS) },
     { key: 'asset', label: 'Runs on', kind: 'gear' },
     { key: 'state', label: 'State', kind: 'select', options: [['', 'Unknown'], ...Object.entries(STATES)] },
@@ -63,9 +101,19 @@ export const FIELDS: Record<string, FieldDef[]> = {
     { key: 'asset', label: 'Belongs to', kind: 'gear', wide: true },
     { key: 'made', label: 'Made or last checked on', kind: 'date' },
     { key: 'every', label: 'Remind me to replace it', kind: 'repeat' },
-    { key: 'pub', label: 'Public key', kind: 'key', wide: true, placeholder: 'ssh-ed25519 AAAA… the one line from the .pub file' },
+    {
+      key: 'pub',
+      label: 'Public key',
+      kind: 'key',
+      wide: true,
+      placeholder: 'ssh-ed25519 AAAA… the one line from the .pub file',
+    },
     note,
   ],
 }
-export const getField = (v: any, key: string) => key.startsWith('spec.') ? v.spec?.[key.slice(5)] ?? '' : v[key] ?? ''
-export const setField = (v: any, key: string, x: any) => { if (key.startsWith('spec.')) (v.spec ||= {})[key.slice(5)] = x; else v[key] = x }
+export const getField = (v: any, key: string) =>
+  key.startsWith('spec.') ? (v.spec?.[key.slice(5)] ?? '') : (v[key] ?? '')
+export const setField = (v: any, key: string, x: any) => {
+  if (key.startsWith('spec.')) (v.spec ||= {})[key.slice(5)] = x
+  else v[key] = x
+}

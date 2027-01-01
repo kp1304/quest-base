@@ -1,0 +1,22 @@
+{
+  "semi": false,
+  "singleQuote": true,
+  "printWidth": 120,
+  "arrowParens": "avoid",
+  "trailingComma": "all",
+  "htmlWhitespaceSensitivity": "css",
+  "overrides": [
+    {
+      "files": "*.php",
+      "options": {
+        "plugins": [
+          "@prettier/plugin-php"
+        ],
+        "tabWidth": 4,
+        "phpVersion": "8.1",
+        "braceStyle": "per-cs",
+        "trailingCommaPHP": true
+      }
+    }
+  ]
+}

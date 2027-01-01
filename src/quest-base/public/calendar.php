@@ -8,7 +8,15 @@ const CALDAV = 'xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="
 function cal_ask(array $a, string $method, string $path, string $body): array
 {
     // The header also gives the calendars of others that you follow, such as holidays.
-    [$status, $head, $h] = nc_dav($a, $method, $path, ['Depth: 1', 'Content-Type: application/xml', 'X-NC-CalDAV-Webcal-Caching: On'], '<?xml version="1.0"?>' . $body, 'calendars', 20);
+    [$status, $head, $h] = nc_dav(
+        $a,
+        $method,
+        $path,
+        ['Depth: 1', 'Content-Type: application/xml', 'X-NC-CalDAV-Webcal-Caching: On'],
+        '<?xml version="1.0"?>' . $body,
+        'calendars',
+        20,
+    );
     $xml = nc_text($h);
     nc_ok($status, 'read the calendar');
     if (!str_contains($xml, '</d:multistatus>')) {
@@ -64,22 +72,40 @@ function cal_events(string $ics): array
                 $to = $e['DTEND'] ?? null;
                 if ($to === null && isset($e['DURATION'])) {
                     try {
-                        $at = (new DateTimeImmutable(is_int($from) ? "@$from" : "$from UTC"))->add(new DateInterval($e['DURATION']));
+                        $at = (new DateTimeImmutable(is_int($from) ? "@$from" : "$from UTC"))->add(
+                            new DateInterval($e['DURATION']),
+                        );
                         $to = is_int($from) ? $at->getTimestamp() : $at->format('Y-m-d');
                     } catch (Exception) {
                     }
                 }
-                if (is_string($from)) { // a whole day ends at the start of the next one
+                if (is_string($from)) {
+                    // a whole day ends at the start of the next one
                     $to = is_string($to) && $to > $from ? date('Y-m-d', strtotime("$to 12:00 -1 day")) : $from;
                 }
-                $list[] = ['name' => $e['SUMMARY'] ?? '', 'place' => $e['LOCATION'] ?? '', 'from' => $from, 'to' => gettype($to) === gettype($from) && $to >= $from ? $to : $from];
+                $list[] = [
+                    'name' => $e['SUMMARY'] ?? '',
+                    'place' => $e['LOCATION'] ?? '',
+                    'from' => $from,
+                    'to' => gettype($to) === gettype($from) && $to >= $from ? $to : $from,
+                ];
             }
             $e = null;
         } elseif ($e !== null && $in === '') {
             if ($name === 'DTSTART' || $name === 'DTEND') {
                 $e[$name] = cal_when($params, $v);
             } elseif ($name === 'SUMMARY' || $name === 'LOCATION') {
-                $e[$name] = mb_substr(trim((string) preg_replace_callback('/\\\\(.)/su', fn ($x) => strtolower($x[1]) === 'n' ? ' ' : $x[1], $v)), 0, 300);
+                $e[$name] = mb_substr(
+                    trim(
+                        (string) preg_replace_callback(
+                            '/\\\\(.)/su',
+                            fn($x) => strtolower($x[1]) === 'n' ? ' ' : $x[1],
+                            $v,
+                        ),
+                    ),
+                    0,
+                    300,
+                );
             } elseif ($name === 'STATUS' || $name === 'DURATION') {
                 $e[$name] = strtoupper(trim($v));
             }
@@ -95,25 +121,53 @@ function calendar_op(array $in): void
     }
     $a = nc_account();
     // A work side that is a folder of the personal Nextcloud has no calendars of its own.
-    $a && !($a['shared'] ?? false) || out(200, ['on' => false, 'shared' => (bool) $a]);
+    ($a && !($a['shared'] ?? false)) || out(200, ['on' => false, 'shared' => (bool) $a]);
     $a = nc_need();
     $from = (int) ($in['from'] ?? 0);
     $to = (int) ($in['to'] ?? 0);
-    $from > 0 && $to > $from && $to - $from <= 62 * 86400 || out(422, ['error' => 'Needs a few weeks']);
+    ($from > 0 && $to > $from && $to - $from <= 62 * 86400) || out(422, ['error' => 'Needs a few weeks']);
     $range = 'start="' . gmdate('Ymd\THis\Z', $from) . '" end="' . gmdate('Ymd\THis\Z', $to) . '"';
     try {
         $events = $calendars = [];
-        foreach (cal_ask($a, 'PROPFIND', '/', '<d:propfind ' . CALDAV . '><d:prop><d:resourcetype/><d:displayname/><a:calendar-color/></d:prop></d:propfind>') as $r) {
+        foreach (
+            cal_ask(
+                $a,
+                'PROPFIND',
+                '/',
+                '<d:propfind ' .
+                    CALDAV .
+                    '><d:prop><d:resourcetype/><d:displayname/><a:calendar-color/></d:prop></d:propfind>',
+            )
+            as $r
+        ) {
             $kind = preg_match('~<d:resourcetype>(.*?)</d:resourcetype>~s', $r, $m) ? $m[1] : '';
-            if (!preg_match('~<(?:\w+:)?(?:calendar|subscribed)(?: [^>]*)?/>~', $kind) || !preg_match('~<d:href>[^<]*/([^/<]+)/</d:href>~', $r, $m)) {
+            if (
+                !preg_match('~<(?:\w+:)?(?:calendar|subscribed)(?: [^>]*)?/>~', $kind) ||
+                !preg_match('~<d:href>[^<]*/([^/<]+)/</d:href>~', $r, $m)
+            ) {
                 continue;
             }
             $path = $m[1]; // still encoded, as Nextcloud wrote it
-            $name = preg_match('~<d:displayname>([^<]*)</d:displayname>~', $r, $m) ? cal_text($m[1]) : rawurldecode($path);
+            $name = preg_match('~<d:displayname>([^<]*)</d:displayname>~', $r, $m)
+                ? cal_text($m[1])
+                : rawurldecode($path);
             $n = count($calendars);
-            $calendars[] = ['name' => $name, 'colour' => preg_match('~calendar-color[^>]*>(#[0-9a-f]{6})~i', $r, $m) ? $m[1] : ''];
+            $calendars[] = [
+                'name' => $name,
+                'colour' => preg_match('~calendar-color[^>]*>(#[0-9a-f]{6})~i', $r, $m) ? $m[1] : '',
+            ];
             // Nextcloud works out events that repeat, and leaves out the times that were removed.
-            foreach (cal_ask($a, 'REPORT', "/$path/", '<c:calendar-query ' . CALDAV . "><d:prop><c:calendar-data><c:expand $range/></c:calendar-data></d:prop><c:filter><c:comp-filter name=\"VCALENDAR\"><c:comp-filter name=\"VEVENT\"><c:time-range $range/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>") as $x) {
+            foreach (
+                cal_ask(
+                    $a,
+                    'REPORT',
+                    "/$path/",
+                    '<c:calendar-query ' .
+                        CALDAV .
+                        "><d:prop><c:calendar-data><c:expand $range/></c:calendar-data></d:prop><c:filter><c:comp-filter name=\"VCALENDAR\"><c:comp-filter name=\"VEVENT\"><c:time-range $range/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>",
+                )
+                as $x
+            ) {
                 if (preg_match('~calendar-data[^>]*>([^<]*)<~', $x, $m)) {
                     foreach (cal_events(cal_text($m[1])) as $e) {
                         $events[] = $e + ['cal' => $n];
@@ -121,7 +175,13 @@ function calendar_op(array $in): void
                 }
             }
         }
-        out(200, ['on' => true, 'base' => $a['base'], 'user' => $a['user'], 'calendars' => $calendars, 'events' => array_slice($events, 0, 2000)]);
+        out(200, [
+            'on' => true,
+            'base' => $a['base'],
+            'user' => $a['user'],
+            'calendars' => $calendars,
+            'events' => array_slice($events, 0, 2000),
+        ]);
     } catch (RuntimeException $x) {
         out(502, ['error' => $x->getMessage()]);
     }

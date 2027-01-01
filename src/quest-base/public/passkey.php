@@ -31,7 +31,10 @@ function new_challenge(string $for): string
 function use_challenge(string $challenge, string $for): bool
 {
     $raw = (string) base64_decode(strtr($challenge, '-_', '+/'), true);
-    if (strlen($raw) !== 56 || !hash_equals(hash_hmac('sha256', $for . substr($raw, 0, 24), signing_key(), true), substr($raw, 24))) {
+    if (
+        strlen($raw) !== 56 ||
+        !hash_equals(hash_hmac('sha256', $for . substr($raw, 0, 24), signing_key(), true), substr($raw, 24))
+    ) {
         return false;
     }
     $until = unpack('J', substr($raw, 16, 8))[1];
@@ -39,7 +42,10 @@ function use_challenge(string $challenge, string $for): bool
         return false;
     }
     q('DELETE FROM used_challenges WHERE until < ?', [time()]);
-    return (bool) q('INSERT INTO used_challenges VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING 1', [hash('sha256', $raw), $until]);
+    return (bool) q('INSERT INTO used_challenges VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING 1', [
+        hash('sha256', $raw),
+        $until,
+    ]);
 }
 
 /**
@@ -48,15 +54,27 @@ function use_challenge(string $challenge, string $for): bool
  */
 function check_answer(string $client, string $auth, string $type, string $for, string $site): void
 {
-    $no = fn () => out(401, ['error' => 'That passkey was not accepted. Try again']);
+    $no = fn() => out(401, ['error' => 'That passkey was not accepted. Try again']);
     $c = json_decode($client, true);
-    if (!is_array($c) || ($c['type'] ?? '') !== $type || !is_string($c['challenge'] ?? null) || ($c['crossOrigin'] ?? false) !== false) {
+    if (
+        !is_array($c) ||
+        ($c['type'] ?? '') !== $type ||
+        !is_string($c['challenge'] ?? null) ||
+        ($c['crossOrigin'] ?? false) !== false
+    ) {
         $no();
     }
     $origin = (string) ($c['origin'] ?? '');
-    $right = $origin === 'https://' . $site || ($site === 'localhost' && preg_match('~\Ahttp://localhost(:\d+)?\z~', $origin));
+    $right =
+        $origin === 'https://' . $site ||
+        ($site === 'localhost' && preg_match('~\Ahttp://localhost(:\d+)?\z~', $origin));
     $flags = ord($auth[32] ?? "\0");
-    if (!$right || strlen($auth) < 37 || !hash_equals(hash('sha256', $site, true), substr($auth, 0, 32)) || ($flags & 5) !== 5) {
+    if (
+        !$right ||
+        strlen($auth) < 37 ||
+        !hash_equals(hash('sha256', $site, true), substr($auth, 0, 32)) ||
+        ($flags & 5) !== 5
+    ) {
         $no();
     }
     use_challenge($c['challenge'], $for) || $no();
@@ -71,7 +89,12 @@ function passkeys(): array
 function show_passkeys(): never
 {
     $site = site_name();
-    out(200, ['passkeys' => passkeys(), 'site' => $site, 'user' => user_id(), 'here' => array_column(q('SELECT id FROM passkeys WHERE site = ?', [$site]), 'id')]);
+    out(200, [
+        'passkeys' => passkeys(),
+        'site' => $site,
+        'user' => user_id(),
+        'here' => array_column(q('SELECT id FROM passkeys WHERE site = ?', [$site]), 'id'),
+    ]);
 }
 
 function user_id(): string
@@ -99,8 +122,13 @@ function passkey_new(array $in, string $session): never
     }
     $site = site_name();
     out(200, [
-        'challenge' => new_challenge('add' . $session), 'rp' => ['id' => $site, 'name' => 'Quest base'],
-        'user' => ['id' => user_id(), 'name' => (string) getenv('QUEST_USER'), 'displayName' => (string) getenv('QUEST_USER')],
+        'challenge' => new_challenge('add' . $session),
+        'rp' => ['id' => $site, 'name' => 'Quest base'],
+        'user' => [
+            'id' => user_id(),
+            'name' => (string) getenv('QUEST_USER'),
+            'displayName' => (string) getenv('QUEST_USER'),
+        ],
         'have' => array_column(q('SELECT id FROM passkeys WHERE site = ?', [$site]), 'id'),
     ]);
 }
@@ -117,25 +145,42 @@ function passkey_add(array $in, string $session): never
     if (!(ord($auth[32]) & 64) || $len < 1 || $len > 1023 || !hash_equals(substr($auth, 55, $len), $id)) {
         out(422, ['error' => 'That passkey is not complete. Try again']);
     }
-    $pem = "-----BEGIN PUBLIC KEY-----\n" . chunk_split(base64_encode(unb64u($in['key'] ?? null)), 64, "\n") . "-----END PUBLIC KEY-----\n";
+    $pem =
+        "-----BEGIN PUBLIC KEY-----\n" .
+        chunk_split(base64_encode(unb64u($in['key'] ?? null)), 64, "\n") .
+        "-----END PUBLIC KEY-----\n";
     $k = openssl_pkey_get_public($pem);
     $d = $k ? openssl_pkey_get_details($k) : null;
-    $good = $d && (($d['type'] === OPENSSL_KEYTYPE_EC && ($d['ec']['curve_name'] ?? '') === 'prime256v1') || ($d['type'] === OPENSSL_KEYTYPE_RSA && $d['bits'] >= 2048));
+    $good =
+        $d &&
+        (($d['type'] === OPENSSL_KEYTYPE_EC && ($d['ec']['curve_name'] ?? '') === 'prime256v1') ||
+            ($d['type'] === OPENSSL_KEYTYPE_RSA && $d['bits'] >= 2048));
     $good || out(422, ['error' => 'This device uses a kind of key that is not supported']);
     $name = trim(mb_substr(is_string($in['name'] ?? null) ? $in['name'] : '', 0, 60)) ?: 'Passkey';
-    q('INSERT INTO passkeys (id, site, name, public_key, counter, created_at, used_at) VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT DO NOTHING',
-        [b64u($id), $site, $name, $pem, unpack('N', substr($auth, 33, 4))[1], time()]);
+    q(
+        'INSERT INTO passkeys (id, site, name, public_key, counter, created_at, used_at) VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT DO NOTHING',
+        [b64u($id), $site, $name, $pem, unpack('N', substr($auth, 33, 4))[1], time()],
+    );
     show_passkeys();
 }
 
 function passkey_login(array $in): never
 {
-    $no = fn () => out(401, ['error' => 'That passkey is not known here. Use your password and code']);
-    $p = q('SELECT * FROM passkeys WHERE id = ?', [is_string($in['id'] ?? null) ? $in['id'] : ''])[0] ?? out(404, ['error' => 'That passkey was removed here. Use your password and code']);
+    $no = fn() => out(401, ['error' => 'That passkey is not known here. Use your password and code']);
+    $p =
+        q('SELECT * FROM passkeys WHERE id = ?', [is_string($in['id'] ?? null) ? $in['id'] : ''])[0] ??
+        out(404, ['error' => 'That passkey was removed here. Use your password and code']);
     $client = unb64u($in['client'] ?? null);
     $auth = unb64u($in['auth'] ?? null);
     // Signature first: a stranger cannot use up challenges or learn anything.
-    if (openssl_verify($auth . hash('sha256', $client, true), unb64u($in['signature'] ?? null), $p['public_key'], OPENSSL_ALGO_SHA256) !== 1) {
+    if (
+        openssl_verify(
+            $auth . hash('sha256', $client, true),
+            unb64u($in['signature'] ?? null),
+            $p['public_key'],
+            OPENSSL_ALGO_SHA256,
+        ) !== 1
+    ) {
         $no();
     }
     check_answer($client, $auth, 'webauthn.get', 'login', $p['site']);

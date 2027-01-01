@@ -12,14 +12,37 @@ import { app } from '@/lib/store'
 
 const emit = defineEmits<{ found: [number, boolean] }>()
 const state = ref<NewsState>()
-onMounted(() => app.mode === 'server' && api({ op: 'news' }).then(s => { state.value = s }, () => {}))
+onMounted(
+  () =>
+    app.mode === 'server' &&
+    api({ op: 'news' }).then(
+      s => {
+        state.value = s
+      },
+      () => {},
+    ),
+)
 const week = Date.now() / 1000 - 7 * 86400
-const rank = (n: News) => touches(n).danger ? 3 : n.score
-const top = computed(() => (state.value?.items || []).filter(n => !n.read && n.at > week && forYou(n)).sort((a, b) => rank(b) - rank(a) || b.at - a.at).slice(0, 4))
+const rank = (n: News) => (touches(n).danger ? 3 : n.score)
+const top = computed(() =>
+  (state.value?.items || [])
+    .filter(n => !n.read && n.at > week && forYou(n))
+    .sort((a, b) => rank(b) - rank(a) || b.at - a.at)
+    .slice(0, 4),
+)
 // The dashboard puts news higher when there is a warning in it.
-watch(top, l => emit('found', l.length, l.some(n => touches(n).danger)))
+watch(top, l =>
+  emit(
+    'found',
+    l.length,
+    l.some(n => touches(n).danger),
+  ),
+)
 const site = (n: News) => state.value!.feeds.find(f => f.id === n.feed)?.name || ''
-const read = (n: News) => { n.read = 1; api({ op: 'news_read', id: n.id, on: true }).catch(() => {}) }
+const read = (n: News) => {
+  n.read = 1
+  api({ op: 'news_read', id: n.id, on: true }).catch(() => {})
+}
 </script>
 
 <template>

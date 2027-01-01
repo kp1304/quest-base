@@ -8,16 +8,24 @@ function contacts_state(string $side): array
 {
     $a = json_decode((string) setting(nc_name('nextcloud', $side)), true);
     $s = json_decode((string) setting(nc_name('contacts_follow', $side)), true) ?: [];
-    return ['can' => isset($a['pass']) && !($a['shared'] ?? false), 'on' => ($s['on'] ?? true) === true, 'at' => (int) ($s['at'] ?? 0), 'try' => (int) ($s['try'] ?? 0), 'trouble' => (string) ($s['trouble'] ?? '')];
+    return [
+        'can' => isset($a['pass']) && !($a['shared'] ?? false),
+        'on' => ($s['on'] ?? true) === true,
+        'at' => (int) ($s['at'] ?? 0),
+        'try' => (int) ($s['try'] ?? 0),
+        'trouble' => (string) ($s['trouble'] ?? ''),
+    ];
 }
 
 /** The sides whose Nextcloud was not read for a day. The open page then does it, because it knows how to read cards. */
 function contacts_due(): array
 {
-    return array_values(array_filter(['personal', 'work'], function ($side) {
-        $s = contacts_state($side);
-        return $s['can'] && $s['on'] && $s['at'] < time() - 86400 && $s['try'] < time() - 3600;
-    }));
+    return array_values(
+        array_filter(['personal', 'work'], function ($side) {
+            $s = contacts_state($side);
+            return $s['can'] && $s['on'] && $s['at'] < time() - 86400 && $s['try'] < time() - 3600;
+        }),
+    );
 }
 
 /** All cards in an answer, without pictures, which are large and not used. Half an answer is refused, or people would seem to be gone. */
@@ -31,10 +39,12 @@ function contacts_cards($h, array $head): string
         if ($l[0] !== ' ' && $l[0] !== "\t") {
             $skip = (bool) preg_match('/\A(?:[\w-]+\.)?(?:PHOTO|LOGO|SOUND|KEY)[;:]/i', $l);
         }
-        $skip || $text .= $l;
+        $skip || ($text .= $l);
         strlen($text) <= 16777216 || throw new RuntimeException('There are too many contacts in Nextcloud to read');
     }
-    $cut = stream_get_meta_data($h)['timed_out'] || (isset($head['content-length']) && !isset($head['content-encoding']) && $got < (int) $head['content-length']);
+    $cut =
+        stream_get_meta_data($h)['timed_out'] ||
+        (isset($head['content-length']) && !isset($head['content-encoding']) && $got < (int) $head['content-length']);
     fclose($h);
     if ($cut || preg_match_all('/^BEGIN:VCARD/mi', $text) !== preg_match_all('/^END:VCARD/mi', $text)) {
         throw new RuntimeException('Nextcloud stopped in the middle of the contacts');
@@ -56,12 +66,16 @@ function contacts_op(array $in): void
             $save = is_array($in['save'] ?? null) ? $in['save'] : [];
             $drop = is_array($in['drop'] ?? null) ? $in['drop'] : [];
             foreach ([...array_keys($save), ...$drop] as $id) {
-                is_scalar($id) && preg_match('/\A[\w-]{1,60}\z/', (string) $id) || out(422, ['error' => 'Bad contact']);
+                (is_scalar($id) && preg_match('/\A[\w-]{1,60}\z/', (string) $id)) ||
+                    out(422, ['error' => 'Bad contact']);
             }
             db()->exec('BEGIN IMMEDIATE'); // waits its turn before reading, so another writer cannot get in between
             foreach ($save as $id => $c) {
-                is_array($c) && is_string($c['name'] ?? null) || out(422, ['error' => 'A contact needs a name']);
-                q('INSERT INTO contacts VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data', [(string) $id, json_encode($c, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
+                (is_array($c) && is_string($c['name'] ?? null)) || out(422, ['error' => 'A contact needs a name']);
+                q('INSERT INTO contacts VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data', [
+                    (string) $id,
+                    json_encode($c, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                ]);
             }
             foreach ($drop as $id) {
                 q('DELETE FROM contacts WHERE id = ?', [(string) $id]);
@@ -71,32 +85,51 @@ function contacts_op(array $in): void
 
         case 'contacts_follow': // how it follows Nextcloud, and switching that on or off
             if (is_bool($in['on'] ?? null)) {
-                setting(nc_name('contacts_follow'), json_encode(['on' => $in['on'], 'try' => 0] + contacts_state(nc_side())));
+                setting(
+                    nc_name('contacts_follow'),
+                    json_encode(['on' => $in['on'], 'try' => 0] + contacts_state(nc_side())),
+                );
             }
             out(200, contacts_state(nc_side()));
 
         case 'contacts_followed': // the page has saved what it read, or could not
             $e = is_string($in['error'] ?? null) ? mb_substr($in['error'], 0, 200) : '';
-            setting(nc_name('contacts_follow'), json_encode(['trouble' => $e] + ($e === '' ? ['at' => time()] : []) + contacts_state(nc_side())));
+            setting(
+                nc_name('contacts_follow'),
+                json_encode(['trouble' => $e] + ($e === '' ? ['at' => time()] : []) + contacts_state(nc_side())),
+            );
             out(200, ['ok' => true]);
 
         case 'contacts_nc': // every address book in your Nextcloud, as vCard text
             $a = nc_need();
-            if (($in['due'] ?? false) === true) { // two open pages do not both do it
+            if (($in['due'] ?? false) === true) {
+                // two open pages do not both do it
                 db()->exec('BEGIN IMMEDIATE');
                 $mine = in_array(nc_side(), contacts_due(), true);
-                $mine && setting(nc_name('contacts_follow'), json_encode(['try' => time()] + contacts_state(nc_side())));
+                $mine &&
+                    setting(nc_name('contacts_follow'), json_encode(['try' => time()] + contacts_state(nc_side())));
                 db()->exec('COMMIT');
                 $mine || out(200, ['skip' => true]);
             }
             try {
-                [$status, , $h] = nc_dav($a, 'PROPFIND', '/', ['Depth: 1', 'Content-Type: application/xml'], '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>', 'addressbooks/users');
+                [$status, , $h] = nc_dav(
+                    $a,
+                    'PROPFIND',
+                    '/',
+                    ['Depth: 1', 'Content-Type: application/xml'],
+                    '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>',
+                    'addressbooks/users',
+                );
                 $xml = nc_text($h);
                 nc_ok($status, 'open the contacts');
                 $text = '';
                 foreach (array_slice(explode('<d:response>', $xml), 1) as $r) {
                     // The list of everybody who uses that Nextcloud is not an address book of yours.
-                    if (!str_contains($r, 'addressbook/>') || !preg_match('~<d:href>[^<]*/([^/<]+)/</d:href>~', $r, $m) || str_starts_with($m[1], 'z-')) {
+                    if (
+                        !str_contains($r, 'addressbook/>') ||
+                        !preg_match('~<d:href>[^<]*/([^/<]+)/</d:href>~', $r, $m) ||
+                        str_starts_with($m[1], 'z-')
+                    ) {
                         continue;
                     }
                     [$status, $head, $h] = nc_dav($a, 'GET', "/{$m[1]}?export", [], null, 'addressbooks/users');

@@ -11,7 +11,9 @@ try {
     $n = (int) q('SELECT COUNT(*) AS n FROM items')[0]['n'];
     $n === (int) $argv[1] || exit("it has $n items instead of $argv[1]");
     // The Nextcloud login can only be opened with the login settings that belong to this data.
-    setting('nextcloud') === null || (nc_account('personal')['pass'] ?? '') !== '' || exit('the login settings do not fit the data');
+    setting('nextcloud') === null ||
+        (nc_account('personal')['pass'] ?? '') !== '' ||
+        exit('the login settings do not fit the data');
 } catch (Throwable $x) {
     exit(strtr(mb_substr($x->getMessage(), 0, 200), "\r\n", '  '));
 }
