@@ -81,6 +81,8 @@ $routes = [
     'feed_add' => feed_add(...),
     'feed_off' => feed_off(...),
     'site_no' => site_no(...),
+    'site_search' => site_search(...),
+    'find_now' => find_now(...),
 
     // nextcloud.php, nextcloud_files.php and nextcloud_backup.php
     'nc' => nc_state(...),

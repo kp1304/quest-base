@@ -190,19 +190,38 @@ function feed_find(string $url): array
     if ($f = feed_read($body, $at)) {
         return $f + ['url' => $at];
     }
-    preg_match_all('~<link\b[^>]*>~i', substr($body, 0, 500000), $m);
+    // First what the page itself names, then links that look like a feed, then the usual addresses.
+    $named = [];
+    $looks = [];
+    preg_match_all('~<(?:link|a)\b[^>]*>~i', substr($body, 0, 1000000), $m);
     foreach ($m[0] as $l) {
-        if (
-            preg_match('~type=["\']?application/(rss|atom)\+xml~i', $l) &&
-            preg_match('~href=(?|"([^"]+)|\'([^\']+)|([^\s"\'>]+))~i', $l, $x)
-        ) {
-            [$body, $at] = web_get(web_join($at, html_entity_decode($x[1], ENT_QUOTES | ENT_HTML5, 'UTF-8')));
-            if ($f = feed_read($body, $at)) {
-                return $f + ['url' => $at];
-            }
+        if (!preg_match('~href=(?|"([^"]+)|\'([^\']+)|([^\s"\'>]+))~i', $l, $x)) {
+            continue;
+        }
+        $to = web_join($at, html_entity_decode($x[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        if (preg_match('~type=["\']?application/(rss|atom)\+xml~i', $l)) {
+            $named[] = $to;
+        } elseif (preg_match('~(/(rss|feed|atom)(/|\.xml|\.php)?|\.rss)\z~i', $to)) {
+            $looks[] = $to;
         }
     }
-    throw new RuntimeException(
-        'That site has no news feed. Try the page where it lists its articles, or look for the word RSS there',
-    );
+    $try = [...array_slice($named, 0, 4), ...array_slice($looks, 0, 4)];
+    foreach (['/feed', '/rss', '/rss.xml', '/feed.xml', '/atom.xml', '/index.xml'] as $path) {
+        $try[] = web_join($at, $path);
+    }
+    $end = time() + 30; // you are waiting for this
+    foreach (array_unique($try) as $to) {
+        if (time() > $end) {
+            break;
+        }
+        try {
+            [$body, $url] = web_get($to);
+        } catch (RuntimeException) {
+            continue;
+        }
+        if ($f = feed_read($body, $url)) {
+            return $f + ['url' => $url];
+        }
+    }
+    throw new RuntimeException('That site has no news feed that this server can find. Type what it is about instead');
 }

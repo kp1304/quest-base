@@ -1,6 +1,7 @@
 // News from the sites you follow, and what in it is about things you use. See news.php.
 import { computed } from 'vue'
 import type { Worker } from '@/components/ModelSelect.vue'
+import { dayOf } from './model'
 import { gear, isHere, services } from './store'
 
 export interface Feed {
@@ -27,10 +28,14 @@ export interface NewsState {
   feeds: Feed[]
   items: News[]
   likes: string
+  words: string[]
   ai: Worker | null
   on: boolean
   waiting: number
   find: boolean
+  /** How much of a search for new sites is left to do. */
+  left: { words: number; search: number; test: number; ai: number }
+  asked: boolean
   block: string
   sites: Found[]
 }
@@ -43,8 +48,8 @@ export interface Found {
   about: string
 }
 
-/** Sites to start with, and the words in "What I like" that they are for. Each address was checked on 2027-01-01. */
-export const IDEAS = [
+/** Sites to start with, and the words in "What I like" that they are for. A broad one writes about much more than that. Each address was checked on 2027-01-01. */
+export const IDEAS: { name: string; about: string; url: string; fits: RegExp; broad?: boolean }[] = [
   { name: 'Laravel News', about: 'Laravel and PHP', url: 'https://feed.laravel-news.com/', fits: /laravel|\bphp\b/i },
   { name: 'PHP', about: 'New versions of PHP', url: 'https://www.php.net/feed.atom', fits: /\bphp\b/i },
   { name: 'Docker', about: 'Docker and containers', url: 'https://www.docker.com/feed/', fits: /docker|container/i },
@@ -71,6 +76,7 @@ export const IDEAS = [
     about: 'PC games and hardware',
     url: 'https://www.pcgamer.com/rss/',
     fits: /steam|\bgam(e|es|ing)\b/i,
+    broad: true,
   },
   {
     name: 'OMG! Ubuntu',
@@ -103,6 +109,7 @@ export const IDEAS = [
     about: 'Where technology is going',
     url: 'https://www.technologyreview.com/feed/',
     fits: /future|technolog|teknologi|\bai\b/i,
+    broad: true,
   },
   {
     name: 'TechCrunch AI',
@@ -116,7 +123,12 @@ export const IDEAS = [
     url: 'https://reactormag.com/feed/',
     fits: /sci-?\s?fi|science fiction|fantasy/i,
   },
-  { name: 'Antara', about: 'Indonesian news', url: 'https://www.antaranews.com/rss/terkini.xml', fits: /indonesia/i },
+  {
+    name: 'Antara',
+    about: 'Indonesian news',
+    url: 'https://www.antaranews.com/rss/terkini.xml',
+    fits: /i, broad: truendonesia/i,
+  },
   {
     name: 'Antara Surabaya',
     about: 'News from Surabaya',
@@ -133,13 +145,14 @@ export const IDEAS = [
     name: 'Antara English',
     about: 'Indonesian news in English',
     url: 'https://en.antaranews.com/rss/news.xml',
-    fits: /indonesian news in english/i,
+    fits: /i, broad: truendonesian news in english/i,
   },
   {
     name: 'BleepingComputer',
     about: 'Security problems and leaks',
     url: 'https://www.bleepingcomputer.com/feed/',
     fits: /security|keamanan|hack/i,
+    broad: true,
   },
   { name: 'NASA', about: 'Space', url: 'https://www.nasa.gov/feed/', fits: /space|nasa|astronom/i },
 ]
@@ -222,5 +235,39 @@ export const touches = (n: News) => {
   const name = mine.value.find(p => p.find.test(n.title))?.name || ''
   return { name, danger: !!name && DANGER.test(`${n.title} ${n.text}`) }
 }
-/** Worth your time: a warning about something you use, or what the AI says fits you. */
-export const forYou = (n: News) => n.score > 0 || !!touches(n).name
+/** Is this site, from the list above, one that you follow? You may have added it by another address. */
+export const isIdea = (f: Feed, i: { name: string; url: string }) =>
+  f.name === i.name || f.url.replace(/^http:/, 'https:') === i.url
+
+/**
+ * Worth your time: something you use, or what fits "What I like". The AI decides that once it has read an item.
+ * Until then your own words do: they are in the item, or the whole site is about one of them.
+ */
+export const forYouIn = (s?: NewsState) => {
+  const words = (s?.words || []).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const named = words.length ? new RegExp(`(^|[^\\p{L}\\p{N}])(${words.join('|')})($|[^\\p{L}\\p{N}])`, 'iu') : null
+  const about = new Set(
+    s?.feeds.filter(f => IDEAS.some(i => !i.broad && i.fits.test(s.likes) && isIdea(f, i))).map(f => f.id),
+  )
+  return (n: News) =>
+    n.score > 0 || !!touches(n).name || (n.score < 0 && (about.has(n.feed) || !!named?.test(`${n.title} ${n.text}`)))
+}
+
+/** Some sites write a hundred items a day. Of each day, only the newest few of a site are shown until you open the rest. */
+export const PER_DAY = 5
+export type Row = { item: News } | { key: string; feed: number; more: number }
+export const rows = (list: News[], open: Set<string>): Row[] => {
+  const count: Record<string, number> = {}
+  const key = (n: News) => `${dayOf(n.at)} ${n.feed}`
+  list.forEach(n => {
+    count[key(n)] = (count[key(n)] || 0) + 1
+  })
+  const seen: Record<string, number> = {}
+  return list.flatMap((n): Row[] => {
+    const k = key(n)
+    const at = (seen[k] = (seen[k] || 0) + 1)
+    const more = count[k] - PER_DAY
+    if (at <= PER_DAY || more < 2 || open.has(k)) return [{ item: n }]
+    return at === PER_DAY + 1 ? [{ key: k, feed: n.feed, more }] : []
+  })
+}

@@ -102,6 +102,7 @@ function news_state(string $side): array
         ),
         ...find_state($side),
         'likes' => (string) setting("news_likes_$side"),
+        'words' => find_topics((string) setting("news_likes_$side")), // the page looks for these itself
         'ai' => ai_worker('news_ai'),
         'on' => ai_on(),
         'waiting' => (int) q(
@@ -125,6 +126,7 @@ function news(array $in): array
             news_fetch();
         }
     }
+    news_when_due(); // also goes on with a search for new sites
     return news_state($side);
 }
 

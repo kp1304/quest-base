@@ -3,7 +3,7 @@ import type { Ref } from 'vue'
 import { computed, ref } from 'vue'
 import { api } from '@/lib/api'
 import type { NewsState } from '@/lib/news'
-import { IDEAS } from '@/lib/news'
+import { IDEAS, isIdea } from '@/lib/news'
 import { fail, say } from '@/lib/store'
 import { confirm } from '@/lib/ui'
 
@@ -13,9 +13,7 @@ export const useSites = (state: Ref<NewsState | undefined>, failed: () => void) 
   const error = ref('')
   /** The address that is being added, or how far "Add these" is. */
   const busy = ref('')
-  const ideas = computed(() =>
-    IDEAS.filter(i => !state.value?.feeds.some(f => f.name === i.name || f.url.replace(/^http:/, 'https:') === i.url)),
-  )
+  const ideas = computed(() => IDEAS.filter(i => !state.value?.feeds.some(f => isIdea(f, i))))
   // What fits comes from your own words, so it also works without an AI.
   const fitting = computed(() => ideas.value.filter(i => i.fits.test(state.value?.likes || '')))
   const others = computed(() => ideas.value.filter(i => !fitting.value.includes(i)))
@@ -33,6 +31,7 @@ export const useSites = (state: Ref<NewsState | undefined>, failed: () => void) 
       }
     }
     busy.value = ''
+    if (missed.length) failed()
     error.value = missed.join('. ')
     if (missed.length < all.length) say(`Added ${all.length - missed.length} sites.`)
   }
@@ -57,6 +56,57 @@ export const useSites = (state: Ref<NewsState | undefined>, failed: () => void) 
       busy.value = ''
     }
   }
+  /** One box for both: something with a dot and no spaces is an address, the rest is a subject. */
+  const isAddress = (t: string) => /^\S+\.\S+$/.test(t.trim())
+  const addOrFind = async () => {
+    const t = url.value.trim()
+    if (!t || busy.value) return
+    if (isAddress(t)) return add(t)
+    busy.value = t
+    error.value = ''
+    try {
+      state.value = await api({ op: 'site_search', topic: t })
+      url.value = ''
+    } catch (x: any) {
+      error.value = x.message
+    } finally {
+      busy.value = ''
+    }
+  }
+  /** "Find sites for me". The first time it says what will happen, because the subjects leave your server. */
+  const findNow = async () => {
+    if (!state.value) return
+    const first = !state.value.find
+    if (
+      first &&
+      !(await confirm({
+        title: 'Find sites for what you like?',
+        text: 'Your own AI turns your subjects into search words. Your server searches for those at Feedly, tests what it finds, and your AI picks what fits. Feedly sees the words and the address of your server. It looks again every week, and nothing is added until you press Add.',
+        yes: 'Find sites',
+      }))
+    )
+      return
+    return api({ op: 'find_now' }).then(s => {
+      state.value = s
+      say(
+        s.ai
+          ? 'Looking. This takes a few minutes, and you can leave this page.'
+          : 'Looking, without an AI to pick. You can choose one under What I like.',
+      )
+    }, fail)
+  }
+  /** One line about how far that is, or nothing when it is done. */
+  const progress = computed(() => {
+    const s = state.value
+    if (!s?.find) return ''
+    const { words, search, test, ai } = s.left
+    if (s.asked && words) return `Your AI on ${s.ai?.host} thinks of words to search for.`
+    if (s.asked && (search || test))
+      return `Looking for sites: ${[search && `${search} subjects to search`, test && `${test} sites to test`].filter(Boolean).join(', ')}.`
+    return ai
+      ? `${ai} ${ai === 1 ? 'site that was found waits' : 'sites that were found wait'} for your AI on ${s.ai?.host}.`
+      : ''
+  })
   const drop = async (id: number, name: string) => {
     if (
       await confirm({
@@ -71,6 +121,6 @@ export const useSites = (state: Ref<NewsState | undefined>, failed: () => void) 
       }, fail)
   }
 
-  return { url, error, busy, ideas, fitting, others, offers, add, addAll, noSite, drop }
+  return { url, error, busy, ideas, fitting, others, offers, add, addAll, addOrFind, findNow, progress, noSite, drop }
 }
 export type Sites = ReturnType<typeof useSites>

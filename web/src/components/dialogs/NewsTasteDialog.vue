@@ -61,8 +61,9 @@ const save = () =>
       <label class="flex items-start gap-3"
         ><Checkbox v-model="find" class="mt-1" /><span class="min-w-0"
           >Look for new sites every week<span class="block text-sm text-muted-foreground"
-            >This server searches for each of these subjects at Feedly, which then sees the subject and your server's
-            address. It tests what it finds, your AI says what fits, and you decide what to add.</span
+            >Your AI turns these subjects into search words, and this server searches for them at Feedly, which then
+            sees those words and your server's address. It tests what it finds, your AI says what fits, and you decide
+            what to add.</span
           ></span
         ></label
       >
