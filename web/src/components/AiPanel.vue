@@ -43,7 +43,7 @@ const flip = () =>
 const MAY = [
   'Turn what you type into entries, which you check before they are saved',
   'Say what window names were about, if you turned that on',
-  'Sum up news, and pick items and sites that fit you, if you turned that on',
+  'Sum up and round up news, and pick items and sites that fit you, if you turned that on',
 ]
 const NEVER = [
   'Run a program or command, on this server or on a computer',
@@ -60,6 +60,8 @@ const KINDS: Record<string, string> = {
   news: 'News',
   sites: 'News sites',
   words: 'Search words for news sites',
+  round_sort: 'News round-up, putting stories together',
+  round_write: 'News round-up, writing',
 }
 const time = (s: number) => (s < 90 ? `${s} s` : `${Math.round(s / 60)} min`)
 const windows = (host: string) => /windows/i.test(gear.value.find(g => g.host === host)?.spec?.os || '')

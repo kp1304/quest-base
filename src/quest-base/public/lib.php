@@ -36,6 +36,7 @@ require_once __DIR__ . '/videos.php';
 require_once __DIR__ . '/feeds.php';
 require_once __DIR__ . '/news.php';
 require_once __DIR__ . '/newsfind.php';
+require_once __DIR__ . '/newsround.php';
 
 // Nextcloud, and what comes from it.
 require_once __DIR__ . '/nextcloud.php';

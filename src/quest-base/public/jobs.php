@@ -1,6 +1,6 @@
 <?php
 // Questions for your own AI. The page puts one in the queue, the helper on that computer takes it,
-// and the page collects the answer. Jobs with a kind are background work; see sorter.php, news.php and newsfind.php.
+// and the page collects the answer. Jobs with a kind are background work; see sorter.php, news.php, newsfind.php and newsround.php.
 declare(strict_types=1);
 
 /** Puts a question in the queue for one computer. */
@@ -78,13 +78,18 @@ function agent_next(string $host): never
                         [time(), $host],
                     )[0] ?? null;
         $own = ($job['kind'] ?? '') === ''; // you asked for it, so it does not wait until you are away
+        if (!$job && $hold === '') {
+            $job = round_next($host, true);
+        }
         if (!$job && $hold === '' && find_asked()) {
             $job = find_words_next($host) ?? find_next($host);
         }
         if (!$job && $idle && $hold === '') {
             $own = false;
             $idle = false;
-            $job = find_words_next($host) ?? (find_next($host) ?? (news_next($host) ?? sorter_next($host)));
+            $job =
+                find_words_next($host) ??
+                (find_next($host) ?? (round_next($host, false) ?? (news_next($host) ?? sorter_next($host))));
         }
         if ($job) {
             header('X-Quest-Do: ask');
@@ -150,9 +155,13 @@ function agent_result(string $host): never
     if ($job && $job['kind'] !== '') {
         q('DELETE FROM jobs WHERE id = ?', [$job['id']]);
         $done =
-            ['news' => news_result(...), 'sites' => find_result(...), 'words' => find_words_result(...)][
-                $job['kind']
-            ] ?? sorter_result(...);
+            [
+                'news' => news_result(...),
+                'sites' => find_result(...),
+                'words' => find_words_result(...),
+                'round_sort' => round_sort_result(...),
+                'round_write' => round_write_result(...),
+            ][$job['kind']] ?? sorter_result(...);
         $done($job, $error ? null : $content);
         out(200, OK);
     }
