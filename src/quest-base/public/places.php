@@ -84,7 +84,7 @@ function track_key(array $in): array
         q(
             "SELECT id, json_extract(data, '$.name') AS name
                 FROM items
-                WHERE id = ? AND json_extract(data, '$.t') = 'asset' AND json_extract(data, '$.kind') = 'phone'",
+                WHERE id = ? AND json_extract(data, '$.t') = 'asset' AND json_extract(data, '$.kind') IN ('phone', 'tablet')",
             [(string) ($in['asset'] ?? '')],
         )[0] ?? null;
     if ($gear) {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Check, KeyRound, LogOut, Monitor, Pencil, Smartphone } from '@lucide/vue'
 import { computed, onMounted, ref, watch } from 'vue'
+import Art from '@/components/Art.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PasskeyDialog from '@/components/dialogs/PasskeyDialog.vue'
 import Section from '@/components/Section.vue'
@@ -21,7 +22,7 @@ import { canPasskey, listPasskeys, removePasskey } from '@/lib/passkeys'
 import { area, goTo } from '@/lib/route'
 import { app, backup, fail, restore, say, signOut } from '@/lib/store'
 import type { Side } from '@/lib/ui'
-import { confirm, openDialog, setSkin, skins, THEMES, ui } from '@/lib/ui'
+import { confirm, ICON_STYLES, iconStyle, openDialog, setIconStyle, setSkin, skins, THEMES, ui } from '@/lib/ui'
 
 const version = __APP_VERSION__
 /* whose theme you are choosing: starts with the side you are on */
@@ -159,6 +160,38 @@ const loadBackup = () => {
             >
           </button>
         </div>
+      </Section>
+      <Section title="Icons" description="How your devices and drives look, on this device.">
+        <div role="radiogroup" aria-label="Icons for devices and drives" class="fluid-grid gap-3 px-2 [--min:11rem]">
+          <button
+            v-for="s in ICON_STYLES"
+            :key="s.id"
+            type="button"
+            role="radio"
+            :aria-checked="iconStyle === s.id"
+            class="grid gap-2 rounded-lg border-2 border-border bg-background p-2 text-left outline-none hover:border-ring focus-visible:ring-3 focus-visible:ring-ring aria-checked:border-primary"
+            @click="setIconStyle(s.id)"
+          >
+            <span class="flex h-14 items-center justify-around gap-1 rounded-md bg-spot p-1.5" aria-hidden="true"
+              ><Art
+                v-for="n in ['laptop', 'network', 'hdd']"
+                :key="n"
+                :name="n"
+                :look="s.id"
+                class="h-full min-w-0 flex-1"
+            /></span>
+            <span class="px-1 text-sm"
+              ><b class="flex items-center gap-1.5">{{ s.name }}<Check v-if="iconStyle === s.id" class="size-4" /></b
+              >{{ s.by }}</span
+            >
+          </button>
+        </div>
+        <p class="px-2 pt-3 text-sm text-muted-foreground">
+          Cloud logos and the parts inside a computer stay the same.
+          <a href="/icon-licenses.txt" target="_blank" rel="noopener" class="underline underline-offset-4"
+            >Who made these icons</a
+          >
+        </p>
       </Section>
       <Section title="Personal or work" description="Change what belongs to which side, many things at once."
         ><Button variant="secondary" class="mx-2" @click="goTo('sort')">Sort my things</Button></Section

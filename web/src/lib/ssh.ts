@@ -2,7 +2,7 @@
 // and never sends it anywhere: somebody has to paste it on the device itself. Everything that goes
 // into it is checked here again, because it ends up in a terminal.
 import type { Row } from './model'
-import { PUB } from './model'
+import { isMobile, PUB } from './model'
 
 const ADDRESS = /^([a-z_][\w.-]{0,31})@([a-z0-9](?:[a-z0-9.-]{0,200}[a-z0-9])?)(?::(\d{1,5}))?$/i
 export const readAddress = (s: any) => {
@@ -16,11 +16,11 @@ export const sshCommand = (s: string) => {
 /** Android phones count too, through Termux. An iPhone has nothing that could do this. */
 export const canSsh = (v: any) =>
   ['laptop', 'desktop', 'server', 'storage'].includes(v.kind) ||
-  (v.kind === 'phone' && !/iphone|ipad|\bios\b|ipados/i.test([v.name, v.spec?.os, v.spec?.model].join(' ')))
+  (isMobile(v) && !/iphone|ipad|\bios\b|ipados/i.test([v.name, v.spec?.os, v.spec?.model].join(' ')))
 /** Termux listens on 8022, because Android keeps 22 to itself. So a phone without a port gets that one. */
 export const withPort = (v: any, s: string) => {
   const t = String(s ?? '').trim()
-  return v?.kind === 'phone' && readAddress(t) && !/:\d+$/.test(t) ? `${t}:8022` : t
+  return isMobile(v) && readAddress(t) && !/:\d+$/.test(t) ? `${t}:8022` : t
 }
 
 /** A short name to type after "ssh", different for every device. */

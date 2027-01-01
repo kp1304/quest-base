@@ -162,6 +162,12 @@
 .line-art .m { fill: none; stroke: var(--ink-2); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round }
 .line-art .w { fill: none; stroke: var(--ink-6); stroke-width: 2; stroke-linecap: round }
 
+/* icon sets made by others (lib/icon-sets.js): the theme's colours go over the ones they came with. Stickers keep their own. */
+.set-iconpark [stroke="#000"] { stroke: var(--ink-1, var(--foreground)) } .set-iconpark [fill="#000"] { fill: var(--ink-1, var(--foreground)) }
+.set-iconpark [fill="#2F88FF"] { fill: var(--ink-8, var(--primary)) }
+.set-iconpark [stroke="#fff"] { stroke: var(--ink-4, #fff) } .set-iconpark :is([fill="#fff"], [fill="#43CCF8"]) { fill: var(--ink-4, #fff) }
+.set-solar { color: var(--ink-1, var(--ring)) }
+
 /* a list of rows with a thin line between them */
 @utility divided { & > :not(:first-child) { border-top-color: var(--border); border-top-left-radius: 0; border-top-right-radius: 0; } }
 /* as many equal columns as fit, each at least --min wide; one column on a phone */

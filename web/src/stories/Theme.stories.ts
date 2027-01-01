@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import Art from '@/components/Art.vue'
+import { ICON_SETS } from '@/lib/icon-sets'
 
 export default { title: 'Theme' } satisfies Meta
 const PAIRS = [
@@ -36,7 +37,12 @@ const NAMES = [
   'domain',
   'license',
   'phone',
+  'tablet',
+  'watch',
   'screen',
+  'television',
+  'console',
+  'printer',
   'other',
   'website',
   'container',
@@ -54,6 +60,7 @@ const NAMES = [
   'ssd',
   'nvme',
   'usb',
+  'card',
   'battery',
 ]
 export const Drawings: StoryObj = {
@@ -61,5 +68,13 @@ export const Drawings: StoryObj = {
     components: { Art },
     setup: () => ({ NAMES }),
     template: `<div class="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-3"><figure v-for="n in NAMES" class="grid justify-items-center gap-2 rounded-lg bg-spot p-3"><Art :name="n" :count="n === 'ram' ? 2 : 1" class="h-20 w-28" /><figcaption class="text-sm">{{ n }}</figcaption></figure></div>`,
+  }),
+}
+/** The same names in every set made by others. */
+export const IconSets: StoryObj = {
+  render: () => ({
+    components: { Art },
+    setup: () => ({ sets: Object.entries(ICON_SETS).map(([id, s]) => ({ id, names: Object.keys(s.icons) })) }),
+    template: `<div class="grid gap-6"><section v-for="s in sets"><h2 class="mb-2 text-lg font-bold">{{ s.id }}</h2><div class="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-3"><figure v-for="n in s.names" class="grid justify-items-center gap-2 rounded-lg bg-spot p-3"><Art :name="n" :look="s.id" class="h-20 w-28" /><figcaption class="text-sm">{{ n }}</figcaption></figure></div></section></div>`,
   }),
 }

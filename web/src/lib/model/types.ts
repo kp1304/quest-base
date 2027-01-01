@@ -32,7 +32,12 @@ export const KINDS = [
   'domain',
   'license',
   'phone',
+  'tablet',
+  'watch',
   'screen',
+  'television',
+  'console',
+  'printer',
   'other',
 ]
 export const SERVICE_KINDS = ['website', 'container', 'cron', 'game', 'system']
@@ -91,3 +96,5 @@ export const rowsOf = (items: Items, type: string): Row[] =>
   Object.entries(items)
     .filter(([, v]) => v.t === type)
     .map(([id, v]) => ({ id, ...v }) as Row)
+/** Phones and tablets report about themselves in the same way. */
+export const isMobile = (v: any) => ['phone', 'tablet'].includes(v?.kind)

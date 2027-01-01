@@ -5,14 +5,14 @@ import AppDialog from '@/components/AppDialog.vue'
 import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { NativeSelect } from '@/components/ui/native-select'
-import { today } from '@/lib/model'
+import { isMobile, today } from '@/lib/model'
 import { isPhone, myPhone, phoneInfo, phoneSpec } from '@/lib/phone'
 import { newItem, openItem } from '@/lib/route'
 import { app, gear } from '@/lib/store'
 import { closeDialog } from '@/lib/ui'
 
 const here = isPhone()
-const phones = computed(() => gear.value.filter(g => g.kind === 'phone'))
+const phones = computed(() => gear.value.filter(g => isMobile(g)))
 const to = ref('')
 const ask = ref(false)
 const go = async () => {
@@ -26,7 +26,7 @@ const go = async () => {
   }
   const spec = phoneSpec(got)
   newItem('asset', {
-    kind: 'phone',
+    kind: spec.model === 'iPad' ? 'tablet' : 'phone',
     spec,
     name: here ? spec.model || 'My phone' : '',
     scanned: here ? today() : '',
@@ -34,7 +34,7 @@ const go = async () => {
   })
 }
 onMounted(() => {
-  if (here && app.items[myPhone()]?.kind === 'phone') {
+  if (here && isMobile(app.items[myPhone()])) {
     to.value = myPhone()
     return go()
   }

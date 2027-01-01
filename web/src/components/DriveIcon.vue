@@ -5,10 +5,11 @@ import { computed } from 'vue'
 import Art from '@/components/Art.vue'
 import type { Drive } from '@/lib/drives'
 import { lookOf } from '@/lib/drives'
+import { iconStyle } from '@/lib/ui'
 
 const props = defineProps<{ drive: Drive }>()
 const look = computed(() => lookOf(props.drive))
-const ART: Record<string, string> = { nvme: 'nvme', ssd: 'ssd', hdd: 'hdd', flash: 'usb', nas: 'storage' }
+const ART: Record<string, string> = { nvme: 'nvme', ssd: 'ssd', hdd: 'hdd', flash: 'usb', nas: 'storage', card: 'card' }
 </script>
 
 <template>
@@ -43,5 +44,6 @@ const ART: Record<string, string> = { nvme: 'nvme', ssd: 'ssd', hdd: 'hdd', flas
     <path fill="#5bb8f5" d="M34 74A20 20 0 0 1 32 34 28 28 0 0 1 84 32 21 21 0 0 1 88 74Z" />
   </svg>
   <Art v-else-if="ART[look]" :name="ART[look]" />
+  <Art v-else-if="iconStyle !== 'drawn'" name="disk" />
   <HardDrive v-else :stroke-width="1.5" class="text-muted-foreground" aria-hidden="true" />
 </template>

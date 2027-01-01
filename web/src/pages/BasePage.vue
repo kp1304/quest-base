@@ -17,9 +17,9 @@ const gear = computed(() => machines.value.filter(isHere))
 const quests = computed(() => tasks.value.filter(isHere))
 const services = computed(() => running.value.filter(isHere))
 const GROUPS: [string, string[]][] = [
-  ['Computers', ['laptop', 'desktop', 'phone']],
+  ['Computers', ['laptop', 'desktop', 'phone', 'tablet', 'watch']],
   ['Servers', ['server']],
-  ['At home', ['storage', 'network', 'screen', 'other']],
+  ['At home', ['storage', 'network', 'screen', 'television', 'console', 'printer', 'other']],
   ['Domains and licences', ['domain', 'license']],
 ]
 const shelves = computed(() =>
