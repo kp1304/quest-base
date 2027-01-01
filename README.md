@@ -40,7 +40,7 @@ Want a second lock in front? You can still put Cloudflare Access on the address.
 
 On the website, press **Add**, then **Connect a computer**. Copy the command and run it on that computer. Do this once on each one, as your normal user, not as root or administrator.
 
-- The computer sends its specs, services and public SSH keys, then again once a day. **Scan now** asks for a fresh one.
+- The computer sends its specs, services, public SSH keys and [who can log in where](#the-map-of-who-can-log-in-where), then again once a day. **Scan now** asks for a fresh one.
 - If Ollama runs on it, its models appear in the AI model list. Ollama needs no changes and stays private.
 - The first scan waits until you say which gear it is. Later ones update by themselves when the page is open.
 - Two computers with the same name cannot both connect. Add a name at the end: a last word on Linux or Mac, or `-Name nova2` on Windows.
@@ -93,7 +93,7 @@ An iPhone can also report its model and iOS version every day. Open the phone in
 
 An Android phone can be scanned through the [Termux](https://f-droid.org/packages/com.termux/) app. Open the phone in Gear, press **Scan through Termux**, and paste the command there on the phone itself. After that, **Scan now** works as it does for a computer.
 
-- It sends the model, the Android version with the date of its security update, memory, storage and the public SSH keys in Termux. See it with `bash ~/.local/share/quest-helper/quest-helper.sh phone show`. Nothing else is sent, and the website cannot run anything on the phone.
+- It sends the model, the Android version with the date of its security update, memory, storage, the public SSH keys in Termux and [who can log in where](#the-map-of-who-can-log-in-where). See it with `bash ~/.local/share/quest-helper/quest-helper.sh phone show`. Nothing else is sent, and the website cannot run anything on the phone.
 - It scans once a day, and within a minute after **Scan now**, but only while Termux is open: Android stops programs in the background. `phone scan`, in place of `phone show`, sends one at once.
 - Memory and storage are rounded up to the size phones are sold in, because Android keeps a part to itself. A maker's code, such as SM-S911B, goes behind the name you gave the model.
 - Its key can only send scans of that phone. **Disconnect** makes it useless at once, and `phone off` stops it on the phone.
@@ -289,6 +289,22 @@ Open **SSH keys** and press **Connect devices**. Choose a device and one of its 
 The website only writes the command. It never runs it, and never sees a private key.
 
 As host it keeps a list between two `# quest-base` lines in `~/.ssh/authorized_keys`. Pasting again replaces only that list, and the file from before is kept as `authorized_keys.before-quest`. As client it keeps the names in `~/.ssh/quest-base.conf`.
+
+### The map of who can log in where
+
+**SSH keys** has a map of your devices and the servers they go to. An arrow goes from the one that logs in to the one it gets into. Drag a dot and it stays there, on that browser. **Untangle** lays everything out again. Press a dot to read which key opens what, as whom, and where the device is.
+
+- **Green**: the key is in the list (`authorized_keys`) of the other device, so it may log in there.
+- **Dashed**: you ticked it under **Connect devices**, but the key was not seen there.
+- **Grey**: the device has connected there before (`known_hosts`), or has a name for it in `~/.ssh/config`. Whether a key opens it is not known, because that server does not report here.
+- **Fading**: it goes outside your home network, such as a rented server or GitHub. ZeroTier and Tailscale addresses count as home.
+- A yellow key is one that may log in somewhere, but is not under SSH keys. Do you not know it, then take its line out of `authorized_keys` there.
+
+It comes with the daily scan, from helper 19 on, and with **Scan now**. An Android phone sends it through Termux. Only the user that runs the helper is looked at, so keys of `root` or other users are not on the map. On Windows the list for administrators is closed to the helper.
+
+Ubuntu and others keep the names in `known_hosts` scrambled. The page tries the addresses it knows and those in your home network, and shows the rest as **Hidden names**.
+
+The scan sends the names of those servers and the fingerprints of their identities, public keys and the notes behind them. It never sends private keys.
 
 ### A new SSH key every year
 

@@ -10,6 +10,7 @@ import ItemRow from '@/components/ItemRow.vue'
 import OtherSide from '@/components/OtherSide.vue'
 import PasswordFile from '@/components/PasswordFile.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import SshMap from '@/components/ssh/SshMap.vue'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import type { Row } from '@/lib/model'
@@ -138,6 +139,7 @@ const add = () =>
       <Button @click="add"><Plus />{{ list.add }}</Button>
     </PageHeader>
     <KeyReminder v-if="route.page === 'keys'" />
+    <SshMap v-if="route.page === 'keys'" />
     <FilterBar v-if="list.rows().length" v-model:filter="filter" v-model:search="search" :options="list.filters()" />
     <div v-if="list.cards && rows.length" class="fluid-grid gap-3 [--min:8.4rem] sm:gap-4 sm:[--min:15rem]">
       <GearCard v-for="x in rows" :key="x.id" :item="x" />

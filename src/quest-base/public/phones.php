@@ -50,7 +50,7 @@ function agent_phone_due(): never
 /** An iPhone shortcut or an Android phone reporting on itself, and nothing else. */
 function agent_phone(): never
 {
-    $in = body(32768);
+    $in = body(131072);
     $text = fn(string $k) => is_scalar($in[$k] ?? null) ? mb_substr(trim((string) $in[$k]), 0, 100) : '';
     $phone =
         q('UPDATE phones SET seen_at = ?, asked_at = 0 WHERE token_hash = ? RETURNING host, termux', [
@@ -85,7 +85,14 @@ function agent_phone(): never
         }
         save('scan-' . $phone['host'], [
             't' => 'scan',
-            'data' => ['scan' => 1, 'host' => $phone['host'], 'kind' => 'phone', 'spec' => $spec, 'keys' => $keys],
+            'data' => [
+                'scan' => 1,
+                'host' => $phone['host'],
+                'kind' => 'phone',
+                'spec' => $spec,
+                'keys' => $keys,
+                'ssh' => is_array($in['ssh'] ?? null) ? $in['ssh'] : null, // the page checks what is in it, see clean.ts
+            ],
         ]);
         out(200, ['ok' => 'Quest base has it']);
     }

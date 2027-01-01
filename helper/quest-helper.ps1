@@ -15,9 +15,10 @@
 # It calls out to your website and opens no ports. It lists Ollama
 # models, passes AI tasks to Ollama on this computer, and sends a scan. After activity-on
 # it also sends app time, and after files-add or files-auto a list of file names and the health of its disks. It cannot run commands for the website. With -Updates it keeps itself up to date from that GitHub
-# repository, never from the website. It never sends private SSH keys.
+# repository, never from the website. A scan has your public SSH keys, whose keys may log in here and which servers you have
+# logged in to. It never sends private SSH keys.
 param([Parameter(Position = 0)][string]$Action = 'help', [Parameter(Position = 1)][string]$Folder, [Parameter(Position = 2)][string]$Label, [string]$Url, [string]$Code, [string]$CfId, [string]$CfSecret, [string]$Name, [string]$Updates, [switch]$Ssh)
-$ver = 18
+$ver = 19
 $raw = 'https://raw.githubusercontent.com'
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -45,6 +46,25 @@ function Get-Ports([string]$text) {
   $open = [ordered]@{}
   foreach ($m in [regex]::Matches($text, '([^\s,]+):(\d+)(?:-\d+)?->')) { $p = $m.Groups[2].Value; $here = $m.Groups[1].Value -match '^(127\.|\[?::1\]?$)'; if (-not $open.Contains($p) -or -not $here) { $open[$p] = -not $here } }
   @($open.Keys | Select-Object -First 12 | ForEach-Object { if ($open[$_]) { $_ } else { "127.0.0.1:$_" } })
+}
+
+# For the map of who can reach whom over SSH: whose keys may log in here, and where this computer has been. Of a
+# server it sends its name and the fingerprint of its identity, and never a private key or a command in a list.
+function Get-SshSeen {
+  $sha = [Security.Cryptography.SHA256]::Create(); $box = "$env:ProgramData\ssh"; $closed = $false
+  $type = '(?:ssh-(?:ed25519|rsa|dss)|ecdsa-sha2-nistp\d+|sk-[a-z0-9@.-]+)'
+  function Get-Id([string]$body) { try { [Convert]::ToBase64String($sha.ComputeHash([Convert]::FromBase64String($body))).TrimEnd('=') } catch { } }
+  $own = @(Get-ChildItem "$box\ssh_host_*_key.pub" -ErrorAction SilentlyContinue | ForEach-Object { try { Get-Id ("$([IO.File]::ReadAllText($_.FullName))" -split '\s+')[1] } catch { } } | Where-Object { $_ })
+  $known = @(try { Read-Lines (Join-Path $sshDir 'known_hosts') } catch { }) | Select-Object -Last 150 |
+    ForEach-Object { if ($_ -match "^([^#@\s]\S*)\s+$type\s+(AAAA[A-Za-z0-9+/=]+)") { $i = Get-Id $Matches[2]; if ($i) { @{ name = $Matches[1]; id = $i } } } }
+  # Windows uses the first list for administrators, and only shows it to a program that runs as one.
+  $in = foreach ($f in "$box\administrators_authorized_keys", (Join-Path $sshDir 'authorized_keys')) {
+    $l = @(); try { $l = [IO.File]::ReadAllLines($f) } catch [UnauthorizedAccessException] { $closed = $true } catch { }
+    foreach ($x in $l) { if ($x -notmatch '^\s*#' -and $x -match "^(.*?)($type)\s+(AAAA[A-Za-z0-9+/=]+)(.*)$") {
+      $t = ($Matches[4] -replace '[^ -~]|["\\]', '').Trim(); @{ key = "$($Matches[2]) $($Matches[3])"; note = $t.Substring(0, [math]::Min(80, $t.Length)); limited = [bool]$Matches[1].Trim() } } }
+  }
+  $goes = foreach ($x in @(Get-SshHosts) | Select-Object -First 60) { try { $h = Get-SshPlace $x; if ($h.hostname) { @{ name = $x; host = $h.hostname; user = "$($h.user)"; port = [int]$h.port } } } catch { } }
+  [ordered]@{ user = "$env:USERNAME"; own = $own; in = @($in | Select-Object -First 100); known = @($known); goes = @($goes); closed = $closed }
 }
 
 function Get-Scan([string]$name) {
@@ -150,7 +170,7 @@ $scan = [ordered]@{
     ram = @{ slots = $slots; max = $most; sticks = @($sticks) }
     gpus = @($gpus); disks = @($disks); vols = @($vols); screens = @($screens); battery = $battery
   }
-  updates = $updates; services = @($services); keys = @($keys)
+  updates = $updates; services = @($services); keys = @($keys); ssh = Get-SshSeen
 }
 $scan | ConvertTo-Json -Depth 7 -Compress
 }

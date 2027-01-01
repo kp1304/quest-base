@@ -17,9 +17,10 @@
 # It calls out to your website and opens no ports. It lists Ollama
 # models, passes AI tasks to Ollama on this computer, and sends a scan. After "activity on"
 # it also sends app time, and after "files add" or "files auto" a list of file names and the health of its disks. It cannot run commands for the website. With --updates it keeps itself up to date from that GitHub
-# repository, never from the website. It never sends private SSH keys, and for cron
+# repository, never from the website. A scan has your public SSH keys, whose keys may log in here and which servers you have
+# logged in to. It never sends private SSH keys, and for cron
 # jobs it reads the schedule and program name only.
-VER=18
+VER=19
 set -u
 export LC_ALL=C
 OLLAMA=${OLLAMA_URL:-http://127.0.0.1:11434}
@@ -58,6 +59,24 @@ pub_keys() { # the public SSH keys here, each named after its file with $1 in fr
     [ -f "$f" ] || continue; IFS= read -r l < "$f" || [ -n "$l" ] || continue
     case $l in ssh-*|ecdsa-*|sk-*) keys="$keys${keys:+,}{\"name\":$(q "$1$(basename "$f" .pub)"),\"pub\":$(q "$l")}";; esac
   done
+}
+
+# For the map of who can reach whom over SSH: whose keys may log in here, and where this device has been. Of a
+# server it sends its name and the fingerprint of its identity, and never a private key or a command in a list.
+ssh_seen() {
+  ids() { awk '$2~/^SHA256:/{sub(/^SHA256:/,"",$2);if(!s[$2]++)printf "%s\"%s\"",(n++?",":""),$2}'; }
+  own=$(for f in /etc/ssh/ssh_host_*_key.pub "${PREFIX:-}"/etc/ssh/ssh_host_*_key.pub; do [ ! -r "$f" ] || ssh-keygen -lf "$f" 2>/dev/null; done | ids)
+  # Without what is written behind a key, because ssh-keygen shows that in place of the name.
+  known=$(awk 'NF>2&&$1!~/^[#@]/{print $1,$2,$3}' "$S/known_hosts" 2>/dev/null | tail -n 150 | ssh-keygen -lf - 2>/dev/null |
+    awk '$2~/^SHA256:/{sub(/^SHA256:/,"",$2);gsub(/[^]A-Za-z0-9.:,_|+\/=[%*-]/,"",$3);printf "%s{\"name\":\"%s\",\"id\":\"%s\"}",(n++?",":""),$3,$2}')
+  in_=$(awk '/^[ \t]*#/{next} match($0,/(ssh-(ed25519|rsa|dss)|ecdsa-sha2-nistp[0-9]+|sk-[a-z0-9@.-]+)[ \t]+AAAA[A-Za-z0-9+\/=]+/){
+    k=substr($0,RSTART,RLENGTH);gsub(/[ \t]+/," ",k);t=substr($0,RSTART+RLENGTH);gsub(/[^ -~]|["\\]/,"",t);gsub(/^ +| +$/,"",t)
+    printf "%s{\"key\":\"%s\",\"note\":\"%s\",\"limited\":%s}",(n++?",":""),k,substr(t,1,80),(substr($0,1,RSTART-1)~/[^ \t]/?"true":"false"); if(n>=100)exit}' "$S/authorized_keys" 2>/dev/null)
+  goes=""
+  for x in $(ssh_hosts | head -n 60); do
+    add goes "$(ssh -G "$x" 2>/dev/null </dev/null | awk -v x="$x" '($1=="user"||$1=="hostname"||$1=="port")&&!($1 in v){v[$1]=$2;gsub(/[^A-Za-z0-9._:@%-]/,"",v[$1])} END{if(v["hostname"]!="")printf "{\"name\":\"%s\",\"host\":\"%s\",\"user\":\"%s\",\"port\":%d}",x,v["hostname"],v["user"],v["port"]}')"
+  done
+  printf '{"user":%s,"own":[%s],"in":[%s],"known":[%s],"goes":[%s]}' "$(q "$(id -un 2>/dev/null)")" "$own" "$in_" "$known" "$goes"
 }
 
 scan() {
@@ -183,7 +202,7 @@ for a in steam:game sunshine:game ollama:system cloudflared:system; do case "$sv
 
 pub_keys "$host "
 
-json="{\"scan\":1,\"host\":$(q "$host"),\"addr\":$(q "$(my_address)"),\"kind\":\"$kind\",\"spec\":{\"model\":$(q "$model"),\"cpu\":$(q "$cpu"),\"ram\":$(q "$ram"),\"gpu\":$(q "$gpu"),\"disk\":$(q "$disk"),\"os\":$(q "$os")},\"hw\":{\"board\":{\"maker\":$(q "$bmaker"),\"model\":$(q "$bmodel"),\"bios\":$(q "$bios")},\"cpu\":{\"name\":$(q "${cpu%%, *}"),\"cores\":$(num "$cores"),\"threads\":$(num "$threads")},\"ram\":{\"slots\":$(num "$slots"),\"max\":$(num "$most"),\"sticks\":[$sticks]},\"gpus\":[$gpus],\"disks\":[$disks],\"vols\":[$vols],\"screens\":[$screens],\"battery\":${bat:-null}},\"updates\":$(waiting),\"services\":[$svcs],\"keys\":[$keys]}"
+json="{\"scan\":1,\"host\":$(q "$host"),\"addr\":$(q "$(my_address)"),\"kind\":\"$kind\",\"spec\":{\"model\":$(q "$model"),\"cpu\":$(q "$cpu"),\"ram\":$(q "$ram"),\"gpu\":$(q "$gpu"),\"disk\":$(q "$disk"),\"os\":$(q "$os")},\"hw\":{\"board\":{\"maker\":$(q "$bmaker"),\"model\":$(q "$bmodel"),\"bios\":$(q "$bios")},\"cpu\":{\"name\":$(q "${cpu%%, *}"),\"cores\":$(num "$cores"),\"threads\":$(num "$threads")},\"ram\":{\"slots\":$(num "$slots"),\"max\":$(num "$most"),\"sticks\":[$sticks]},\"gpus\":[$gpus],\"disks\":[$disks],\"vols\":[$vols],\"screens\":[$screens],\"battery\":${bat:-null}},\"updates\":$(waiting),\"services\":[$svcs],\"keys\":[$keys],\"ssh\":$(ssh_seen)}"
 printf '%s\n' "$json"
 }
 
@@ -438,8 +457,8 @@ ssh_check() { # at most once an hour, and never twice at the same time
 }
 keep_here() { mkdir -p "$(dirname "$app")"; [ "$src" -ef "$app" ] || { cat "$src" > "$app.new" && mv -f "$app.new" "$app"; }; }
 
-# An Android phone, in Termux. It sends its model, Android version, memory, storage and public SSH keys, and
-# nothing else. The website cannot start anything here: this asks once a minute whether a scan is wanted.
+# An Android phone, in Termux. It sends its model, Android version, memory, storage, public SSH keys, and who may
+# log in to it and where it has been over SSH. Nothing else. The website cannot start anything here: this asks once a minute whether a scan is wanted.
 phone_json() { # KEY, or nothing to only look
   prop() { v=$(getprop "$1" 2>/dev/null || /system/bin/getprop "$1" 2>/dev/null); printf %s "$v"; }
   code=$(prop ro.product.model); maker=$(prop ro.product.manufacturer); model=""
@@ -451,8 +470,8 @@ phone_json() { # KEY, or nothing to only look
   # An older Android counts in blocks of 512, whatever it is asked.
   disk=$(df -kP "$HOME" 2>/dev/null | awk 'NR==1{u=/512-/?512:1024} NR==2&&$2>0{g=$2*u/1e9; n=split("8 16 32 64 128 256 512 1024 2048",s," "); for(i=1;i<n&&s[i]<g;i++); print (s[i]>1000?s[i]/1024" TB":s[i]" GB")", "int($4*u/1e9)" GB free"}')
   pub_keys ""
-  printf '{"key":%s,"model":%s,"code":%s,"system":%s,"patch":%s,"ram":%s,"disk":%s,"keys":[%s]}\n' "$(q "${1:-}")" "$(q "$model")" "$(q "$code")" \
-    "$(q "$(prop ro.build.version.release)")" "$(q "$(prop ro.build.version.security_patch)")" "$(q "$ram")" "$(q "$disk")" "$keys"
+  printf '{"key":%s,"model":%s,"code":%s,"system":%s,"patch":%s,"ram":%s,"disk":%s,"keys":[%s],"ssh":%s}\n' "$(q "${1:-}")" "$(q "$model")" "$(q "$code")" \
+    "$(q "$(prop ro.build.version.release)")" "$(q "$(prop ro.build.version.security_patch)")" "$(q "$ram")" "$(q "$disk")" "$keys" "$(ssh_seen)"
 }
 phone_call() { curl -sS -K "$conf/phone-curl" --max-time 30 -H 'Content-Type: application/json' --data-binary @- "$(cat "$conf/phone-url")/agent.php?do=$1" 2>&1; }
 phone_send() { said=$(phone_json "$(cat "$conf/phone-key")" | phone_call phone); case $said in *'"ok"'*) return 0;; esac; return 1; }
@@ -840,5 +859,5 @@ case ${1:-} in
         else touch "$conf/files-auto"; files_now; echo "From now on every drive you plug in here is listed by itself. This first time can take a few minutes."; files_find loud; rm -f "$conf/health-sent"; files_due; echo "Done. It is on the website under Drives."; fi;;
       list) [ -s "$conf/files" ] && cut -f4 "$conf/files" || echo "No folder is listed yet.";;
       *) echo "Use: files auto, files add FOLDER [NAME], files list, or files off FOLDER"; exit 1;; esac;;
-  *) sed -n '2,21p' "$src";;
+  *) sed -n '2,22p' "$src";;
 esac

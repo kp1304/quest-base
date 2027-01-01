@@ -32,7 +32,7 @@ export interface ModelGroup {
 }
 
 /** The newest helper. Computers with an older one get a note to update. */
-export const HELPER_VERSION = 18
+export const HELPER_VERSION = 19
 
 export const app = reactive({
   /** Where the items are kept: the homelab server, claude.ai, or this browser. */
