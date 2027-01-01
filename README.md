@@ -206,6 +206,7 @@ After `quest-install.sh login` makes a new authenticator, connect Nextcloud agai
 Two sides, each with its own address: `/personal/base` and `/work/base`. The switch at the top of the menu changes sides. Quests, Upkeep, Gear, Servers, SSH keys, My day, Drives, Contacts and Files only show the side you are on.
 
 - **Each side has its own theme**, so you see at once where you are: Personal starts with Neon and Work with Forest. Choose others in Settings, under Theme. The choice is kept on each device.
+- **Your devices and drives have four icon styles**: our own drawings, IconPark, Solar and Sticker. Choose one in Settings, under Icons. That choice is kept on each device too.
 - What you have not sorted yet is only in Personal. Work never shows something you did not put there.
 - What you add goes on the side you are on, and can only be linked to gear of that side. Reminders, services and keys follow the machine they belong to. A computer you use for both can be on both sides.
 - **Warnings come from both sides**: whatever is late, due within 30 days, stopped or failing is on both dashboards, with a label when it is from the other side.
@@ -357,6 +358,7 @@ The website is a Vue app in `web/`, built from shadcn-vue parts. The server only
     bash ../src/build.sh        # builds quest-install.sh
 
 - `src/theme.css` holds every colour, once per theme. A new theme is one block there, one line in `THEMES` in `src/lib/ui.ts` and, if it is a light one, its name in the script in `index.html`. Components use the names, never a colour of their own.
+- `src/lib/art.js` holds our own drawings, and `src/lib/icon-sets.js` the icons made by others. Their makers and licences are in `public/icon-licenses.txt`, which has to stay with them.
 - `src/components/ui` are the shadcn-vue parts. House sizes and variants are set there.
 - `src/components` are the parts of this app, made from those. Look in Storybook before making a new one.
 - `src/lib/fields.ts` lists the fields of each kind of item. Adding, viewing and editing are all `RecordPanel.vue`, so a new field goes there once.

@@ -11,7 +11,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { api } from '@/lib/api'
 import type { Tracker } from '@/lib/day'
 import { bounds } from '@/lib/day'
-import { clock, today } from '@/lib/model'
+import { clock, isMobile, today } from '@/lib/model'
 import { SERVER } from '@/lib/route'
 import { fail, gear as all, isHere, trackerHere } from '@/lib/store'
 import { closeDialog, confirm, openDialog } from '@/lib/ui'
@@ -25,7 +25,7 @@ const load = () => api({ op: 'day', day: today(), ...bounds(today()) }).then(j =
 onMounted(load)
 // Phones in Gear that do not report yet.
 const rest = computed(() =>
-  list.value ? gear.value.filter(g => g.kind === 'phone' && !list.value!.some(t => t.asset === g.id)) : [],
+  list.value ? gear.value.filter(g => isMobile(g) && !list.value!.some(t => t.asset === g.id)) : [],
 )
 const link = async (x: { name: string; id?: string; asset?: string }) => {
   try {

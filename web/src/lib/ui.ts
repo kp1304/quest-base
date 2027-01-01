@@ -84,6 +84,20 @@ export const setSkin = (id: string, side = area.value as Side) => {
   keep(KEYS[side], chosen[side])
 }
 
+/** How devices and drives are drawn, on this device and for both sides: our own drawings, or a set from icon-sets.js. */
+export const ICON_STYLES = [
+  { id: 'drawn', name: 'Drawn', by: 'Made for Quest base' },
+  { id: 'iconpark', name: 'IconPark', by: 'By ByteDance' },
+  { id: 'solar', name: 'Solar', by: 'By 480 Design' },
+  { id: 'sticker', name: 'Sticker', by: 'By with icons' },
+]
+const knownStyle = (id: string) => (ICON_STYLES.some(s => s.id === id) ? id : 'drawn')
+export const iconStyle = ref(knownStyle(kept('quest-icons')))
+export const setIconStyle = (id: string) => {
+  iconStyle.value = knownStyle(id)
+  keep('quest-icons', iconStyle.value)
+}
+
 export interface Question {
   title: string
   text: string

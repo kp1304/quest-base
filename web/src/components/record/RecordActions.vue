@@ -4,7 +4,7 @@ import { Check, Copy, Link, MapPin, Pencil, RefreshCw, RotateCcw, Smartphone } f
 import { computed } from 'vue'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
-import { isDone, isTermed } from '@/lib/model'
+import { isDone, isMobile, isTermed } from '@/lib/model'
 import { openItem } from '@/lib/route'
 import { canSsh, sshCommand } from '@/lib/ssh'
 import type { Helper } from '@/lib/store'
@@ -70,7 +70,7 @@ const rescan = () =>
   >
   <Button v-else-if="helper" type="button" variant="secondary" @click="openDialog('computer')">Update helper</Button>
   <Button
-    v-if="app.mode === 'server' && item.kind === 'phone'"
+    v-if="app.mode === 'server' && isMobile(item)"
     type="button"
     variant="secondary"
     @click="openDialog('track')"
@@ -80,14 +80,14 @@ const rescan = () =>
     ><RefreshCw />Scan now</Button
   >
   <Button
-    v-if="app.mode === 'server' && item.kind === 'phone' && canSsh(item)"
+    v-if="app.mode === 'server' && isMobile(item) && canSsh(item)"
     type="button"
     variant="secondary"
     @click="openDialog('termux', id)"
     ><Smartphone />{{ termux ? 'Termux' : 'Scan through Termux' }}</Button
   >
   <Button
-    v-if="app.mode === 'server' && item.kind === 'phone' && !termux && !/android/i.test(item.spec?.os || '')"
+    v-if="app.mode === 'server' && isMobile(item) && !termux && !/android/i.test(item.spec?.os || '')"
     type="button"
     variant="secondary"
     @click="openDialog('daily', id)"

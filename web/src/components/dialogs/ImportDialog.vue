@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { api } from '@/lib/api'
 import type { Contacts, Follow } from '@/lib/contacts'
 import { decode, findGroups, plan, readContacts, sendPhotos, takePhotos } from '@/lib/contacts'
-import { AREAS, uid } from '@/lib/model'
+import { AREAS, isMobile, uid } from '@/lib/model'
 import { area } from '@/lib/route'
 import { gear } from '@/lib/store'
 import { closeDialog } from '@/lib/ui'
@@ -29,7 +29,7 @@ const cloud = ref(false)
 const picker = ref<HTMLInputElement>()
 const known = computed(() => [
   ...new Set([
-    ...gear.value.filter(g => g.kind === 'phone').map(g => g.name),
+    ...gear.value.filter(g => isMobile(g)).map(g => g.name),
     ...Object.values(props.contacts).flatMap(c => c.sources),
     'Gmail',
     'Outlook',

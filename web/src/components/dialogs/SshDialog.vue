@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { aliases, canSsh, clientCommand, hostCommand, readAddress, termuxKey, withPort, type System } from '@/lib/ssh'
-import { clean, PUB, uid } from '@/lib/model'
+import { clean, isMobile, PUB, uid } from '@/lib/model'
 import { app, change, gear, isHere, keys, phoneOf } from '@/lib/store'
 import { closeDialog, ui } from '@/lib/ui'
 
@@ -23,7 +23,7 @@ const keysOf = (g: string) => keys.value.filter(k => k.asset === g)
 const system = ref<Record<string, System>>({})
 const os = computed<System>({
   get: () =>
-    device.value?.kind === 'phone'
+    isMobile(device.value)
       ? 'termux'
       : system.value[id.value] || (/windows/i.test(device.value?.spec?.os || '') ? 'windows' : 'unix'),
   set: v => {
@@ -264,7 +264,7 @@ const notIn = computed(() =>
             <Input
               :id="'ssh-' + o.id"
               :model-value="address(o.id)"
-              :placeholder="o.kind === 'phone' ? 'u0_a123@192.168.1.20:8022' : 'kp@192.168.1.10'"
+              :placeholder="isMobile(o) ? 'u0_a123@192.168.1.20:8022' : 'kp@192.168.1.10'"
               autocapitalize="none"
               autocorrect="off"
               spellcheck="false"
@@ -280,7 +280,7 @@ const notIn = computed(() =>
             <FieldDescription v-else :id="`ssh-${o.id}-h`">{{
               readAddress(address(o.id))
                 ? `Then type: ssh ${names[o.id]}`
-                : o.kind === 'phone'
+                : isMobile(o)
                   ? 'Type whoami in Termux there for the part before the @. Leave empty to skip it.'
                   : 'Leave empty to skip it.'
             }}</FieldDescription>

@@ -95,6 +95,7 @@ export const LOOKS: Record<string, string> = {
   ssd: 'SSD',
   hdd: 'Hard disk',
   flash: 'Flash drive',
+  card: 'Memory card',
   nas: 'Network storage',
   nextcloud: 'Nextcloud',
   google: 'Google Drive',

@@ -1,5 +1,6 @@
-// Every picture in the app. Original theme: small pixel drawings. Neon theme: line drawings,
+// Every picture in the app. Light themes: small pixel drawings. Dark themes: line drawings,
 // 120 by 90, coloured by the classes in theme.css. Use them through <Art>, never directly.
+import { ICON_SETS } from './icon-sets'
 const PAL = {
   k: '#10282b',
   g: '#8fa3a6',
@@ -208,6 +209,78 @@ const ART = {
     '.knnnnynnnk.',
     'knnnnynnnnnk',
     'kkkkkkkkkkkk',
+  ],
+  tablet: [
+    '............',
+    'kkkkkkkkkkkk',
+    'kbbbbbbbbbbk',
+    'kbmbybcbwbbk',
+    'kbbbbbbbbbbk',
+    'kbbbbbmbbbbk',
+    'kbbmbmmmbbbk',
+    'kbmmmmmmmbbk',
+    'kkkkkkkkkkkk',
+    '............',
+  ],
+  console: [
+    '.kkk........',
+    '.kdk........',
+    '.kbk........',
+    '.kbk........',
+    '.kbk.kkkkkk.',
+    '.kbkkddddddk',
+    '.kdkkdwddcdk',
+    '.kdkkddddydk',
+    '.kmkkdkkkkdk',
+    '.kkkkkk..kkk',
+  ],
+  watch: [
+    '....kddk....',
+    '....kddk....',
+    '...kkkkkk...',
+    '..kbbbbbbk..',
+    '..kbbwbbbkk.',
+    '..kbbwwbbkk.',
+    '..kbbbbbbk..',
+    '...kkkkkk...',
+    '....kddk....',
+    '....kddk....',
+  ],
+  printer: [
+    '...kkkkkk...',
+    '...kwwwwk...',
+    '...kwwwwk...',
+    '.kkkkkkkkkk.',
+    '.kggggggmgk.',
+    '.kggggggggk.',
+    '.kgkkkkkkgk.',
+    '.kkwwwwwwkk.',
+    '...kwbbwk...',
+    '...kkkkkk...',
+  ],
+  television: [
+    '...k....k...',
+    '....k..k....',
+    'kkkkkkkkkkkk',
+    'kbbbbbbbbbbk',
+    'kbbbwbbbbbbk',
+    'kbbbwwbbbbbk',
+    'kbbbwbbbbbbk',
+    'kbbbbbbbbbbk',
+    'kkkkkkkkkkkk',
+    '..kk....kk..',
+  ],
+  card: [
+    '..kkkkkkk...',
+    '..kyyyyykk..',
+    '..kyyyyydk..',
+    '..kddddddk..',
+    '..kbbbbbbk..',
+    '..kbwwwwbk..',
+    '..kbbbbbbk..',
+    '..kbwwbbbk..',
+    '..kddddddk..',
+    '..kkkkkkkk..',
   ],
 }
 const box = a => {
@@ -577,6 +650,55 @@ const NEON = {
     no('e', 46, 66, 3.4) +
     nr('p', 58, 62, 34, 3, 1.5) +
     nr('c', 58, 69, 22, 3, 1.5),
+  tablet:
+    nr('b', 12, 12, 96, 74, 8) +
+    nr('g', 20, 19, 80, 60, 3) +
+    nn(4, i => nr(['c', 'p', 'y', 'e'][i], 28 + i * 17, 27, 11, 11, 3)) +
+    np('p', 'M20 79V66L38 54L52 64L72 48L100 68V79Z') +
+    no('s', 104, 49, 1.8),
+  console:
+    nr('b', 14, 8, 34, 78, 6) +
+    nr('p', 29, 16, 3, 50, 1.5) +
+    no('e', 30.5, 76, 3) +
+    np(
+      'q',
+      'M62 50H100Q108 50 110 60L114 78Q114 87 107 86Q102 85 97 77H65Q60 85 55 86Q48 87 48 78L52 60Q54 50 62 50Z',
+    ) +
+    np('l', 'M64 58V68M59 63H69') +
+    no('y', 96, 59, 2.6) +
+    no('e', 101, 64, 2.6) +
+    no('c', 91, 64, 2.6),
+  watch:
+    np('b', 'M44 4H76L80 24H40ZM40 66H80L76 87H44Z') +
+    nr('b', 32, 18, 56, 54, 14) +
+    nr('g', 38, 24, 44, 42, 9) +
+    np('m', 'M44 48H52L57 37L64 56L68 48H76') +
+    nr('c', 52, 29, 16, 3, 1.5) +
+    nr('s', 88, 38, 5, 12, 2),
+  printer:
+    nr('s', 34, 4, 52, 28, 2) +
+    nr('b', 10, 28, 100, 40, 7) +
+    nr('d', 28, 54, 64, 7, 2) +
+    nr('g', 32, 58, 56, 28, 2) +
+    nr('c', 40, 66, 34, 3, 1.5) +
+    nr('p', 40, 74, 22, 3, 1.5) +
+    no('e', 98, 38, 3) +
+    no('y', 88, 38, 3) +
+    nr('s', 20, 37, 24, 3, 1.5),
+  television:
+    nr('b', 4, 8, 112, 68, 4) +
+    nr('g', 9, 13, 102, 58, 2) +
+    np('p', 'M50 28L76 42L50 56Z') +
+    nr('s', 20, 63, 80, 2.6, 1.3) +
+    nr('y', 20, 63, 34, 2.6, 1.3) +
+    np('l', 'M34 77L28 87M86 77L92 87'),
+  card:
+    np('b', 'M30 6H76L94 24V80Q94 87 87 87H33Q26 87 26 80V10Q26 6 30 6Z') +
+    nn(6, i => nr('y', 35 + i * 7.5, 12, 4, 14, 1)) +
+    nr('g', 35, 38, 50, 38, 3) +
+    nr('c', 42, 47, 26, 4, 2) +
+    nr('p', 42, 56, 16, 4, 2) +
+    nr('s', 42, 65, 34, 3, 1.5),
 }
 const ramStick = (y, x) =>
   `<g transform="translate(${x} ${y})">` +
@@ -630,6 +752,14 @@ export const drawing = (name, neon, count = 1, level = 100) => {
   const w = a[0].length + (count - 1) * 2,
     h = a.length + (count - 1) * 5
   return { w, h, html: Array.from({ length: count }, (_, i) => cells(a, (count - 1 - i) * 2, i * 5)).join('') }
+}
+/** The picture of a device or drive from a set made by others, on the same canvas as the drawings. Nothing if the set has none. */
+export const fromSet = (set, name) => {
+  const s = ICON_SETS[set]
+  let g = s?.icons[name]
+  if (g?.startsWith('=')) g = s.icons[g.slice(1)]
+  // 80 high, standing on the same line as the drawings
+  return g ? { w: 120, h: 90, html: `<g transform="translate(20 8) scale(${80 / s.size})">${g}</g>` } : null
 }
 /** The skyline is a fixed pattern, so it never jumps when the page redraws. */
 let cityArt = ''

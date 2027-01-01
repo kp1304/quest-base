@@ -19,9 +19,14 @@ const PARTS: Record<string, string[]> = {
   desktop: Object.keys(SPEC),
   server: ['model', 'cpu', 'ram', 'disk', 'os'],
   phone: ['model', 'os', 'ram', 'disk', 'screen'],
+  tablet: ['model', 'os', 'ram', 'disk', 'screen'],
+  watch: ['model', 'os'],
   storage: ['model', 'disk', 'ram'],
   network: ['model'],
   screen: ['model', 'screen'],
+  television: ['model', 'screen', 'os'],
+  console: ['model', 'disk'],
+  printer: ['model'],
   other: ['model'],
 }
 const note: FieldDef = { key: 'note', label: 'Notes', kind: 'note', wide: true }

@@ -8,7 +8,7 @@ declare(strict_types=1);
 const DRIVE_KINDS = ['internal', 'external', 'flash', 'nas', 'cloud', 'other'];
 
 // What it is made of, or whose cloud it is. It only chooses the picture and the words on the page.
-const DRIVE_MEDIA = ['nvme', 'ssd', 'hdd', 'flash', 'nas', 'nextcloud', 'google', 'onedrive', 'dropbox', 'icloud'];
+const DRIVE_MEDIA = ['nvme', 'ssd', 'hdd', 'flash', 'card', 'nas', 'nextcloud', 'google', 'onedrive', 'dropbox', 'icloud'];
 const FILE_TYPES = [
     // the same list is in web/src/lib/files.ts
     'photo' => 'jpg jpeg png gif webp heic heif avif bmp tif tiff svg raw cr2 cr3 nef arw dng psd',

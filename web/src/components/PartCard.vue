@@ -10,6 +10,7 @@ defineProps<{ part: Part }>()
   <section class="overflow-hidden rounded-lg bg-muted">
     <div class="grid h-32 place-items-end justify-center border-b-2 border-shelf bg-spot px-3 pt-4">
       <Art
+        drawn
         :name="part.art"
         :count="part.count"
         :level="part.level"

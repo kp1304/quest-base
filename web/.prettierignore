@@ -2,3 +2,4 @@
 src/components/ui/
 # The colors of a theme stand in pairs on one line.
 src/theme.css
+src/lib/icon-sets.js
