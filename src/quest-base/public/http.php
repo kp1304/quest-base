@@ -6,7 +6,8 @@ const OK = ['ok' => true];
 
 function out(int $code, mixed $body): never
 {
-    http_response_code($code);
+    // Cloudflare puts a page of its own in place of a 502 or 504, and then the reason would be lost.
+    http_response_code($code === 502 || $code === 504 ? 500 : $code);
     header('Content-Type: application/json');
     header('Cache-Control: no-store');
     header('X-Quest-Version: ' . (int) @file_get_contents(__DIR__ . '/../VERSION')); // so an open page notices an update

@@ -19,7 +19,8 @@ function cal_ask(array $a, string $method, string $path, string $body): array
     );
     $xml = web_text($h);
     nc_ok($status, 'read the calendar');
-    if (!str_contains($xml, '</d:multistatus>')) {
+    // Without events in these weeks it is one tag that closes itself.
+    if (!preg_match('~</d:multistatus>|<d:multistatus[^>]*/>~', $xml)) {
         throw new RuntimeException('Nextcloud stopped in the middle of the calendar');
     }
     return array_slice(explode('<d:response>', $xml), 1);
