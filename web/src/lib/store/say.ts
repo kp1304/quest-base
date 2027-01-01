@@ -21,3 +21,10 @@ export const fail = (x: any) => {
   if (old && x instanceof TypeError) return void console.warn(x)
   toast.error(x?.message || String(x))
 }
+
+/** Copies a text, and says so. Only works on https or localhost. */
+export const copy = (text: string, message: string) =>
+  navigator.clipboard.writeText(text).then(
+    () => say(message),
+    () => fail('This browser does not allow copying here.'),
+  )

@@ -1,8 +1,8 @@
 // One list of fields per kind of item. Adding, viewing and editing all draw from it, so a field
 // has the same name and the same place everywhere.
 import { GROUPS } from './purpose'
-import { canSsh } from './ssh'
-import { cap, isAuto, KINDS, isTermed, LINES, SERVICE_KINDS, SPEC, STATES, TERMS } from './model'
+import { canSsh, readAddress, withPort } from './ssh'
+import { cap, isAuto, KINDS, isTermed, LINES, PUB, readDate, SERVICE_KINDS, SPEC, STATES, TERMS } from './model'
 
 export interface FieldDef {
   key: string
@@ -116,4 +116,27 @@ export const getField = (v: any, key: string) =>
 export const setField = (v: any, key: string, x: any) => {
   if (key.startsWith('spec.')) (v.spec ||= {})[key.slice(5)] = x
   else v[key] = x
+}
+
+/** What is wrong with what was typed, per field. Also tidies what it can, such as the name of a key. */
+export const checkFields = (type: string, d: any): Record<string, string> => {
+  const errors: Record<string, string> = {}
+  if (type === 'key') {
+    if (/PRIVATE KEY/.test(d.pub)) {
+      d.pub = ''
+      errors.pub = 'That is a private key, so it was not saved. Paste the line from the file that ends in .pub.'
+    } else {
+      const m = PUB.exec((d.pub || '').trim())
+      if (!m) errors.pub = 'That does not look like a public key. It should start with ssh-ed25519, ssh-rsa or similar.'
+      else if (!d.name.trim()) d.name = m[3] || m[1]
+    }
+  }
+  if (d.url && !/^https?:\/\//.test(d.url)) errors.url = 'The address should start with https:// or http://'
+  if (d.ssh) d.ssh = withPort(d, d.ssh)
+  if (d.ssh?.trim() && !readAddress(d.ssh)) errors.ssh = 'Write it as user@address, or user@address:port.'
+  for (const f of (FIELDS[type] || []).filter(x => !x.show || x.show(d)))
+    if (f.kind === 'date' && getField(d, f.key) && !readDate(getField(d, f.key)))
+      errors[f.key] = 'Write it as yyyy-mm-dd, like 2027-03-14.'
+  if (!d.name?.trim()) errors.name = 'Give it a name first.'
+  return errors
 }

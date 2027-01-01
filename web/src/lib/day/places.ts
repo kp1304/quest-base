@@ -55,3 +55,5 @@ export const placeAt = (at: { lat: number; lon: number }, places: Row[]) =>
     .map(p => ({ p, m: metres(at, p as any) }))
     .filter(x => x.m <= (x.p.r || 150) + 50)
     .sort((a, b) => a.m - b.m)[0]?.p
+export const placeName = (at: { lat: number; lon: number }, places: Row[]) =>
+  placeAt(at, places)?.name || 'Unnamed place'
