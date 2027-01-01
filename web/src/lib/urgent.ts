@@ -1,5 +1,6 @@
 // What waits for you, sorted by how urgent it is. The dashboard shows it and orders its parts by it.
 import { computed } from 'vue'
+import { eventSoon, hasCalendar, next } from './calendar'
 import type { Row } from './model'
 import { dateOf, days, isDone, nudgeOf } from './model'
 import { needy, offline, standbyLate, stopped } from './servers'
@@ -39,3 +40,4 @@ export const NOTHING = 9
 export const needsRank = computed(() => ({ now: 0, week: 2, month: 5 } as Record<string, number>)[needGroups.value[0]?.id] ?? (unsorted.value.length ? 6 : NOTHING))
 export const questsRank = computed(() => { if (!quests.value.some(q => isHere(q) && !isDone(q) && !pressing.value.includes(q))) return NOTHING; const m = mainQuest.value, n = m?.due ? left(m) : 99; return n <= 1 ? 1 : n <= 7 ? 3 : 4 })
 export const newsRank = (danger: boolean) => danger ? 3.5 : 6.5
+export const calendarRank = computed(() => !hasCalendar.value || !next.value.length ? NOTHING : eventSoon.value ? 2.5 : 4.5)

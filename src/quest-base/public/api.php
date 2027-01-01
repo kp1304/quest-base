@@ -9,6 +9,7 @@ require __DIR__ . '/sorter.php';
 require __DIR__ . '/videos.php';
 require __DIR__ . '/nextcloud.php';
 require __DIR__ . '/contacts.php';
+require __DIR__ . '/calendar.php';
 
 // Other websites cannot send this header, so they cannot act with your login.
 if (($_SERVER['HTTP_X_QUEST'] ?? '') !== '1') {
@@ -41,6 +42,7 @@ nc_op($in);
 clouds_op($in);
 grab_op($in);
 contacts_op($in);
+calendar_op($in);
 drives_op($in);
 ai_op($in);
 news_op($in);

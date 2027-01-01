@@ -8,6 +8,7 @@ import AddDialog from '@/components/dialogs/AddDialog.vue'
 import PlaceDialog from '@/components/dialogs/PlaceDialog.vue'
 import TrackDialog from '@/components/dialogs/TrackDialog.vue'
 import WatchDialog from '@/components/dialogs/WatchDialog.vue'
+import CalendarDialog from '@/components/dialogs/CalendarDialog.vue'
 import ComputerDialog from '@/components/dialogs/ComputerDialog.vue'
 import DailyDialog from '@/components/dialogs/DailyDialog.vue'
 import TermuxDialog from '@/components/dialogs/TermuxDialog.vue'
@@ -73,6 +74,7 @@ watch([() => route.id, () => app.ready], () => { const s = sideOf(app.items[rout
       <AddDialog v-if="ui.dialog === 'add'" />
       <ScanDialog v-if="ui.dialog === 'scan'" />
       <ReviewDialog v-if="ui.dialog === 'review' && app.review" :key="app.review.id" />
+      <CalendarDialog v-if="ui.dialog === 'calendar'" />
       <ComputerDialog v-if="ui.dialog === 'computer'" />
       <PhoneDialog v-if="ui.dialog === 'phone'" />
       <DailyDialog v-if="ui.dialog === 'daily'" />

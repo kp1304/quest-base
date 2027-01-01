@@ -62,7 +62,8 @@ Nothing the AI fills in is saved until you have checked it. Quest base shows eac
 
 - **Needs you** has everything that waits for you, each thing once. **Now** is what no longer works, is overdue, or is due today or tomorrow. Then come this week and later this month. Other quests with a date this week are here too. Things from the other side have a label. Long lists are cut off with a count, but what you are being reminded of always shows.
 - **Quests** has your main quest and the others by kind, the first date on top. **News for you** has the news picked for you.
-- These three change places by themselves. **Needs you** is first while something is due this week, your quests go first when nothing is, and news moves up when it has a warning about something you use. A part with nothing in it drops to the very bottom, and comes back up by itself when there is something in it.
+- **Calendar** has your events of the last 5 days and the next 25. See [Calendar](#calendar).
+- These change places by themselves. **Needs you** is first while something is due this week, your quests go first when nothing is, the calendar goes above your other quests when there is an event today or tomorrow, and news moves up when it has a warning about something you use. A part with nothing in it drops to the very bottom, and comes back up by itself when there is something in it.
 - **Your things**, the shelves with your gear, come after those.
 - Press a title to fold that part. It then says in one line what is inside. This is remembered on each device.
 
@@ -249,6 +250,18 @@ With Nextcloud connected under Files, contacts come in by themselves: once a day
 - **Duplicates** shows who shares a number, a mail address or only a name. `0812…`, `62812…` and `+62 812…` count as the same number. Merging keeps everything, and can be undone right after. **Not the same** hides a pair for good.
 - **Export** writes one .vcf file that any phone or account can import. Nothing is changed on your phones or accounts by itself.
 - They are kept in this server's own database and are part of the daily Nextcloud copy, but not of **Copy everything** in Settings.
+
+### Calendar
+
+One calendar for all your devices, kept in your Nextcloud. Connect Nextcloud under **Files**, and **Base** shows its events from 5 days ago to 25 days ahead. Nothing needs to be installed on your servers.
+
+- **My devices** has the steps for an iPhone, Mac, Android phone, Ubuntu and Windows, with your own address and name to copy. What you add on one device shows up on all of them.
+- **Add event** opens the calendar in Nextcloud itself. That needs its free **Calendar** app, which an administrator installs under **Apps**. Your devices work without it.
+- Press a day to see only that one, and again to go back.
+- All your calendars are shown, in the colours you gave them in Nextcloud, also those shared with you and the birthdays of your contacts there. Events that were called off are left out.
+- Quest base only reads the calendar and keeps no copy. It looks again every 5 minutes while the page is open.
+- Work shows the calendars of its own Nextcloud. When Work is a folder of your personal one, it has no calendar.
+- An event without a time zone is read as UTC. Calendar apps nearly always add one.
 
 ### Upkeep
 
