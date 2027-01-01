@@ -4,14 +4,51 @@ export interface Way {
   v: string
   label: string
 }
-export interface Contact {
-  name: string
-  phones: Way[]
-  emails: Way[]
-  org: string
-  bday: string
-  address: string
-  note: string
+export interface Address {
+  label: string
+  street: string
+  city: string
+  region: string
+  zip: string
+  country: string
+}
+/** Details of one line, and how long they may be. They have the same names as the boxes in ContactDialog. */
+export const TEXTS = {
+  name: 200,
+  prefix: 60,
+  first: 100,
+  middle: 100,
+  last: 100,
+  suffix: 60,
+  nick: 100,
+  org: 200,
+  dept: 200,
+  title: 200,
+  role: 200,
+  bday: 10,
+  anniversary: 10,
+  gender: 20,
+  lang: 40,
+  zone: 60,
+  /** The number of a picture on the server. See photo.ts. */
+  photo: 60,
+  note: 4000,
+}
+export type Text = keyof typeof TEXTS
+export const TEXT_KEYS = Object.keys(TEXTS) as Text[]
+/** Details that somebody can have more than one of. */
+export const WAYS = ['phones', 'emails', 'urls', 'chats', 'related'] as const
+export type WayList = (typeof WAYS)[number]
+/** Everything you can know about somebody. */
+export interface Details extends Record<Text, string>, Record<WayList, Way[]> {
+  addresses: Address[]
+  groups: string[]
+}
+/** What Nextcloud last said about somebody. Next time, only what changed there since then is taken over. */
+export interface Card extends Details {
+  id: string
+}
+export interface Contact extends Details {
   sources: string[]
   /** Contacts you said are somebody else, so they are not offered as a duplicate again. */
   apart: string[]
@@ -21,17 +58,6 @@ export interface Contact {
   left: boolean
   /** Deleted here, but still in Nextcloud. Kept, so it does not come back. */
   hidden: boolean
-}
-/** What Nextcloud last said about somebody. Next time, only what changed there since then is taken over. */
-export interface Card {
-  id: string
-  name: string
-  phones: Way[]
-  emails: Way[]
-  org: string
-  bday: string
-  address: string
-  note: string
 }
 export type Contacts = Record<string, Contact>
 export interface Group {
@@ -46,13 +72,10 @@ const s = (x: any, n = 200) =>
     .trim()
     .slice(0, n)
 export const blank = (): Contact => ({
-  name: '',
-  phones: [],
-  emails: [],
-  org: '',
-  bday: '',
-  address: '',
-  note: '',
+  ...(Object.fromEntries(TEXT_KEYS.map(k => [k, ''])) as Record<Text, string>),
+  ...(Object.fromEntries(WAYS.map(k => [k, [] as Way[]])) as Record<WayList, Way[]>),
+  addresses: [],
+  groups: [],
   sources: [],
   apart: [],
   area: '',
@@ -66,6 +89,7 @@ const LABELS: Record<string, string> = {
   'work mobile': 'work',
   business: 'work',
   main: 'main',
+  homepage: '',
 }
 export const label = (x: string) => {
   const l = s(x, 30)
@@ -97,62 +121,93 @@ export const nameKey = (v: string) =>
     .split(' ')
     .sort()
     .join(' ')
-export const wayKey = (v: string, key: (v: string) => string) => key(v) || v.replace(/\s/g, '')
-/** Each number or address once. */
-const unique = (l: Way[], key: (v: string) => string) => {
-  const seen = new Map<string, Way>()
-  for (const w of l) {
-    const k = wayKey(w.v, key)
-    const old = seen.get(k)
-    if (!old) seen.set(k, { ...w })
-    else if (!old.label) old.label = w.label
+const plainKey = (v: string) => v.trim().toLowerCase()
+/** An address on one line. */
+export const addressText = (a: Address) =>
+  [a.street, a.city, a.region, a.zip, a.country].filter(Boolean).join(', ').replace(/\n/g, ', ')
+/** What makes two entries of a list the same one. */
+export const KEYS: Record<WayList | 'addresses' | 'groups', (x: any) => string> = {
+  phones: w => phoneKey(w.v) || w.v.replace(/\s/g, ''),
+  emails: w => mailKey(w.v),
+  urls: w => plainKey(w.v).replace(/\/$/, ''),
+  chats: w => plainKey(w.v),
+  related: w => plainKey(w.v),
+  addresses: a => plainKey(addressText(a)),
+  groups: plainKey,
+}
+export const LISTS = Object.keys(KEYS) as (keyof typeof KEYS)[]
+/** Each entry once. */
+const unique = <T>(l: T[], key: (x: T) => string): T[] => {
+  const seen = new Map<string, any>()
+  for (const w of l as any[]) {
+    const old = seen.get(key(w))
+    if (!old) seen.set(key(w), typeof w === 'string' ? w : { ...w })
+    else if (w.label && !old.label) old.label = w.label
   }
   return [...seen.values()]
 }
 
-/** A safe, complete contact out of anything. Null when there is nothing in it. */
+const many = (l: any): any[] => (Array.isArray(l) ? l : [])
+/** A safe, complete contact out of anything, also out of one that an older version saved. Null when there is nothing in it. */
 export const cleanContact = (c: any): Contact | null => {
-  const ways = (l: any): Way[] =>
-    (Array.isArray(l) ? l : [])
-      .map((w: any) => ({ v: s(w?.v), label: label(w?.label) }))
-      .filter(w => w.v)
-      .slice(0, 40)
-  const list = (l: any) =>
-    [...new Set((Array.isArray(l) ? l : []).map((x: any) => s(x, 80)).filter(Boolean))] as string[]
-  const phones = unique(ways(c.phones), phoneKey)
-  const emails = unique(ways(c.emails), mailKey)
-  const org = s(c.org)
-  const name = s(c.name) || org || emails[0]?.v || phones[0]?.v || ''
-  return name && (s(c.name) || org || phones.length || emails.length)
-    ? {
-        name,
-        phones,
-        emails,
-        org: org === name ? '' : org,
-        bday: s(c.bday, 10),
-        address: s(c.address, 400),
-        note: s(c.note, 4000),
-        sources: list(c.sources),
-        apart: list(c.apart),
-        area: ['personal', 'work', 'both'].includes(c.area) ? c.area : '',
-        nc: (Array.isArray(c.nc) ? c.nc : [])
-          .flatMap((x: any) => {
-            const n = x?.id && cleanContact({ ...x, nc: [] })
-            return n ? [cardOf(s(x.id, 300), n)] : []
-          })
+  const texts = Object.fromEntries(TEXT_KEYS.map(k => [k, s(c[k], TEXTS[k])])) as Record<Text, string>
+  const ways = Object.fromEntries(
+    WAYS.map(k => [
+      k,
+      unique(
+        many(c[k])
+          .map(w => ({ v: s(w?.v, 400), label: label(w?.label) }))
+          .filter(w => w.v)
           .slice(0, 40),
-        left: c.left === true,
-        hidden: c.hidden === true,
-      }
-    : null
+        KEYS[k],
+      ),
+    ]),
+  ) as Record<WayList, Way[]>
+  // Before version 56 there was one address, on one line.
+  const addresses = (c.address ? [{ street: c.address }, ...many(c.addresses)] : many(c.addresses))
+    .map((a: any): Address => ({
+      label: label(a?.label),
+      street: s(a?.street, 400),
+      city: s(a?.city),
+      region: s(a?.region),
+      zip: s(a?.zip, 40),
+      country: s(a?.country),
+    }))
+    .filter(a => addressText(a))
+    .slice(0, 20)
+  const list = (l: any) => [...new Set(many(l).map(x => s(x, 80)))].filter(Boolean)
+  const name = texts.name || texts.org || ways.emails[0]?.v || ways.phones[0]?.v || ''
+  if (!name) return null
+  return {
+    ...texts,
+    ...ways,
+    name,
+    org: texts.org === name ? '' : texts.org,
+    photo: /^[\w-]*$/.test(texts.photo) ? texts.photo : '',
+    addresses: unique(addresses, KEYS.addresses),
+    groups: unique(list(c.groups), KEYS.groups),
+    sources: list(c.sources),
+    apart: list(c.apart),
+    area: ['personal', 'work', 'both'].includes(c.area) ? c.area : '',
+    nc: many(c.nc)
+      .flatMap(x => {
+        const n = x?.id && cleanContact({ ...x, nc: [] })
+        return n ? [cardOf(s(x.id, 300), n)] : []
+      })
+      .slice(0, 40),
+    left: c.left === true,
+    hidden: c.hidden === true,
+  }
 }
-export const cardOf = (id: string, { name, phones, emails, org, bday, address, note }: Contact): Card => ({
-  id,
-  name,
-  phones,
-  emails,
-  org,
-  bday,
-  address,
-  note,
-})
+export const cardOf = (id: string, c: Contact): Card =>
+  ({ id, ...Object.fromEntries([...TEXT_KEYS, ...LISTS].map(k => [k, c[k]])) }) as Card
+/** Adds what somebody does not have yet, and changes nothing else. */
+export const fillIn = (c: Contact, more: Details): Contact => {
+  const n: any = { ...c }
+  for (const k of TEXT_KEYS) n[k] ||= more[k]
+  // The pieces of another name do not belong to this one.
+  if (c.name !== more.name) for (const k of NAME_PARTS) n[k] = c[k]
+  for (const k of LISTS) n[k] = [...c[k], ...more[k]]
+  return cleanContact(n) || c
+}
+export const NAME_PARTS = ['prefix', 'first', 'middle', 'last', 'suffix'] as const

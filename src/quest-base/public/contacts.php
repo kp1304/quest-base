@@ -28,19 +28,24 @@ function contacts_due(): array
     );
 }
 
-/** All cards in an answer, without pictures, which are large and not used. Half an answer is refused, or people would seem to be gone. */
-function contacts_cards($h, array $head): string
+/** All cards in an answer. Pictures are large, so each is put aside and only its number stays. Half an answer is refused, or people would seem to be gone. */
+function contacts_cards($h, array $head, array &$photos): string
 {
     $text = '';
     $skip = false;
+    $photo = ''; // the picture that is being read
     $got = 0;
     while (($l = fgets($h)) !== false) {
         $got += strlen($l);
         if ($l[0] !== ' ' && $l[0] !== "\t") {
-            $skip = (bool) preg_match('/\A(?:[\w-]+\.)?(?:PHOTO|LOGO|SOUND|KEY)[;:]/i', $l);
+            $text .= contact_photo_aside($photo, $photos);
+            $photo = '';
+            $skip = preg_match('/\A(?:[\w-]+\.)?(PHOTO|LOGO|SOUND|KEY)[;:]/i', $l, $m) ? strtoupper($m[1]) : false;
         }
         if (!$skip) {
             $text .= $l;
+        } elseif ($skip === 'PHOTO' && strlen($photo) < 16777216) {
+            $photo .= trim($l);
         }
         if (strlen($text) > 16777216) {
             throw new RuntimeException('There are too many contacts in Nextcloud to read');
@@ -105,6 +110,7 @@ function contacts_followed(array $in): array
         nc_name('contacts_follow'),
         json_encode(['trouble' => $e] + ($e === '' ? ['at' => time()] : []) + contacts_state(side())),
     );
+    contact_photos_clean();
     return OK;
 }
 
@@ -136,6 +142,7 @@ function contacts_nc(array $in): array
     $xml = web_text($h);
     nc_ok($status, 'open the contacts');
     $text = '';
+    $photos = [];
     foreach (array_slice(explode('<d:response>', $xml), 1) as $r) {
         // The list of everybody who uses that Nextcloud is not an address book of yours.
         if (
@@ -147,7 +154,7 @@ function contacts_nc(array $in): array
         }
         [$status, $head, $h] = nc_dav($a, 'GET', "/{$m[1]}?export", [], null, 'addressbooks/users');
         nc_ok($status, 'read the contacts');
-        $text .= contacts_cards($h, $head) . "\r\n";
+        $text .= contacts_cards($h, $head, $photos) . "\r\n";
     }
-    return ['text' => $text];
+    return ['text' => $text, 'photos' => array_values(array_unique($photos))];
 }

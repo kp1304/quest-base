@@ -9,7 +9,7 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { api } from '@/lib/api'
 import type { Contacts, Follow } from '@/lib/contacts'
-import { decode, findGroups, plan, readContacts } from '@/lib/contacts'
+import { decode, findGroups, plan, readContacts, sendPhotos, takePhotos } from '@/lib/contacts'
 import { AREAS, uid } from '@/lib/model'
 import { area } from '@/lib/route'
 import { gear } from '@/lib/store'
@@ -44,7 +44,11 @@ onMounted(() =>
   ),
 )
 const take = async (texts: string[], from: string) => {
-  const p = plan(props.contacts, texts.flatMap(readContacts), from, uid, area.value)
+  const pictures = new Map<string, string>()
+  const incoming = texts.flatMap(t => readContacts(t, pictures))
+  const p = plan(props.contacts, incoming, from, uid, area.value)
+  const needed = new Set(Object.values(p.save).map(c => c.photo))
+  await sendPhotos([...pictures].filter(([id]) => needed.has(id)))
   const twice = findGroups({ ...props.contacts, ...p.save }).length
   if (
     await props.save(
@@ -56,6 +60,11 @@ const take = async (texts: string[], from: string) => {
     emit('done')
     closeDialog()
   }
+}
+const fromCloud = async () => {
+  const { text, photos } = await api({ op: 'contacts_nc' })
+  await takePhotos(photos)
+  await take([text], 'Nextcloud')
 }
 const run = async (what: () => Promise<void>) => {
   error.value = ''
@@ -128,12 +137,7 @@ const read = (e: Event) => {
       <Button type="button" :disabled="busy" @click="choose"
         ><component :is="busy ? Loader2 : FileUp" :class="busy && 'animate-spin'" />Choose the file</Button
       >
-      <Button
-        v-if="cloud && !follow?.can"
-        type="button"
-        variant="secondary"
-        :disabled="busy"
-        @click="run(async () => take([(await api({ op: 'contacts_nc' })).text], 'Nextcloud'))"
+      <Button v-if="cloud && !follow?.can" type="button" variant="secondary" :disabled="busy" @click="run(fromCloud)"
         ><Cloud />Get them from Nextcloud</Button
       >
     </div>
@@ -174,7 +178,9 @@ const read = (e: Event) => {
         >, tick one contact, choose <b>All</b>, then the three dots and <b>Export</b>, as vCard.
       </p>
       <p><b>Outlook:</b> People, then <b>Manage contacts</b> and <b>Export</b>.</p>
-      <p class="text-muted-foreground">It reads .vcf and .csv files. Photos are not taken over.</p>
+      <p class="text-muted-foreground">
+        It reads .vcf and .csv files. Photos come along from a .vcf file when they are inside it. A .csv file has none.
+      </p>
     </section>
     <template #footer><Button type="button" variant="secondary" @click="closeDialog">Close</Button></template>
   </AppDialog>

@@ -1,6 +1,6 @@
 // Finding duplicates, merging them, and adding new contacts without making new duplicates.
-import type { Contact, Contacts, Group } from './contact'
-import { cleanContact, mailKey, nameKey, phoneKey } from './contact'
+import type { Contact, Contacts, Group, Text } from './contact'
+import { cleanContact, fillIn, LISTS, mailKey, NAME_PARTS, nameKey, phoneKey, TEXT_KEYS } from './contact'
 
 /** Two contacts with one of these in common are the same person. */
 const keysOf = (c: Contact) => [
@@ -67,17 +67,20 @@ export const merge = (list: Contact[], name = ''): Contact => {
       +/\s/.test(b.name) - +/\s/.test(a.name) || b.phones.length + b.emails.length - a.phones.length - a.emails.length,
   )
   const main = name || best[0].name
-  const all = (k: 'org' | 'bday' | 'address') => [...new Set(best.map(c => c[k]).filter(Boolean))]
-  const [org, bday, address] = (['org', 'bday', 'address'] as const).map(all)
+  const all = (k: Text) => [...new Set(best.map(c => c[k]).filter(Boolean))]
+  // A box for one thing gets the first answer, and the other answers are written in the notes.
+  const more = (k: Text, before: string) => {
+    const l = all(k).slice(1)
+    return l.length && `${before}: ${l.join('; ')}`
+  }
+  const named = list.find(c => c.name === main && NAME_PARTS.some(k => c[k])) // the pieces of the name that stays
   const names = [...new Set(list.map(c => c.name))].filter(n => nameKey(n) !== nameKey(main))
   const notes = [...new Set(best.flatMap(c => (c.note ? [c.note] : [])))]
   return cleanContact({
+    ...Object.fromEntries(TEXT_KEYS.map(k => [k, all(k)[0]])),
+    ...Object.fromEntries(NAME_PARTS.map(k => [k, named?.[k]])),
+    ...Object.fromEntries(LISTS.map(k => [k, best.flatMap(c => c[k] as any[])])),
     name: main,
-    phones: best.flatMap(c => c.phones),
-    emails: best.flatMap(c => c.emails),
-    org: org[0],
-    bday: bday[0],
-    address: address[0],
     sources: list.flatMap(c => c.sources),
     apart: list.flatMap(c => c.apart),
     nc: list.flatMap(c => c.nc),
@@ -91,9 +94,13 @@ export const merge = (list: Contact[], name = ''): Contact => {
     note: [
       ...notes,
       names.length && 'Also known as: ' + names.join(', '),
-      org[1] && 'Also at: ' + org.slice(1).join('; '),
-      bday[1] && 'Other birthday: ' + bday.slice(1).join(', '),
-      address[1] && 'Other address: ' + address.slice(1).join('; '),
+      more('nick', 'Also called'),
+      more('org', 'Also at'),
+      more('dept', 'Other department'),
+      more('title', 'Other job'),
+      more('role', 'Other role'),
+      more('bday', 'Other birthday'),
+      more('anniversary', 'Other anniversary'),
     ]
       .filter(Boolean)
       .join('\n'),
@@ -123,8 +130,9 @@ export const plan = (all: Contacts, incoming: Contact[], source: string, id: () 
     if (old) {
       known++
       const o = save[old] || all[old]
-      const sources = [...new Set([...o.sources, source])]
-      if (sources.length !== o.sources.length) save[old] = { ...o, sources }
+      // A file can know more than what was read from it before, such as a photo.
+      const n = { ...fillIn(o, c), sources: [...new Set([...o.sources, source])] }
+      if (JSON.stringify(n) !== JSON.stringify(o)) save[old] = n
       continue
     }
     const n = id()

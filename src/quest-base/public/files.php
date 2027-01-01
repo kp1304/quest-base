@@ -1,5 +1,6 @@
 <?php
-// Moves files between your browser and your Nextcloud, in pieces, without keeping them here.
+// Moves files between your browser and your Nextcloud, in pieces, without keeping them here. Also shows the
+// pictures of your contacts.
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 
@@ -29,6 +30,9 @@ function send_file(int $status, array $got, $h, string $name): never
 need_login();
 side(text_in($_GET, 'side'));
 $get = fn(string $k) => text_in($_GET, $k);
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && $get('photo') !== '') {
+    contact_photo_show($get('photo'), $get('raw') === '1');
+}
 $path = nc_path($get('path'));
 abort_unless($path !== '', 422, 'Choose a file');
 

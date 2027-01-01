@@ -1,23 +1,20 @@
 // Following Nextcloud: what changes there is taken over here. Nothing is ever written to Nextcloud.
-import type { Card, Contact, Contacts, Way } from './contact'
+import type { Card, Contact, Contacts } from './contact'
 import { api } from '../api'
 import { hash } from '../model'
-import { cardOf, cleanContact, mailKey, nameKey, phoneKey, wayKey } from './contact'
+import { cardOf, cleanContact, fillIn, KEYS, LISTS, nameKey, TEXT_KEYS } from './contact'
 import { finder } from './merge'
 import { readCardsById } from './read'
 import { loadContacts, sendContacts } from './keep'
+import { takePhotos } from './photo'
 
 const isSame = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b)
 /** Takes over what changed in Nextcloud between was and now. What you changed here yourself stays. */
 const takeOver = (c: Contact, was: Card, now: Card): Contact => {
-  const n = { ...c, left: false, nc: c.nc.map(x => (x === was ? now : x)) }
-  for (const k of ['name', 'org', 'bday', 'address', 'note'] as const)
-    if (now[k] !== was[k] && (c[k] === was[k] || !c[k])) n[k] = now[k]
-  for (const [k, key] of [
-    ['phones', phoneKey],
-    ['emails', mailKey],
-  ] as const) {
-    const by = (l: Way[]) => new Map(l.map(w => [wayKey(w.v, key), w]))
+  const n: any = { ...c, left: false, nc: c.nc.map(x => (x === was ? now : x)) }
+  for (const k of TEXT_KEYS) if (now[k] !== was[k] && (c[k] === was[k] || !c[k])) n[k] = now[k]
+  for (const k of LISTS) {
+    const by = (l: any[]) => new Map<string, any>(l.map(x => [KEYS[k](x), x]))
     const old = by(was[k])
     const fresh = by(now[k])
     const here = by(c[k])
@@ -26,7 +23,7 @@ const takeOver = (c: Contact, was: Card, now: Card): Contact => {
       ...[...here].flatMap(([i, w]) => {
         if (!old.has(i)) return [w] // you added it here
         if (!fresh.has(i)) return others.has(i) ? [w] : [] // it was removed there
-        return isSame(w, old.get(i)) ? [fresh.get(i)!] : [w] // changed there, unless you changed it here
+        return isSame(w, old.get(i)) ? [fresh.get(i)] : [w] // changed there, unless you changed it here
       }),
       ...[...fresh].filter(([i]) => !old.has(i) && !here.has(i)).map(([, w]) => w), // it is new there
     ]
@@ -58,7 +55,13 @@ export const follow = (all: Contacts, cards: [string, Contact][], side: string) 
     const i = find(c) || own
     const o = save[i] || all[i]
     save[i] = o
-      ? { ...o, nc: [...o.nc, card], left: false, hidden: false, sources: [...new Set([...o.sources, SOURCE])] }
+      ? {
+          ...fillIn(o, card),
+          nc: [...o.nc, card],
+          left: false,
+          hidden: false,
+          sources: [...new Set([...o.sources, SOURCE])],
+        }
       : { ...c, nc: [card], sources: [SOURCE], area: side }
     if (!o) note(i, c)
   }
@@ -86,9 +89,10 @@ export const followNextcloud = async (side: string, due = false): Promise<boolea
   if (following) return false
   following = true
   try {
-    const { text, skip } = await api({ op: 'contacts_nc', due }, side)
+    const { text, skip, photos } = await api({ op: 'contacts_nc', due }, side)
     if (skip) return false
     const cards = readCardsById(text)
+    await takePhotos(photos)
     const all = await loadContacts() // after the slow part, so that it is as new as possible
     if (!cards.length && Object.values(all).some(c => c.nc.some(x => x.id.startsWith(side + ':'))))
       throw new Error('Nextcloud gave no contacts at all, so nothing was changed')

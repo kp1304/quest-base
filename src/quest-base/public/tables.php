@@ -329,6 +329,12 @@ function other_tables(PDO $pdo): void
     )");
     add_columns($pdo, 'clouds', ["kind TEXT NOT NULL DEFAULT 'dav'"]);
     $pdo->exec('CREATE TABLE IF NOT EXISTS contacts (id TEXT PRIMARY KEY, data TEXT NOT NULL)');
+    // Small pictures of people. Empty when the browser could not open it, so that it is not tried every day.
+    $pdo->exec('CREATE TABLE IF NOT EXISTS contact_photos (
+        id TEXT PRIMARY KEY,
+        at INTEGER NOT NULL,
+        data BLOB NOT NULL
+    )');
     $pdo->exec("CREATE TABLE IF NOT EXISTS grabs (
         id TEXT PRIMARY KEY,
         at INTEGER NOT NULL,
