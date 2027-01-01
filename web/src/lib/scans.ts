@@ -44,6 +44,7 @@ export const scanEdits = (items: Items, j: any, gear: string): Edit[] => {
           hw: j.hw || old.hw,
           updates: 'updates' in j ? j.updates : old.updates,
           addr: j.addr || old.addr,
+          sshSeen: j.ssh || old.sshSeen,
           scanned: today(),
         },
         old,
