@@ -77,21 +77,21 @@ function check_answer(string $client, string $auth, string $type, string $for, s
     }
 }
 
-function passkeys(): array
+function passkey_list(): array
 {
     return q('SELECT id, name, created_at, used_at FROM passkeys ORDER BY created_at');
 }
 
 /** The list, with what a browser needs to forget passkeys that are no longer on it. */
-function show_passkeys(): never
+function show_passkeys(): array
 {
     $site = site_name();
-    out(200, [
-        'passkeys' => passkeys(),
+    return [
+        'passkeys' => passkey_list(),
         'site' => $site,
         'user' => user_id(),
         'here' => array_column(q('SELECT id FROM passkeys WHERE site = ?', [$site]), 'id'),
-    ]);
+    ];
 }
 
 function user_id(): string
@@ -106,19 +106,19 @@ function site_name(): string
 }
 
 /** Step 1 of adding: needs a fresh sign-in or a code, so an unlocked laptop is not enough. */
-function passkey_new(array $in, string $session): never
+function passkey_new(array $in, string $session): array
 {
     $s = q('SELECT created_at FROM sessions WHERE token_hash = ?', [$session])[0];
     if ($s['created_at'] < time() - 600) {
         if (!is_string($in['code'] ?? null) || $in['code'] === '') {
-            out(200, ['needCode' => true]);
+            return ['needCode' => true];
         }
         count_try();
         abort_unless(code_ok($in['code']), 422, 'That code is wrong. If it was just used, wait for the next one');
         clear_tries();
     }
     $site = site_name();
-    out(200, [
+    return [
         'challenge' => new_challenge('add' . $session),
         'rp' => ['id' => $site, 'name' => 'Quest base'],
         'user' => [
@@ -127,11 +127,11 @@ function passkey_new(array $in, string $session): never
             'displayName' => (string) getenv('QUEST_USER'),
         ],
         'have' => array_column(q('SELECT id FROM passkeys WHERE site = ?', [$site]), 'id'),
-    ]);
+    ];
 }
 
 /** Step 2 of adding: keeps the public key the device made. */
-function passkey_add(array $in, string $session): never
+function passkey_add(array $in, string $session): array
 {
     $site = site_name();
     $auth = unb64u($in['auth'] ?? null);
@@ -155,10 +155,21 @@ function passkey_add(array $in, string $session): never
     abort_unless($good, 422, 'This device uses a kind of key that is not supported');
     $name = trim(mb_substr(text_in($in, 'name'), 0, 60)) ?: 'Passkey';
     q(
-        'INSERT INTO passkeys (id, site, name, public_key, counter, created_at, used_at) VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT DO NOTHING',
+        'INSERT INTO passkeys (id, site, name, public_key, counter, created_at, used_at)
+            VALUES (?, ?, ?, ?, ?, ?, 0)
+            ON CONFLICT DO NOTHING',
         [base64url($id), $site, $name, $pem, unpack('N', substr($auth, 33, 4))[1], time()],
     );
-    show_passkeys();
+    return show_passkeys();
+}
+
+/** Probably of a lost device, so every other device is signed out too. */
+function passkey_remove(array $in, string $session): array
+{
+    q('DELETE FROM passkeys WHERE id = ?', [text_in($in, 'id')]);
+    q('DELETE FROM sessions WHERE token_hash <> ?', [$session]);
+    push_forget('session <> ?', $session);
+    return show_passkeys();
 }
 
 function passkey_login(array $in): never

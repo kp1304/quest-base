@@ -9,7 +9,6 @@ if (!in_array((string) getenv('QUEST_ROLE'), ['', 'live'], true)) {
     exit("This is not the live server.\n");
 }
 require __DIR__ . '/../public/lib.php';
-require __DIR__ . '/../public/nextcloud.php';
 echo push_remind() . " sent.\n";
 foreach (q("SELECT error FROM push WHERE error <> ''") as $r) {
     echo $r['error'] . ".\n";

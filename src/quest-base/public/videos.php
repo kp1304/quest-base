@@ -13,7 +13,7 @@ function video_title(string $title): string
 }
 
 /** ActivityWatch's answer about YouTube pages, for one browser. */
-function videos(): never
+function agent_videos(): never
 {
     $j = json_decode(raw_body(1048576), true);
     abort_unless(is_array($j[0] ?? null), 422, 'Not an answer from ActivityWatch');
@@ -33,13 +33,16 @@ function videos(): never
         $name = video_title((string) preg_replace('/[\p{C}]+/u', '', $title));
         if ($name !== '') {
             q(
-                'INSERT INTO videos (id, title) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET title = excluded.title WHERE title <> excluded.title',
+                'INSERT INTO videos (id, title)
+                    VALUES (?, ?)
+                    ON CONFLICT(id) DO UPDATE SET title = excluded.title
+                    WHERE title <> excluded.title',
                 [$m[1], $name],
             );
         }
     }
     videos_look_up();
-    out(200, ['ok' => true]);
+    out(200, OK);
 }
 
 /** Asks YouTube about a few new videos, after the answer was sent. */

@@ -117,7 +117,7 @@ function cloud_ok(array $c, int $status): void
 }
 
 /** What is in a folder. Every program writes this answer a little differently, so only the names of the fields count. */
-function cloud_list(array $c, string $path): array
+function dav_folder(array $c, string $path): array
 {
     [$status, , $h] = cloud_send($c, 'PROPFIND', $path . '/', ['Depth: 1', 'Content-Type: application/xml'], CLOUD_ASK);
     $xml = web_text($h, 33554432);
@@ -169,7 +169,7 @@ function cloud_need(int $id): array
     return $c;
 }
 
-function clouds_state(): array
+function clouds(): array
 {
     return q(
         "SELECT id, name, url, login, kind, pin <> '' AS own FROM clouds WHERE side = ? ORDER BY name COLLATE NOCASE",
@@ -177,87 +177,82 @@ function clouds_state(): array
     );
 }
 
-function clouds_op(array $in): void
+function cloud_add(array $in): array
 {
-    $str = fn(string $k, int $max = 300) => is_string($in[$k] ?? null) ? mb_substr($in[$k], 0, $max) : '';
-    $id = is_int($in['id'] ?? null) ? $in['id'] : 0;
-    try {
-        switch ($in['op'] ?? '') {
-            case 'clouds':
-                out(200, clouds_state());
-
-            case 'cloud_add':
-                abort_unless(
-                    q('SELECT COUNT(*) AS n FROM clouds')[0]['n'] < 20,
-                    422,
-                    'That is a lot of places. Remove one first',
-                );
-                $c = [
-                    'name' => trim($str('name', 40)) ?: 'Synology',
-                    'login' => trim($str('login', 100)),
-                    'pass' => $str('pass'),
-                ];
-                $why = null;
-                foreach (cloud_guesses($str('url')) as $url) {
-                    $try = $c + ['url' => $url, 'pin' => cloud_pin($url)];
-                    try {
-                        [$status, , $h] = cloud_send(
-                            $try,
-                            'PROPFIND',
-                            '/',
-                            ['Depth: 0', 'Content-Type: application/xml'],
-                            CLOUD_ASK,
-                            8,
-                        );
-                        fclose($h);
-                    } catch (RuntimeException $x) {
-                        $why ??= $x;
-                        continue;
-                    }
-                    if ($status === 200) {
-                        $status = 405;
-                    }
-                    cloud_ok($try, $status);
-                    $new = q(
-                        'INSERT INTO clouds (side, name, url, login, pass, pin) VALUES (?, ?, ?, ?, ?, ?) RETURNING id',
-                        [side(), $c['name'], $url, $c['login'], $c['pass'] === '' ? '' : seal($c['pass']), $try['pin']],
-                    )[0]['id'];
-                    out(200, ['id' => $new, 'clouds' => clouds_state()]);
-                }
-                throw new RuntimeException(
-                    $why->getMessage() . '. Is WebDAV Server on, and can your server reach that address?',
-                );
-
-            case 'cloud_sign': // Google Drive or Dropbox: gives the address where you sign in
-                oauth_start($in);
-
-            case 'cloud_why': // what went wrong there, said once
-                $why = (string) setting('oauth_error');
-                q("DELETE FROM settings WHERE name = 'oauth_error'");
-                $had = array_column(q("SELECT DISTINCT kind FROM clouds WHERE kind <> 'dav' AND pass <> ''"), 'kind');
-                out(200, ['error' => $why, 'apps' => $had, 'back' => oauth_back()]);
-
-            case 'cloud_off':
-                $c = q('SELECT * FROM clouds WHERE id = ? AND side = ?', [$id, side()])[0] ?? null;
-                if ($c && $c['kind'] !== 'dav' && $c['pass'] !== '') {
-                    oauth_forget(['pass' => unseal($c['pass'])] + $c);
-                }
-                q('DELETE FROM clouds WHERE id = ? AND side = ?', [$id, side()]);
-                out(200, clouds_state());
-
-            case 'cloud_list':
-                $c = cloud_need($id);
-                $path = $str('path', 4000);
-                out(
-                    200,
-                    match ($c['kind']) {
-                        'google' => google_list($c, $path),
-                        'dropbox' => dropbox_list($c, cloud_raw($path)),
-                        default => cloud_list($c, nc_path($path)),
-                    },
-                );
+    abort_unless(q('SELECT COUNT(*) AS n FROM clouds')[0]['n'] < 20, 422, 'That is a lot of places. Remove one first');
+    $c = [
+        'name' => trim(mb_substr(text_in($in, 'name'), 0, 40)) ?: 'Synology',
+        'login' => trim(mb_substr(text_in($in, 'login'), 0, 100)),
+        'pass' => mb_substr(text_in($in, 'pass'), 0, 300),
+    ];
+    $why = null;
+    foreach (cloud_guesses(mb_substr(text_in($in, 'url'), 0, 300)) as $url) {
+        $try = $c + ['url' => $url, 'pin' => cloud_pin($url)];
+        try {
+            [$status, , $h] = cloud_send(
+                $try,
+                'PROPFIND',
+                '/',
+                ['Depth: 0', 'Content-Type: application/xml'],
+                CLOUD_ASK,
+                8,
+            );
+            fclose($h);
+        } catch (RuntimeException $x) {
+            $why ??= $x;
+            continue;
         }
-    } catch (RuntimeException $x) {
-        abort(502, $x->getMessage());
+        if ($status === 200) {
+            $status = 405;
+        }
+        cloud_ok($try, $status);
+        $new = q('INSERT INTO clouds (side, name, url, login, pass, pin) VALUES (?, ?, ?, ?, ?, ?) RETURNING id', [
+            side(),
+            $c['name'],
+            $url,
+            $c['login'],
+            $c['pass'] === '' ? '' : seal($c['pass']),
+            $try['pin'],
+        ])[0]['id'];
+        return ['id' => $new, 'clouds' => clouds()];
     }
+    throw new RuntimeException($why->getMessage() . '. Is WebDAV Server on, and can your server reach that address?');
+}
+
+/** Google Drive or Dropbox: gives the address where you sign in. */
+function cloud_sign(array $in): array
+{
+    return oauth_start($in);
+}
+
+/** What went wrong there, said once. */
+function cloud_why(array $in): array
+{
+    $why = (string) setting('oauth_error');
+    q("DELETE FROM settings WHERE name = 'oauth_error'");
+    $had = array_column(q("SELECT DISTINCT kind FROM clouds WHERE kind <> 'dav' AND pass <> ''"), 'kind');
+    return ['error' => $why, 'apps' => $had, 'back' => oauth_back()];
+}
+
+function cloud_off(array $in): array
+{
+    $id = int_in($in, 'id');
+    $c = q('SELECT * FROM clouds WHERE id = ? AND side = ?', [$id, side()])[0] ?? null;
+    if ($c && $c['kind'] !== 'dav' && $c['pass'] !== '') {
+        oauth_forget(['pass' => unseal($c['pass'])] + $c);
+    }
+    q('DELETE FROM clouds WHERE id = ? AND side = ?', [$id, side()]);
+    return clouds();
+}
+
+function cloud_list(array $in): array
+{
+    $id = int_in($in, 'id');
+    $c = cloud_need($id);
+    $path = mb_substr(text_in($in, 'path'), 0, 4000);
+    return match ($c['kind']) {
+        'google' => google_list($c, $path),
+        'dropbox' => dropbox_list($c, cloud_raw($path)),
+        default => dav_folder($c, nc_path($path)),
+    };
 }

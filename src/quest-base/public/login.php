@@ -58,7 +58,11 @@ function code_ok(string $code): bool
     $step = totp_step((string) getenv('QUEST_TOTP'), (string) preg_replace('/\s/', '', $code));
     return $step > 0 &&
         q(
-            "INSERT INTO settings VALUES ('totp_step', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value WHERE CAST(value AS INTEGER) < CAST(excluded.value AS INTEGER) RETURNING 1",
+            "INSERT INTO settings
+                VALUES ('totp_step', ?)
+                ON CONFLICT(name) DO UPDATE SET value = excluded.value
+                WHERE CAST(value AS INTEGER) < CAST(excluded.value AS INTEGER)
+                RETURNING 1",
             [(string) $step],
         );
 }

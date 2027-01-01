@@ -2,7 +2,6 @@
 // Moves files between your browser and your Nextcloud, in pieces, without keeping them here.
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
-require __DIR__ . '/nextcloud.php';
 
 /** Always a download: a page or script from your files must never run as part of this site. */
 function send_file(int $status, array $got, $h, string $name): never
@@ -109,7 +108,7 @@ try {
         [$status, , $h] = nc_dav($a, 'PUT', $path, $over ? [] : ['If-None-Match: *'], $body);
         fclose($h);
         nc_ok($status, 'save here');
-        out(200, ['ok' => true]);
+        out(200, OK);
     }
     abort_unless(preg_match('/\A[a-z0-9]{8,40}\z/', $id), 422, 'Bad upload');
     $part = (int) $get('part');
@@ -127,7 +126,7 @@ try {
         [$status, , $h] = nc_dav($a, 'PUT', sprintf('/%s/%05d', $id, $part), $heads, $body, 'uploads');
         fclose($h);
         nc_ok($status, 'take that piece');
-        out(200, ['ok' => true]);
+        out(200, OK);
     }
     // Part 0 says every piece is there: Nextcloud puts them together.
     set_time_limit(300);
@@ -142,7 +141,7 @@ try {
     );
     fclose($h);
     nc_ok($status, 'save here');
-    out(200, ['ok' => true]);
+    out(200, OK);
 } catch (RuntimeException $x) {
     abort(502, $x->getMessage());
 }

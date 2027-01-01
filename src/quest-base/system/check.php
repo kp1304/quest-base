@@ -3,7 +3,6 @@
 // standby.sh runs this as the user "quest". It only prints something when the copy is not good.
 declare(strict_types=1);
 require '/opt/quest-base/public/lib.php';
-require_once '/opt/quest-base/public/nextcloud.php';
 
 try {
     $whole = array_column(db()->query('PRAGMA integrity_check(1)')->fetchAll(), 'integrity_check')[0] ?? '';

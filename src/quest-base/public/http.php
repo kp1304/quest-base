@@ -56,9 +56,15 @@ function text_in(array $in, string $key): string
 }
 
 /** The same without spaces around it, and not longer than $max letters. */
-function line_in(array $in, string $key, int $max): string
+function line_in(array $in, string $key, int $max = 2000): string
 {
     return mb_substr(trim(text_in($in, $key)), 0, $max);
+}
+
+/** A whole number, or 0 when it is anything else. */
+function int_in(array $in, string $key): int
+{
+    return is_int($in[$key] ?? null) ? $in[$key] : 0;
 }
 
 /** Does this after the answer was sent, so nobody waits for it. Like dispatchAfterResponse() in Laravel. */

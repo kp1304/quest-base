@@ -114,77 +114,69 @@ function cal_events(string $ics): array
     return $list;
 }
 
-function calendar_op(array $in): void
+/** The events of a few weeks, from every calendar you have there. */
+function calendar(array $in): array
 {
-    if (($in['op'] ?? '') !== 'calendar') {
-        return;
-    }
     $a = nc_account();
     // A work side that is a folder of the personal Nextcloud has no calendars of its own.
-    if (!($a && !($a['shared'] ?? false))) {
-        out(200, ['on' => false, 'shared' => (bool) $a]);
+    if (!$a || ($a['shared'] ?? false)) {
+        return ['on' => false, 'shared' => (bool) $a];
     }
     $a = nc_need();
     $from = (int) ($in['from'] ?? 0);
     $to = (int) ($in['to'] ?? 0);
     abort_unless($from > 0 && $to > $from && $to - $from <= 62 * 86400, 422, 'Needs a few weeks');
     $range = 'start="' . gmdate('Ymd\THis\Z', $from) . '" end="' . gmdate('Ymd\THis\Z', $to) . '"';
-    try {
-        $events = $calendars = [];
+    $events = $calendars = [];
+    foreach (
+        cal_ask(
+            $a,
+            'PROPFIND',
+            '/',
+            '<d:propfind ' .
+                CALDAV .
+                '><d:prop><d:resourcetype/><d:displayname/><a:calendar-color/></d:prop></d:propfind>',
+        )
+        as $r
+    ) {
+        $kind = preg_match('~<d:resourcetype>(.*?)</d:resourcetype>~s', $r, $m) ? $m[1] : '';
+        if (
+            !preg_match('~<(?:\w+:)?(?:calendar|subscribed)(?: [^>]*)?/>~', $kind) ||
+            !preg_match('~<d:href>[^<]*/([^/<]+)/</d:href>~', $r, $m)
+        ) {
+            continue;
+        }
+        $path = $m[1]; // still encoded, as Nextcloud wrote it
+        $name = preg_match('~<d:displayname>([^<]*)</d:displayname>~', $r, $m) ? cal_text($m[1]) : rawurldecode($path);
+        $n = count($calendars);
+        $calendars[] = [
+            'name' => $name,
+            'colour' => preg_match('~calendar-color[^>]*>(#[0-9a-f]{6})~i', $r, $m) ? $m[1] : '',
+        ];
+        // Nextcloud works out events that repeat, and leaves out the times that were removed.
         foreach (
             cal_ask(
                 $a,
-                'PROPFIND',
-                '/',
-                '<d:propfind ' .
+                'REPORT',
+                "/$path/",
+                '<c:calendar-query ' .
                     CALDAV .
-                    '><d:prop><d:resourcetype/><d:displayname/><a:calendar-color/></d:prop></d:propfind>',
+                    "><d:prop><c:calendar-data><c:expand $range/></c:calendar-data></d:prop><c:filter><c:comp-filter name=\"VCALENDAR\"><c:comp-filter name=\"VEVENT\"><c:time-range $range/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>",
             )
-            as $r
+            as $x
         ) {
-            $kind = preg_match('~<d:resourcetype>(.*?)</d:resourcetype>~s', $r, $m) ? $m[1] : '';
-            if (
-                !preg_match('~<(?:\w+:)?(?:calendar|subscribed)(?: [^>]*)?/>~', $kind) ||
-                !preg_match('~<d:href>[^<]*/([^/<]+)/</d:href>~', $r, $m)
-            ) {
-                continue;
-            }
-            $path = $m[1]; // still encoded, as Nextcloud wrote it
-            $name = preg_match('~<d:displayname>([^<]*)</d:displayname>~', $r, $m)
-                ? cal_text($m[1])
-                : rawurldecode($path);
-            $n = count($calendars);
-            $calendars[] = [
-                'name' => $name,
-                'colour' => preg_match('~calendar-color[^>]*>(#[0-9a-f]{6})~i', $r, $m) ? $m[1] : '',
-            ];
-            // Nextcloud works out events that repeat, and leaves out the times that were removed.
-            foreach (
-                cal_ask(
-                    $a,
-                    'REPORT',
-                    "/$path/",
-                    '<c:calendar-query ' .
-                        CALDAV .
-                        "><d:prop><c:calendar-data><c:expand $range/></c:calendar-data></d:prop><c:filter><c:comp-filter name=\"VCALENDAR\"><c:comp-filter name=\"VEVENT\"><c:time-range $range/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>",
-                )
-                as $x
-            ) {
-                if (preg_match('~calendar-data[^>]*>([^<]*)<~', $x, $m)) {
-                    foreach (cal_events(cal_text($m[1])) as $e) {
-                        $events[] = $e + ['cal' => $n];
-                    }
+            if (preg_match('~calendar-data[^>]*>([^<]*)<~', $x, $m)) {
+                foreach (cal_events(cal_text($m[1])) as $e) {
+                    $events[] = $e + ['cal' => $n];
                 }
             }
         }
-        out(200, [
-            'on' => true,
-            'base' => $a['base'],
-            'user' => $a['user'],
-            'calendars' => $calendars,
-            'events' => array_slice($events, 0, 2000),
-        ]);
-    } catch (RuntimeException $x) {
-        abort(502, $x->getMessage());
     }
+    return [
+        'on' => true,
+        'base' => $a['base'],
+        'user' => $a['user'],
+        'calendars' => $calendars,
+        'events' => array_slice($events, 0, 2000),
+    ];
 }

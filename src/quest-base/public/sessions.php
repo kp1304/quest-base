@@ -22,7 +22,8 @@ function start_session(bool $stay): never
     q('DELETE FROM sessions WHERE expires_at < ?', [time()]);
     $token = bin2hex(random_bytes(32));
     q(
-        'INSERT INTO sessions (token_hash, created_at, expires_at, stay, device, address, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO sessions (token_hash, created_at, expires_at, stay, device, address, seen_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)',
         [
             hash('sha256', $token),
             time(),
@@ -34,7 +35,7 @@ function start_session(bool $stay): never
         ],
     );
     set_session_cookie($token, $stay ? time() + STAY : 0);
-    out(200, ['ok' => true]);
+    out(200, OK);
 }
 
 /** Lets only a signed-in device through, and returns its session. */
@@ -94,4 +95,58 @@ function device_name(): string
         'Linux' => 'Linux',
     ]);
     return trim(($browser ?: 'A browser') . ($system ? " on $system" : ''));
+}
+
+function logout(array $in, string $session): array
+{
+    push_forget('session = ?', $session);
+    q('DELETE FROM sessions WHERE token_hash = ?', [$session]);
+    set_session_cookie('', 1);
+    return OK;
+}
+
+/** Every device, this one included. */
+function logout_all(array $in): array
+{
+    push_forget('1 = 1');
+    q('DELETE FROM sessions');
+    set_session_cookie('', 1);
+    return OK;
+}
+
+/** The devices that are signed in, this one first. The page knows them by the first 16 letters of the hash. */
+function sessions(array $in, string $session): array
+{
+    return q(
+        'SELECT substr(token_hash, 1, 16) AS id, name, device, address, created_at, seen_at, stay, token_hash = ? AS mine
+            FROM sessions
+            WHERE expires_at > ?
+            ORDER BY mine DESC, seen_at DESC',
+        [$session, time()],
+    );
+}
+
+function session_rename(array $in, string $session): array
+{
+    q('UPDATE sessions SET name = ? WHERE substr(token_hash, 1, 16) = ?', [
+        line_in($in, 'name', 60),
+        session_id_in($in),
+    ]);
+    return sessions($in, $session);
+}
+
+/** Signs another device out. This one stays: for that there is "logout". */
+function session_off(array $in, string $session): array
+{
+    $id = session_id_in($in);
+    push_forget('substr(session, 1, 16) = ? AND session <> ?', $id, $session);
+    q('DELETE FROM sessions WHERE substr(token_hash, 1, 16) = ? AND token_hash <> ?', [$id, $session]);
+    return sessions($in, $session);
+}
+
+/** Empty when it is not one, and nothing has an empty id. */
+function session_id_in(array $in): string
+{
+    $id = text_in($in, 'id');
+    return preg_match('/\A[0-9a-f]{16}\z/', $id) ? $id : '';
 }

@@ -56,95 +56,98 @@ function contacts_cards($h, array $head): string
     return $text;
 }
 
-function contacts_op(array $in): void
+function contacts(array $in): object
 {
-    switch ($in['op'] ?? '') {
-        case 'contacts':
-            $all = [];
-            foreach (q('SELECT id, data FROM contacts') as $r) {
-                $all[$r['id']] = json_decode($r['data']);
-            }
-            out(200, (object) $all);
-
-        case 'contacts_change': // a merge saves one and drops the others, so it happens completely or not at all
-            $save = is_array($in['save'] ?? null) ? $in['save'] : [];
-            $drop = is_array($in['drop'] ?? null) ? $in['drop'] : [];
-            foreach ([...array_keys($save), ...$drop] as $id) {
-                abort_unless(is_scalar($id) && preg_match('/\A[\w-]{1,60}\z/', (string) $id), 422, 'Bad contact');
-            }
-            db()->exec('BEGIN IMMEDIATE'); // waits its turn before reading, so another writer cannot get in between
-            foreach ($save as $id => $c) {
-                abort_unless(is_array($c) && is_string($c['name'] ?? null), 422, 'A contact needs a name');
-                q('INSERT INTO contacts VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data', [
-                    (string) $id,
-                    json_encode($c, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-                ]);
-            }
-            foreach ($drop as $id) {
-                q('DELETE FROM contacts WHERE id = ?', [(string) $id]);
-            }
-            db()->exec('COMMIT');
-            out(200, ['ok' => true]);
-
-        case 'contacts_follow': // how it follows Nextcloud, and switching that on or off
-            if (is_bool($in['on'] ?? null)) {
-                setting(
-                    nc_name('contacts_follow'),
-                    json_encode(['on' => $in['on'], 'try' => 0] + contacts_state(side())),
-                );
-            }
-            out(200, contacts_state(side()));
-
-        case 'contacts_followed': // the page has saved what it read, or could not
-            $e = is_string($in['error'] ?? null) ? mb_substr($in['error'], 0, 200) : '';
-            setting(
-                nc_name('contacts_follow'),
-                json_encode(['trouble' => $e] + ($e === '' ? ['at' => time()] : []) + contacts_state(side())),
-            );
-            out(200, ['ok' => true]);
-
-        case 'contacts_nc': // every address book in your Nextcloud, as vCard text
-            $a = nc_need();
-            if (($in['due'] ?? false) === true) {
-                // two open pages do not both do it
-                db()->exec('BEGIN IMMEDIATE');
-                $mine = in_array(side(), contacts_due(), true);
-                if ($mine) {
-                    setting(nc_name('contacts_follow'), json_encode(['try' => time()] + contacts_state(side())));
-                }
-                db()->exec('COMMIT');
-                if (!$mine) {
-                    out(200, ['skip' => true]);
-                }
-            }
-            try {
-                [$status, , $h] = nc_dav(
-                    $a,
-                    'PROPFIND',
-                    '/',
-                    ['Depth: 1', 'Content-Type: application/xml'],
-                    '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>',
-                    'addressbooks/users',
-                );
-                $xml = web_text($h);
-                nc_ok($status, 'open the contacts');
-                $text = '';
-                foreach (array_slice(explode('<d:response>', $xml), 1) as $r) {
-                    // The list of everybody who uses that Nextcloud is not an address book of yours.
-                    if (
-                        !str_contains($r, 'addressbook/>') ||
-                        !preg_match('~<d:href>[^<]*/([^/<]+)/</d:href>~', $r, $m) ||
-                        str_starts_with($m[1], 'z-')
-                    ) {
-                        continue;
-                    }
-                    [$status, $head, $h] = nc_dav($a, 'GET', "/{$m[1]}?export", [], null, 'addressbooks/users');
-                    nc_ok($status, 'read the contacts');
-                    $text .= contacts_cards($h, $head) . "\r\n";
-                }
-                out(200, ['text' => $text]);
-            } catch (RuntimeException $x) {
-                abort(502, $x->getMessage());
-            }
+    $all = [];
+    foreach (q('SELECT id, data FROM contacts') as $r) {
+        $all[$r['id']] = json_decode($r['data']);
     }
+    return (object) $all;
+}
+
+/** A merge saves one and drops the others, so it happens completely or not at all. */
+function contacts_change(array $in): array
+{
+    $save = is_array($in['save'] ?? null) ? $in['save'] : [];
+    $drop = is_array($in['drop'] ?? null) ? $in['drop'] : [];
+    foreach ([...array_keys($save), ...$drop] as $id) {
+        abort_unless(is_scalar($id) && preg_match('/\A[\w-]{1,60}\z/', (string) $id), 422, 'Bad contact');
+    }
+    transaction(function () use ($save, $drop) {
+        foreach ($save as $id => $c) {
+            abort_unless(is_array($c) && is_string($c['name'] ?? null), 422, 'A contact needs a name');
+            q('INSERT INTO contacts VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data', [
+                (string) $id,
+                json_encode($c, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            ]);
+        }
+        foreach ($drop as $id) {
+            q('DELETE FROM contacts WHERE id = ?', [(string) $id]);
+        }
+    });
+    return OK;
+}
+
+/** How it follows Nextcloud, and switching that on or off. */
+function contacts_follow(array $in): array
+{
+    if (is_bool($in['on'] ?? null)) {
+        setting(nc_name('contacts_follow'), json_encode(['on' => $in['on'], 'try' => 0] + contacts_state(side())));
+    }
+    return contacts_state(side());
+}
+
+/** The page has saved what it read, or could not. */
+function contacts_followed(array $in): array
+{
+    $e = mb_substr(text_in($in, 'error'), 0, 200);
+    setting(
+        nc_name('contacts_follow'),
+        json_encode(['trouble' => $e] + ($e === '' ? ['at' => time()] : []) + contacts_state(side())),
+    );
+    return OK;
+}
+
+/** Every address book in your Nextcloud, as vCard text. */
+function contacts_nc(array $in): array
+{
+    $a = nc_need();
+    if (($in['due'] ?? false) === true) {
+        // two open pages do not both do it
+        $mine = false;
+        transaction(function () use (&$mine) {
+            $mine = in_array(side(), contacts_due(), true);
+            if ($mine) {
+                setting(nc_name('contacts_follow'), json_encode(['try' => time()] + contacts_state(side())));
+            }
+        });
+        if (!$mine) {
+            return ['skip' => true];
+        }
+    }
+    [$status, , $h] = nc_dav(
+        $a,
+        'PROPFIND',
+        '/',
+        ['Depth: 1', 'Content-Type: application/xml'],
+        '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>',
+        'addressbooks/users',
+    );
+    $xml = web_text($h);
+    nc_ok($status, 'open the contacts');
+    $text = '';
+    foreach (array_slice(explode('<d:response>', $xml), 1) as $r) {
+        // The list of everybody who uses that Nextcloud is not an address book of yours.
+        if (
+            !str_contains($r, 'addressbook/>') ||
+            !preg_match('~<d:href>[^<]*/([^/<]+)/</d:href>~', $r, $m) ||
+            str_starts_with($m[1], 'z-')
+        ) {
+            continue;
+        }
+        [$status, $head, $h] = nc_dav($a, 'GET', "/{$m[1]}?export", [], null, 'addressbooks/users');
+        nc_ok($status, 'read the contacts');
+        $text .= contacts_cards($h, $head) . "\r\n";
+    }
+    return ['text' => $text];
 }
