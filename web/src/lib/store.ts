@@ -263,6 +263,7 @@ export const cancelJob = (id: number) => {
 const followContacts = async (sides: string[]) => { for (const s of sides) await followNextcloud(s, true).then(did => { if (did) app.followed++ }, () => { app.followed++ }) }
 
 /* connected computers */
+export const rescan = (host: string) => api({ op: 'scan', host }).then(() => say(`Asked ${host} to look again. It takes a minute.`), fail)
 export const waitForComputer = (since: number) => { joining = since }
 export const sync = async () => {
   if (asking) return

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 // Your quests on the dashboard: the main one, then the others by kind. Each kind has the first date on top.
 import { computed } from 'vue'
-import EmptyState from '@/components/EmptyState.vue'
 import FoldButton from '@/components/FoldButton.vue'
 import ItemRow from '@/components/ItemRow.vue'
 import QuestCard from '@/components/QuestCard.vue'
@@ -29,6 +28,6 @@ const lines = computed(() => ORDER.map(k => {
       <div class="flex min-h-9 items-center justify-between gap-2 pl-2"><h3 class="text-sm font-bold text-muted-foreground"><FoldButton :id="`quests-${l.k}`">{{ l.name }} ({{ l.list.length }})</FoldButton></h3><Button variant="ghost" size="sm" :aria-label="`Open ${l.name.toLowerCase()}`" @click="goTo('quests', l.k)">{{ l.list.length > SHOW ? `All ${l.all.length}` : 'Open list' }}</Button></div>
       <div v-if="!isFolded(`quests-${l.k}`)" class="divided"><ItemRow v-for="x in l.list.slice(0, SHOW)" :key="x.id" :item="x" hide-line /></div>
     </div>
-    <EmptyState v-if="!open.length" art="quest" :title="quests.some(isHere) ? 'No open quests' : 'No quests yet'" text="Pick the one big thing you want to finish, and give it a few steps." />
+    <p v-if="!mainQuest && !lines.length" class="px-2 text-muted-foreground">{{ open.length ? 'Your open quests are due soon, so they are under Needs you.' : quests.some(isHere) ? 'No open quests.' : 'No quests yet.' }}{{ open.length ? '' : ' Pick the one big thing you want to finish, and give it a few steps.' }}</p>
   </Section>
 </template>

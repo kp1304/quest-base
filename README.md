@@ -62,8 +62,9 @@ Nothing the AI fills in is saved until you have checked it. Quest base shows eac
 
 - **Needs you** has everything that waits for you, each thing once. **Now** is what no longer works, is overdue, or is due today or tomorrow. Then come this week and later this month. Other quests with a date this week are here too. Things from the other side have a label. Long lists are cut off with a count, but what you are being reminded of always shows.
 - **Quests** has your main quest and the others by kind, the first date on top. **News for you** has the news picked for you.
-- These three change places by themselves. **Needs you** is first while something is due this week, your quests go first when nothing is, and news moves up when it has a warning about something you use.
-- **Your things**, the shelves with your gear, are always at the bottom.
+- **Calendar** has your events of the last 5 days and the next 25. See [Calendar](#calendar).
+- These change places by themselves. **Needs you** is first while something is due this week, your quests go first when nothing is, the calendar goes above your other quests when there is an event today or tomorrow, and news moves up when it has a warning about something you use. A part with nothing in it drops to the very bottom, and comes back up by itself when there is something in it.
+- **Your things**, the shelves with your gear, come after those.
 - Press a title to fold that part. It then says in one line what is inside. This is remembered on each device.
 
 ### What runs where
@@ -72,7 +73,7 @@ Nothing the AI fills in is saved until you have checked it. Quest base shows eac
 
 An app is in the wrong place? Open it and choose its **Group**.
 
-**Needs you**, at the top, lists important updates, a restart that is due, a disk that is over 90% full, a server that is offline, services that have stopped and jobs whose last run failed. Mark a service as off on purpose and it stops asking. It is gone when all is well, and the dashboard shows the same.
+**Needs you**, at the top, lists important updates, a restart that is due, a disk with less than 10 GB left, a server that is offline, services that have stopped and jobs whose last run failed. Mark a service as off on purpose and it stops asking. It is gone when all is well, and the dashboard shows the same.
 
 - **Running** is from the last look, once a day. When a computer does not answer, it says **Was running**, because nobody knows.
 - **Scheduled** means a job is planned. Timers and Windows tasks also show when they last ran, and **Last run failed** when it went wrong. `cron` does not keep results, so there it only says that the job is planned.
@@ -250,10 +251,23 @@ With Nextcloud connected under Files, contacts come in by themselves: once a day
 - **Export** writes one .vcf file that any phone or account can import. Nothing is changed on your phones or accounts by itself.
 - They are kept in this server's own database and are part of the daily Nextcloud copy, but not of **Copy everything** in Settings.
 
+### Calendar
+
+One calendar for all your devices, kept in your Nextcloud. Connect Nextcloud under **Files**, and **Base** shows its events from 5 days ago to 25 days ahead. Nothing needs to be installed on your servers.
+
+- **My devices** has the steps for an iPhone, Mac, Android phone, Ubuntu and Windows, with your own address and name to copy. What you add on one device shows up on all of them.
+- **Add event** opens the calendar in Nextcloud itself. That needs its free **Calendar** app, which an administrator installs under **Apps**. Your devices work without it.
+- Press a day to see only that one, and again to go back.
+- All your calendars are shown, in the colours you gave them in Nextcloud, also those shared with you and the birthdays of your contacts there. Events that were called off are left out.
+- Quest base only reads the calendar and keeps no copy. It looks again every 5 minutes while the page is open.
+- Work shows the calendars of its own Nextcloud. When Work is a folder of your personal one, it has no calendar.
+- An event without a time zone is read as UTC. Calendar apps nearly always add one.
+
 ### Upkeep
 
-Everything with a date is on one page: licences, domains, rented servers, maintenance, warranties and SSH keys. What is late comes first, then the next 30 days. The same things show up on the dashboard.
+Everything you look after is on one page: computers, licences, domains, rented servers, maintenance, warranties and SSH keys. What is late comes first, then the next 30 days. The same things show up on the dashboard. What waits on the other side, personal or work, is one button away.
 
+- **Computers** lists waiting important updates, a restart, a disk that is over 90% full and a disk that is failing. The dashboard only tells you about a full disk when less than 10 GB is left, and puts it under **Now** below 2 GB. **Hide disk warning** keeps it off the dashboard until only half of that room is left. Press a computer to see which updates wait and how to install them.
 - **To do** holds maintenance, warranties and your own reminders. Those have a tick.
 - **What runs out** holds licences, domains, rented servers and SSH keys. They are not tasks, so they have no tick. When the date is near or missing, a button says what you can do: **Renewed**, **New date**, **Set date** or **Checked**.
 - A licence, domain or server has a term: you renew it, it renews by itself, it ends on a date, or it is perpetual. **Renewed** moves the date on.

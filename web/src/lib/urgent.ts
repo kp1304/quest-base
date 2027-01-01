@@ -1,8 +1,9 @@
 // What waits for you, sorted by how urgent it is. The dashboard shows it and orders its parts by it.
 import { computed } from 'vue'
+import { eventSoon, hasCalendar, next } from './calendar'
 import type { Row } from './model'
 import { dateOf, days, isDone, nudgeOf } from './model'
-import { needy, offline, standbyLate, stopped } from './servers'
+import { needy, offline, standbyLate, stopped, stuck } from './servers'
 import { app, coming, isHere, quests, unsorted } from './store'
 
 export type Need =
@@ -18,7 +19,7 @@ export const pressing = computed(() => quests.value.filter(q => q !== mainQuest.
 const due = computed(() => [...coming.value, ...pressing.value].sort((a, b) => left(a) - left(b)))
 
 const items = (l: Row[]): Need[] => l.map(item => ({ id: item.id, kind: 'item', item }))
-const machines = (off: boolean): Need[] => needy.value.filter(g => !!offline(g) === off).map(item => ({ id: `m-${item.id}`, kind: 'machine', item }))
+const machines = (now: boolean): Need[] => needy.value.filter(g => (!!offline(g) || stuck(g)) === now).map(item => ({ id: `m-${item.id}`, kind: 'machine', item }))
 const drives = (bad: boolean): Need[] => app.sick.filter(d => (d.state === 'bad') === bad).map(drive => ({ id: `d-${drive.id}`, kind: 'drive', drive }))
 // Long lists are cut off, but never something you are being reminded of. What is left out is counted.
 const SHOW = 4
@@ -33,7 +34,10 @@ export const needGroups = computed(() => {
   ].filter(g => g.list.length).map(g => ({ ...g, count: g.list.length + g.more }))
 })
 
+/** A part with nothing in it goes to the very bottom, below the shelves, until there is something in it. */
+export const NOTHING = 9
 /** How urgent each part of the dashboard is: the lowest number goes on top. */
-export const needsRank = computed(() => ({ now: 0, week: 2, month: 5 } as Record<string, number>)[needGroups.value[0]?.id] ?? (unsorted.value.length ? 6 : 7))
-export const questsRank = computed(() => { const m = mainQuest.value, n = m?.due ? left(m) : 99; return n <= 1 ? 1 : n <= 7 ? 3 : 4 })
+export const needsRank = computed(() => ({ now: 0, week: 2, month: 5 } as Record<string, number>)[needGroups.value[0]?.id] ?? (unsorted.value.length ? 6 : NOTHING))
+export const questsRank = computed(() => { if (!quests.value.some(q => isHere(q) && !isDone(q) && !pressing.value.includes(q))) return NOTHING; const m = mainQuest.value, n = m?.due ? left(m) : 99; return n <= 1 ? 1 : n <= 7 ? 3 : 4 })
 export const newsRank = (danger: boolean) => danger ? 3.5 : 6.5
+export const calendarRank = computed(() => !hasCalendar.value || !next.value.length ? NOTHING : eventSoon.value ? 2.5 : 4.5)
