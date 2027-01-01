@@ -154,6 +154,9 @@ Open **News** and pick a few sites, or paste the address of any site with a feed
 - Every site gets its turn in the list, so one with a lot of news does not push out a weekly one.
 - Something about a product in your own gear or services gets a label, and a security problem gets a warning. That is done by comparing words, not by the AI.
 - Under **What I like** you write what you want to read about and pick a model. Your AI then adds one sentence to each item and picks what fits. The best four show up on the dashboard.
+- Sites that fit your words under **What I like** are offered on the page, and you can add them in one go. They come from a checked list in `web/src/lib/news.ts`.
+- **Look for new sites every week** is off until you tick it there. The server then searches for each subject at Feedly, tests the feeds it finds, and your AI picks from their names and titles. It follows nothing until you press **Add**. Feedly sees the subjects and the address of your server. See `public/newsfind.php`.
+- **Never show me** is your own stop: words and sites that the server takes out before the AI or the page gets them. The other limits are in code too: the AI can only give a 0, 1 or 2 to an item or site the server already has, and the search stops when 30 sites wait for you. Switch the AI off under **Settings**, or untick the weekly search, and it stops.
 - The server only fetches public addresses. A feed can never make it open something inside your own network.
 
 ### What your AI may do

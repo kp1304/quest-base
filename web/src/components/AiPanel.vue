@@ -16,9 +16,9 @@ interface State { on: boolean, sort: Worker | null, news: Worker | null, compute
 const state = ref<State>(), all = ref(false)
 onMounted(() => api({ op: 'ai' }).then(s => { state.value = s }, fail))
 const flip = () => api({ op: 'ai_off', off: state.value!.on }).then(s => { state.value = s; say(s.on ? 'Your AI may work again.' : 'Your AI is switched off, and its tasks are gone.') }, fail)
-const MAY = ['Turn what you type into entries, which you check before they are saved', 'Say what window names were about, if you turned that on', 'Sum up news and pick what fits you, if you turned that on']
+const MAY = ['Turn what you type into entries, which you check before they are saved', 'Say what window names were about, if you turned that on', 'Sum up news, and pick items and sites that fit you, if you turned that on']
 const NEVER = ['Run a program or command, on this server or on a computer', 'Go on the internet, open a link or read your files', 'Save, change or delete anything by itself', 'Use a model that runs at another company', 'Run while you play a game. It stops at once, and goes on afterwards', 'Go on when the computer gets too hot, at 85 degrees', 'Work in the background for more than 20 minutes an hour, on battery, or while you are at that computer']
-const KINDS: Record<string, string> = { ask: 'Something you typed', sort: 'Window names', news: 'News' }
+const KINDS: Record<string, string> = { ask: 'Something you typed', sort: 'Window names', news: 'News', sites: 'News sites' }
 const time = (s: number) => s < 90 ? `${s} s` : `${Math.round(s / 60)} min`
 const windows = (host: string) => /windows/i.test(gear.value.find(g => g.host === host)?.spec?.os || '')
 const helper = (host: string, win: string, unix: string) => win && (windows(host) || !unix) ? `powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\\QuestHelper\\quest-helper.ps1" ${win}` : `bash ~/.local/share/quest-helper/quest-helper.sh ${unix}`

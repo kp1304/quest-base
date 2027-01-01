@@ -193,28 +193,31 @@ function news_fetch(int $max = 6, int $every = NEWS_EVERY): void
 /** The same, after an answer was sent, so nobody waits for it. */
 function news_when_due(): void
 {
-    q('SELECT 1 FROM feeds WHERE tried_at < ? LIMIT 1', [time() - NEWS_EVERY]) && register_shutdown_function(function () {
+    (find_due() || q('SELECT 1 FROM feeds WHERE tried_at < ? LIMIT 1', [time() - NEWS_EVERY])) && register_shutdown_function(function () {
         function_exists('fastcgi_finish_request') && fastcgi_finish_request();
         news_fetch();
+        find_due() && find_step();
     });
 }
 
 function news_state(string $side): array
 {
+    $seen = fn ($n) => $n['kept'] || !news_blocked($side, "{$n['title']} {$n['text']}", $n['link']);
     return [
         'feeds' => q('SELECT id, url, name, ok_at, error, EXISTS (SELECT 1 FROM news WHERE feed = feeds.id) AS has FROM feeds WHERE side = ? ORDER BY name COLLATE NOCASE', [$side]),
         // What you kept comes first, then every site in turns, so a busy site cannot push out a quiet one.
-        'items' => q('SELECT * FROM (SELECT n.id, n.feed, n.title, n.link, n.at, n.score, n.read, n.kept, n.about, substr(n.text, 1, 400) AS text FROM news n JOIN feeds f ON f.id = n.feed WHERE f.side = ? ORDER BY n.kept DESC, ROW_NUMBER() OVER (PARTITION BY n.feed ORDER BY n.at DESC, n.id DESC), n.at DESC LIMIT 600) ORDER BY at DESC, id DESC', [$side]),
-        'likes' => (string) setting("news_likes_$side"), 'ai' => ai_worker('news_ai'), 'on' => ai_on(),
+        'items' => array_values(array_filter(q('SELECT * FROM (SELECT n.id, n.feed, n.title, n.link, n.at, n.score, n.read, n.kept, n.about, substr(n.text, 1, 400) AS text FROM news n JOIN feeds f ON f.id = n.feed WHERE f.side = ? ORDER BY n.kept DESC, ROW_NUMBER() OVER (PARTITION BY n.feed ORDER BY n.at DESC, n.id DESC), n.at DESC LIMIT 600) ORDER BY at DESC, id DESC', [$side]), $seen)),
+        ...find_state($side), 'likes' => (string) setting("news_likes_$side"), 'ai' => ai_worker('news_ai'), 'on' => ai_on(),
         'waiting' => (int) q('SELECT COUNT(*) AS n FROM news n JOIN feeds f ON f.id = n.feed WHERE f.side = ? AND n.score < 0 AND n.tries < 3 AND n.at > ?', [$side, time() - 5 * 86400])[0]['n'],
     ];
 }
 
-/** The next batch for the AI: items of one side, because each side has its own interests. */
+/** The next batch for the AI: items of one side, because each side has its own interests. Every site in turns. */
 function news_next(string $host): ?array
 {
     $s = ai_free('news_ai', $host);
-    $rows = $s ? q('SELECT n.id, n.title, substr(n.text, 1, 700) AS text, f.side, f.name AS site FROM news n JOIN feeds f ON f.id = n.feed WHERE n.score < 0 AND n.tries < 3 AND n.at > ? ORDER BY n.at DESC LIMIT 60', [time() - 5 * 86400]) : [];
+    $rows = $s ? q('SELECT n.id, n.title, n.link, substr(n.text, 1, 700) AS text, f.side, f.name AS site FROM news n JOIN feeds f ON f.id = n.feed WHERE n.score < 0 AND n.tries < 3 AND n.at > ? ORDER BY ROW_NUMBER() OVER (PARTITION BY n.feed ORDER BY n.at DESC), n.at DESC LIMIT 60', [time() - 5 * 86400]) : [];
+    $rows = array_values(array_filter($rows, fn ($r) => !news_blocked($r['side'], "{$r['title']} {$r['text']}", $r['link']) || q('UPDATE news SET score = 0 WHERE id = ?', [$r['id']])));
     if (!$rows) {
         return null;
     }
@@ -262,10 +265,15 @@ function news_op(array $in): void
                 out(422, ['error' => $x->getMessage()]);
             }
             q('SELECT 1 FROM feeds WHERE url = ? AND side = ?', [$f['url'], $side]) && out(422, ['error' => "{$f['name']} is on your list already"]);
-            feed_store((int) q('INSERT INTO feeds (url, side, name, tried_at) VALUES (?, ?, ?, ?) RETURNING id', [$f['url'], $side, $f['name'], time()])[0]['id'], $f['list']);
+            feed_store((int) q('INSERT INTO feeds (url, side, name, tried_at) VALUES (?, ?, ?, ?) RETURNING id', [$f['url'], $side, is_string($in['name'] ?? null) && $in['name'] !== '' ? mb_substr($in['name'], 0, 60) : $f['name'], time()])[0]['id'], $f['list']);
+            out(200, news_state($side));
+
+        case 'site_no': // a site that was found for you, and that you do not want
+            q('UPDATE news_sites SET state = 3 WHERE id = ? AND side = ?', [$id, $side]);
             out(200, news_state($side));
 
         case 'feed_off':
+            q('UPDATE news_sites SET state = 3 WHERE side = ? AND url = (SELECT url FROM feeds WHERE id = ?)', [$side, $id]); // so it is not offered again
             q('DELETE FROM feeds WHERE id = ? AND side = ?', [$id, $side]);
             q('DELETE FROM news WHERE feed NOT IN (SELECT id FROM feeds)');
             out(200, news_state($side));
@@ -273,10 +281,18 @@ function news_op(array $in): void
         case 'news_set': // what you like to read, and which model looks at it
             ai_choose('news_ai', $in);
             $likes = mb_substr(trim(is_string($in['likes'] ?? null) ? $in['likes'] : ''), 0, 600);
-            if ($likes !== (string) setting("news_likes_$side")) {
+            $block = mb_substr(trim(is_string($in['block'] ?? null) ? $in['block'] : (string) setting("news_block_$side")), 0, 1000);
+            $again = $likes !== (string) setting("news_likes_$side") || $block !== (string) setting("news_block_$side");
+            $find = ($in['find'] ?? find_on($side)) === true;
+            $sync = $again || $find !== find_on($side);
+            setting("news_block_$side", $block);
+            setting("news_find_$side", $find ? 'on' : 'off');
+            if ($again) {
                 setting("news_likes_$side", $likes);
                 q("UPDATE news SET score = -1, about = '', tries = 0 WHERE read = 0 AND feed IN (SELECT id FROM feeds WHERE side = ?)", [$side]);
             }
+            $sync && find_sync($side);
+            news_when_due();
             out(200, news_state($side));
 
         case 'news_read': // one, or everything on this side up to the newest one you saw
