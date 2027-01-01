@@ -101,6 +101,7 @@ function news_state(string $side): array
             ),
         ),
         ...find_state($side),
+        'round' => round_state($side),
         'likes' => (string) setting("news_likes_$side"),
         'words' => find_topics((string) setting("news_likes_$side")), // the page looks for these itself
         'ai' => ai_worker('news_ai'),

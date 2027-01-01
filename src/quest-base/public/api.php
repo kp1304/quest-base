@@ -84,6 +84,9 @@ $routes = [
     'site_search' => site_search(...),
     'find_now' => find_now(...),
 
+    // newsround.php
+    'round_now' => round_now(...),
+
     // nextcloud.php, nextcloud_files.php and nextcloud_backup.php
     'nc' => nc_state(...),
     'nc_start' => nc_start(...),

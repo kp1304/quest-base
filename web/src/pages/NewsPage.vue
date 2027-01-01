@@ -7,13 +7,14 @@ import NewsTasteDialog from '@/components/dialogs/NewsTasteDialog.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import FilterBar from '@/components/FilterBar.vue'
 import { useSites } from '@/components/news/sites'
+import NewsRound from '@/components/news/NewsRound.vue'
 import NewsRow from '@/components/NewsRow.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import Section from '@/components/Section.vue'
 import { Button } from '@/components/ui/button'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { api } from '@/lib/api'
-import type { News, NewsState } from '@/lib/news'
+import type { News, NewsState, Source } from '@/lib/news'
 import { forYouIn, rows } from '@/lib/news'
 import { goTo } from '@/lib/route'
 import { app, fail } from '@/lib/store'
@@ -34,7 +35,13 @@ onMounted(async () => {
   let tick = 0
   timer = window.setInterval(() => {
     // Every minute, and more often while you wait for a search.
-    if (++tick % (progress.value ? 1 : 12) === 0 && !document.hidden && !panel.value && !busy.value) get()
+    if (
+      ++tick % (progress.value || state.value?.round.asked ? 1 : 12) === 0 &&
+      !document.hidden &&
+      !panel.value &&
+      !busy.value
+    )
+      get()
   }, 5000)
 })
 onUnmounted(() => clearInterval(timer))
@@ -72,6 +79,17 @@ const keep = (n: News, on: boolean) => {
   n.kept = +on
   api({ op: 'news_keep', id: n.id, on }).catch(fail)
 }
+/** A source in the round-up is often also in the list. */
+const readSource = (s: Source) => {
+  s.read = 1
+  const n = state.value!.items.find(i => i.id === s.id)
+  if (n) n.read = 1
+  api({ op: 'news_read', id: s.id, on: true }).catch(fail)
+}
+const roundNow = () =>
+  api({ op: 'round_now' }).then(s => {
+    state.value = s
+  }, fail)
 const readAll = () => {
   const id = Math.max(...state.value!.items.map(n => n.id))
   state.value!.items.forEach(n => {
@@ -154,6 +172,7 @@ const saved = (s: NewsState) => {
       </div>
     </Section>
     <template v-else>
+      <NewsRound :state="state" @make="roundNow" @read="readSource" @setup="panel = 'taste'" />
       <div class="flex flex-wrap items-center justify-between gap-3">
         <FilterBar
           v-model:search="search"

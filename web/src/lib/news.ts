@@ -38,7 +38,25 @@ export interface NewsState {
   asked: boolean
   block: string
   sites: Found[]
+  round: Round
 }
+/** A round-up of the news by your AI. See newsround.php. */
+export interface Round {
+  /** 0 when there was none yet. */
+  at: number
+  stories: Story[]
+  /** How far the next one is: '', sort, write or failed. */
+  step: string
+  asked: boolean
+  /** Why it waits: '', away, game or hot. */
+  wait: string
+}
+export interface Story {
+  topic: string
+  text: string
+  items: Source[]
+}
+export type Source = Pick<News, 'id' | 'title' | 'link' | 'at' | 'read'> & { site: string }
 /** A site that was found and tested for you. See newsfind.php. */
 export interface Found {
   id: number
@@ -127,7 +145,8 @@ export const IDEAS: { name: string; about: string; url: string; fits: RegExp; br
     name: 'Antara',
     about: 'Indonesian news',
     url: 'https://www.antaranews.com/rss/terkini.xml',
-    fits: /i, broad: truendonesia/i,
+    fits: /indonesia/i,
+    broad: true,
   },
   {
     name: 'Antara Surabaya',
@@ -145,7 +164,8 @@ export const IDEAS: { name: string; about: string; url: string; fits: RegExp; br
     name: 'Antara English',
     about: 'Indonesian news in English',
     url: 'https://en.antaranews.com/rss/news.xml',
-    fits: /i, broad: truendonesian news in english/i,
+    fits: /indonesian news in english/i,
+    broad: true,
   },
   {
     name: 'BleepingComputer',
