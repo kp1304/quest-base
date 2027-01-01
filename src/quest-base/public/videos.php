@@ -15,8 +15,8 @@ function video_title(string $title): string
 /** ActivityWatch's answer about YouTube pages, for one browser. */
 function videos(): never
 {
-    $j = json_decode((string) file_get_contents('php://input', false, null, 0, 1048576), true);
-    is_array($j[0] ?? null) || out(422, ['error' => 'Not an answer from ActivityWatch']);
+    $j = json_decode(raw_body(1048576), true);
+    abort_unless(is_array($j[0] ?? null), 422, 'Not an answer from ActivityWatch');
     foreach (array_slice($j[0], 0, 400) as $e) {
         [$url, $title] = [$e['data']['url'] ?? null, $e['data']['title'] ?? null];
         if (
@@ -31,11 +31,12 @@ function videos(): never
             continue;
         }
         $name = video_title((string) preg_replace('/[\p{C}]+/u', '', $title));
-        $name === '' ||
+        if ($name !== '') {
             q(
                 'INSERT INTO videos (id, title) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET title = excluded.title WHERE title <> excluded.title',
                 [$m[1], $name],
             );
+        }
     }
     videos_look_up();
     out(200, ['ok' => true]);
@@ -47,9 +48,8 @@ function videos_look_up(): void
     $new = q("SELECT id FROM videos WHERE channel = '' AND tries < 3 AND tried_at < ? ORDER BY rowid DESC LIMIT 15", [
         time() - 3600,
     ]);
-    $new &&
-        register_shutdown_function(function () use ($new) {
-            function_exists('fastcgi_finish_request') && fastcgi_finish_request();
+    if ($new) {
+        after_answer(function () use ($new) {
             foreach ($new as $v) {
                 // Counted first, so two computers do not ask the same thing.
                 if (
@@ -69,6 +69,7 @@ function videos_look_up(): void
                 }
             }
         });
+    }
 }
 
 /** The channel's name, '' when YouTube does not say (a private or removed video), null when it did not answer. */
@@ -85,7 +86,7 @@ function video_channel(string $id): ?string
     } catch (RuntimeException) {
         return null;
     }
-    $j = json_decode(nc_text($h, 65536), true);
+    $j = json_decode(web_text($h, 65536), true);
     if ($status === 429 || $status >= 500) {
         return null;
     }

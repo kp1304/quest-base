@@ -70,12 +70,13 @@ function sorter_result(array $job, ?string $content): void
         return;
     }
     foreach (ai_rows($job, $content) as $id => $x) {
-        in_array($x['group'] ?? null, SORT_GROUPS, true) &&
+        if (in_array($x['group'] ?? null, SORT_GROUPS, true)) {
             q('UPDATE activity_names SET site = ?, about = ?, grp = ? WHERE id = ?', [
                 ai_line($x['site'] ?? '', 40),
                 ai_line($x['about'] ?? '', 90),
                 $x['group'],
                 $id,
             ]);
+        }
     }
 }

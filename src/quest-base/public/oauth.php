@@ -50,56 +50,22 @@ function oauth_back(): string
     return 'https://' . preg_replace('/[^a-zA-Z0-9.:-]/', '', (string) ($_SERVER['HTTP_HOST'] ?? '')) . '/oauth.php';
 }
 
-function web_send(string $method, string $url, array $headers = [], string $body = '', int $timeout = 30): array
+function oauth_request(string $method, string $url, array $headers = [], string $body = '', int $timeout = 30): array
 {
-    $http_response_header = [];
-    $h = @fopen(
-        $url,
-        'rb',
-        false,
-        stream_context_create([
-            'http' => [
-                'method' => $method,
-                'header' => ['User-Agent: Quest base', 'Connection: close', ...$headers],
-                'content' => $body,
-                'ignore_errors' => true,
-                'follow_location' => 0,
-                'timeout' => $timeout,
-                'protocol_version' => 1.1,
-            ],
-        ]),
-    );
-    $h || throw new RuntimeException(parse_url($url, PHP_URL_HOST) . ' does not answer');
-    $status = 0;
-    $got = [];
-    foreach (stream_get_meta_data($h)['wrapper_data'] ?? [] as $l) {
-        if (preg_match('~\AHTTP/\S+ (\d{3})~', $l, $m)) {
-            [$status, $got] = [(int) $m[1], []];
-        } elseif (str_contains($l, ':')) {
-            [$k, $v] = explode(':', $l, 2);
-            $got[strtolower($k)] = trim($v);
-        }
-    }
-    return [$status, $got, $h];
-}
-
-function web_json(array $r, int $max = 16777216): array
-{
-    $j = json_decode((string) stream_get_contents($r[2], $max), true);
-    fclose($r[2]);
-    return is_array($j) ? $j : [];
+    return web_request($method, $url, $headers, $body, $timeout) ??
+        throw new RuntimeException(parse_url($url, PHP_URL_HOST) . ' does not answer');
 }
 
 /** Trades a code or an older key for a key that works for an hour or so. */
 function oauth_token(string $kind, array $app, array $with): array
 {
-    $r = web_send(
+    $r = oauth_request(
         'POST',
         OAUTH[$kind]['token'],
         ['Content-Type: application/x-www-form-urlencoded'],
         http_build_query(['client_id' => $app['client'], 'client_secret' => $app['secret'], ...$with]),
     );
-    $j = web_json($r, 262144);
+    $j = web_json($r[2], 262144);
     if ($r[0] !== 200 || !is_string($j['access_token'] ?? null)) {
         $why = (string) ($j['error'] ?? '');
         throw new RuntimeException(
@@ -124,7 +90,7 @@ function oauth_key(array $c, bool $fresh = false): string
         $k =
             oauth_token($c['kind'], $k, ['grant_type' => 'refresh_token', 'refresh_token' => (string) $k['refresh']]) +
             $k;
-        q('UPDATE clouds SET pass = ? WHERE id = ?', [nc_seal(json_encode($k)), $c['id']]);
+        q('UPDATE clouds SET pass = ? WHERE id = ?', [seal(json_encode($k)), $c['id']]);
     }
     return $k['access'];
 }
@@ -133,14 +99,14 @@ function oauth_key(array $c, bool $fresh = false): string
 function oauth_send(array $c, string $method, string $url, array $headers = [], string $body = ''): array
 {
     foreach ([false, true] as $fresh) {
-        $r = web_send($method, $url, ['Authorization: Bearer ' . oauth_key($c, $fresh), ...$headers], $body);
+        $r = oauth_request($method, $url, ['Authorization: Bearer ' . oauth_key($c, $fresh), ...$headers], $body);
         if ($r[0] !== 401 || $fresh) {
             break;
         }
         fclose($r[2]);
     }
     if ($r[0] >= 400) {
-        $j = web_json($r, 65536);
+        $j = web_json($r[2], 65536);
         $why = is_array($j['error'] ?? null)
             ? (string) ($j['error']['message'] ?? '')
             : (string) ($j['error_summary'] ?? '');
@@ -164,7 +130,9 @@ function oauth_send(array $c, string $method, string $url, array $headers = [], 
 function google_id(string $path): string
 {
     $id = basename($path);
-    preg_match('/\A[\w-]{5,200}\z/', $id) || throw new RuntimeException('That is no longer there');
+    if (!preg_match('/\A[\w-]{5,200}\z/', $id)) {
+        throw new RuntimeException('That is no longer there');
+    }
     return $id;
 }
 
@@ -205,7 +173,7 @@ function google_list(array $c, string $path): array
                             'fields' => 'nextPageToken,files(id,name,mimeType,size,modifiedTime,shortcutDetails)',
                         ] + ($page === '' ? [] : ['pageToken' => $page]),
                     ),
-            ),
+            )[2],
         );
         foreach ($j['files'] ?? [] as $f) {
             $type = $f['shortcutDetails']['targetMimeType'] ?? $f['mimeType'];
@@ -241,7 +209,7 @@ function google_file(array $c, string $path, array $headers): array
             $c,
             'GET',
             "https://www.googleapis.com/drive/v3/files/$id?supportsAllDrives=true&fields=name,mimeType",
-        ),
+        )[2],
     );
     $as = GOOGLE_AS[$f['mimeType'] ?? ''] ?? null;
     $r = $as
@@ -273,7 +241,7 @@ function dropbox_list(array $c, string $path): array
                 "https://api.dropboxapi.com/2/files/$to",
                 ['Content-Type: application/json'],
                 json_encode($ask, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
-            ),
+            )[2],
         );
         foreach ($j['entries'] ?? [] as $f) {
             if (($f['is_downloadable'] ?? true) !== false) {
@@ -313,14 +281,14 @@ function oauth_forget(array $c): void
         $k = json_decode($c['pass'], true);
         fclose(
             $c['kind'] === 'google'
-                ? web_send(
+                ? oauth_request(
                     'POST',
                     'https://oauth2.googleapis.com/revoke',
                     ['Content-Type: application/x-www-form-urlencoded'],
                     'token=' . rawurlencode((string) $k['refresh']),
                     8,
                 )[2]
-                : web_send(
+                : oauth_request(
                     'POST',
                     'https://api.dropboxapi.com/2/auth/token/revoke',
                     ['Authorization: Bearer ' . oauth_key($c)],
@@ -335,7 +303,7 @@ function oauth_forget(array $c): void
 /** Starts signing in: remembers what was asked, and gives the address at Google or Dropbox. */
 function oauth_start(array $in): never
 {
-    $kind = isset(OAUTH[$in['kind'] ?? '']) ? $in['kind'] : out(422, ['error' => 'Choose Google Drive or Dropbox']);
+    $kind = isset(OAUTH[$in['kind'] ?? '']) ? $in['kind'] : abort(422, 'Choose Google Drive or Dropbox');
     $str = fn(string $k) => is_string($in[$k] ?? null) ? trim(mb_substr($in[$k], 0, 300)) : '';
     $app = ['client' => $str('client'), 'secret' => $str('secret')];
     if (
@@ -344,22 +312,25 @@ function oauth_start(array $in): never
             q('SELECT pass FROM clouds WHERE kind = ? AND pass <> \'\' ORDER BY id DESC LIMIT 1', [$kind])[0] ?? null)
     ) {
         $app =
-            array_intersect_key(json_decode(nc_open($had['pass']), true) ?: [], ['client' => 1, 'secret' => 1]) + $app; // the same app, for another account
+            array_intersect_key(json_decode(unseal($had['pass']), true) ?: [], ['client' => 1, 'secret' => 1]) + $app; // the same app, for another account
     }
-    (preg_match('/\A[\w.-]{5,200}\z/', $app['client']) && preg_match('/\A[\w.-]{5,200}\z/', $app['secret'])) ||
-        out(422, ['error' => 'Fill in the key and the secret of your app']);
+    abort_unless(
+        preg_match('/\A[\w.-]{5,200}\z/', $app['client']) && preg_match('/\A[\w.-]{5,200}\z/', $app['secret']),
+        422,
+        'Fill in the key and the secret of your app',
+    );
     $state = bin2hex(random_bytes(24));
-    $proof = rtrim(strtr(base64_encode(random_bytes(48)), '+/', '-_'), '=');
+    $proof = base64url(random_bytes(48));
     setting(
         'oauth',
         json_encode([
             'state' => hash('sha256', $state),
             'until' => time() + 900,
             'kind' => $kind,
-            'side' => nc_side(),
+            'side' => side(),
             'name' => mb_substr($str('name'), 0, 40) ?: OAUTH[$kind]['name'],
             'back' => oauth_back(),
-            'app' => nc_seal(json_encode($app + ['proof' => $proof])),
+            'app' => seal(json_encode($app + ['proof' => $proof])),
         ]),
     );
     out(200, [
@@ -372,7 +343,7 @@ function oauth_start(array $in): never
                 'response_type' => 'code',
                 'state' => $state,
                 'code_challenge_method' => 'S256',
-                'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', $proof, true)), '+/', '-_'), '='),
+                'code_challenge' => base64url(hash('sha256', $proof, true)),
                 ...OAUTH[$kind]['ask'],
             ]),
     ]);
@@ -385,7 +356,7 @@ if (realpath((string) ($_SERVER['SCRIPT_FILENAME'] ?? '')) !== __FILE__) {
 // Google or Dropbox sends your browser back here. Your sign-in cookie does not come along from another site,
 // so the long random word that only your signed-in page got has to be right, once, within 15 minutes.
 require_once __DIR__ . '/nextcloud.php';
-$get = fn(string $k) => is_string($_GET[$k] ?? null) ? $_GET[$k] : '';
+$get = fn(string $k) => text_in($_GET, $k);
 $p = json_decode((string) setting('oauth'), true);
 $back = function (string $side, string $how) use (&$back): never {
     header("Location: /$side/files?$how", true, 303);
@@ -399,22 +370,23 @@ if ($get('code') === '') {
     $back($p['side'], 'cloud=no'); // you pressed Cancel there
 }
 try {
-    $app = json_decode(nc_open($p['app']), true);
+    $app = json_decode(unseal($p['app']), true);
     $k = oauth_token($p['kind'], $app, [
         'grant_type' => 'authorization_code',
         'code' => $get('code'),
         'redirect_uri' => $p['back'],
         'code_verifier' => $app['proof'],
     ]);
-    isset($k['refresh']) ||
+    if (!isset($k['refresh'])) {
         throw new RuntimeException('It gave no lasting key. Take away the access of this app there, and try again');
+    }
     unset($app['proof']);
     $id = q('INSERT INTO clouds (side, name, url, login, pass, kind) VALUES (?, ?, ?, ?, ?, ?) RETURNING id', [
         $p['side'],
         $p['name'],
         $p['kind'] === 'google' ? 'https://drive.google.com' : 'https://www.dropbox.com/home',
         '',
-        nc_seal(json_encode($k + $app)),
+        seal(json_encode($k + $app)),
         $p['kind'],
     ])[0]['id'];
 } catch (RuntimeException $x) {

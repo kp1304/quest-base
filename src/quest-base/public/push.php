@@ -9,26 +9,6 @@ const PUSH_STEPS = [1, 5, 7, 30]; // days before; the same as NUDGES in web/src/
 const PUSH_FROM = 8; // never at night, by the clock of the device itself
 const PUSH_UNTIL = 21;
 
-function push_tables(PDO $pdo): void
-{
-    $pdo->exec(
-        "CREATE TABLE IF NOT EXISTS push (endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, tz TEXT NOT NULL, session TEXT NOT NULL, ok_at INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '')",
-    );
-    $pdo->exec(
-        'CREATE TABLE IF NOT EXISTS push_sent (endpoint TEXT NOT NULL, item TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (endpoint, item)) WITHOUT ROWID',
-    );
-}
-
-function push_text(string $s): string
-{
-    return rtrim(strtr(base64_encode($s), '+/', '-_'), '=');
-}
-
-function push_raw(string $s): string
-{
-    return (string) base64_decode(strtr($s, '-_', '+/'), true);
-}
-
 /** The 65 bytes that browsers use for a public key. */
 function push_point(OpenSSLAsymmetricKey $key): string
 {
@@ -45,12 +25,12 @@ function push_new_key(): OpenSSLAsymmetricKey
 /** The key this server signs with. Made once. After a new login it cannot be read any more, and a new one is made. */
 function push_key(): OpenSSLAsymmetricKey
 {
-    $pem = nc_open((string) setting('push_key'));
+    $pem = unseal((string) setting('push_key'));
     $key = $pem === '' ? false : openssl_pkey_get_private($pem);
     if (!$key) {
         $key = push_new_key();
         openssl_pkey_export($key, $pem);
-        setting('push_key', nc_seal($pem));
+        setting('push_key', seal($pem));
         q('DELETE FROM push'); // those were made for the key before
         q('DELETE FROM push_sent');
     }
@@ -94,15 +74,15 @@ function push_token(string $endpoint, OpenSSLAsymmetricKey $key): string
         'sub' => 'mailto:quest-base@example.com',
     ];
     $text =
-        push_text('{"typ":"JWT","alg":"ES256"}') .
+        base64url('{"typ":"JWT","alg":"ES256"}') .
         '.' .
-        push_text((string) json_encode($claims, JSON_UNESCAPED_SLASHES));
+        base64url((string) json_encode($claims, JSON_UNESCAPED_SLASHES));
     openssl_sign($text, $der, $key, OPENSSL_ALGO_SHA256) ?: throw new RuntimeException('This server could not sign');
     // OpenSSL wraps the two numbers; a token wants them as 32 bytes each.
     $r = substr($der, 4, ord($der[3]));
     $s = substr($der, 6 + strlen($r));
     $fit = fn(string $n) => str_pad(ltrim($n, "\0"), 32, "\0", STR_PAD_LEFT);
-    return $text . '.' . push_text($fit($r) . $fit($s));
+    return $text . '.' . base64url($fit($r) . $fit($s));
 }
 
 /** Sends one notification. Returns what went wrong, or an empty text. A browser that is gone is forgotten. */
@@ -115,43 +95,27 @@ function push_send(array $to, array $message): string
                 $message,
                 JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE,
             ),
-            push_raw($to['p256dh']),
-            push_raw($to['auth']),
+            base64url_read($to['p256dh']),
+            base64url_read($to['auth']),
         );
-        $http_response_header = [];
-        $h = @fopen(
-            $to['endpoint'],
-            'rb',
-            false,
-            stream_context_create([
-                'http' => [
-                    'method' => 'POST',
-                    'content' => $body,
-                    'ignore_errors' => true,
-                    'follow_location' => 0,
-                    'timeout' => 15,
-                    'protocol_version' => 1.1,
-                    'header' => [
-                        'User-Agent: Quest base',
-                        'Connection: close',
-                        'Content-Type: application/octet-stream',
-                        'Content-Encoding: aes128gcm',
-                        'TTL: 86400',
-                        'Urgency: normal',
-                        'Authorization: vapid t=' .
-                        push_token($to['endpoint'], $key) .
-                        ', k=' .
-                        push_text(push_point($key)),
-                    ],
+        [$status, , $h] =
+            web_request(
+                'POST',
+                $to['endpoint'],
+                [
+                    'Content-Type: application/octet-stream',
+                    'Content-Encoding: aes128gcm',
+                    'TTL: 86400',
+                    'Urgency: normal',
+                    'Authorization: vapid t=' .
+                    push_token($to['endpoint'], $key) .
+                    ', k=' .
+                    base64url(push_point($key)),
                 ],
-            ]),
-        );
-        if (!$h) {
-            throw new RuntimeException('The notification service did not answer');
-        }
-        preg_match('~\AHTTP/\S+ (\d{3})~', (string) (stream_get_meta_data($h)['wrapper_data'][0] ?? ''), $m);
+                $body,
+                15,
+            ) ?? throw new RuntimeException('The notification service did not answer');
         fclose($h);
-        $status = (int) ($m[1] ?? 0);
         if ($status === 404 || $status === 410) {
             push_forget('endpoint = ?', $to['endpoint']);
             return 'That browser no longer takes notifications. Turn them on there again';
@@ -213,7 +177,9 @@ function push_message(array $new): array
 {
     $many = count($new) > 1;
     $lines = array_column(array_slice($new, 0, 5), 'text');
-    count($new) > 5 && ($lines[] = 'and ' . (count($new) - 5) . ' more');
+    if (count($new) > 5) {
+        $lines[] = 'and ' . (count($new) - 5) . ' more';
+    }
     return [
         'title' => $many ? count($new) . ' things run out soon' : $new[0]['text'],
         'body' => $many ? implode("\n", $lines) : $new[0]['date'],
@@ -254,7 +220,7 @@ function push_remind(?int $now = null): int
 
 function push_op(array $in, string $session): void
 {
-    $str = fn(string $k) => is_string($in[$k] ?? null) ? $in[$k] : '';
+    $str = fn(string $k) => text_in($in, $k);
     $end = $str('endpoint');
     switch ($in['op'] ?? '') {
         case 'push_on':
@@ -267,11 +233,11 @@ function push_op(array $in, string $session): void
                 isset($u['user']) ||
                 !preg_match(PUSH_HOSTS, strtolower($u['host'] ?? ''))
             ) {
-                out(422, ['error' => 'The notification service of this browser is not known here']);
+                abort(422, 'The notification service of this browser is not known here');
             }
-            $key = push_raw($str('p256dh'));
-            if (strlen($key) !== 65 || $key[0] !== "\x04" || strlen(push_raw($str('auth'))) !== 16) {
-                out(422, ['error' => 'The key of this browser is not right']);
+            $key = base64url_read($str('p256dh'));
+            if (strlen($key) !== 65 || $key[0] !== "\x04" || strlen(base64url_read($str('auth'))) !== 16) {
+                abort(422, 'The key of this browser is not right');
             }
             push_key();
             $tz = in_array($str('tz'), timezone_identifiers_list(DateTimeZone::ALL_WITH_BC), true) ? $str('tz') : 'UTC';
@@ -286,15 +252,15 @@ function push_op(array $in, string $session): void
             break;
 
         case 'push_test':
-            $to =
-                q('SELECT * FROM push WHERE endpoint = ?', [$end])[0] ??
-                out(422, ['error' => 'Turn notifications on first']);
+            $to = q('SELECT * FROM push WHERE endpoint = ?', [$end])[0] ?? abort(422, 'Turn notifications on first');
             $bad = push_send($to, [
                 'title' => 'Quest base can reach you here',
                 'body' => 'You hear about it when something runs out.',
                 'url' => '/personal/upkeep',
             ]);
-            $bad === '' || out(502, ['error' => $bad]);
+            if ($bad !== '') {
+                abort(502, $bad);
+            }
             break;
 
         case 'push':
@@ -305,7 +271,7 @@ function push_op(array $in, string $session): void
     }
     $mine = q('SELECT ok_at, error FROM push WHERE endpoint = ?', [$end])[0] ?? null;
     out(200, [
-        'key' => push_text(push_point(push_key())),
+        'key' => base64url(push_point(push_key())),
         'on' => $mine !== null,
         'error' => $mine['error'] ?? '',
         'devices' => q('SELECT COUNT(*) AS n FROM push')[0]['n'],

@@ -8,17 +8,6 @@ const NEWS_AGAIN = 900; // but a quarter of an hour after it did not work
 const NEWS_KEEP = 21 * 86400; // then an item goes, unless you keep it
 const NEWS_BATCH = 8;
 
-function news_tables(PDO $pdo): void
-{
-    $pdo->exec(
-        "CREATE TABLE IF NOT EXISTS feeds (id INTEGER PRIMARY KEY, url TEXT NOT NULL, side TEXT NOT NULL, name TEXT NOT NULL, tried_at INTEGER NOT NULL DEFAULT 0, ok_at INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', UNIQUE (url, side))",
-    );
-    $pdo->exec(
-        "CREATE TABLE IF NOT EXISTS news (id INTEGER PRIMARY KEY, feed INTEGER NOT NULL, guid TEXT NOT NULL, title TEXT NOT NULL, link TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, about TEXT NOT NULL DEFAULT '', score INTEGER NOT NULL DEFAULT -1, tries INTEGER NOT NULL DEFAULT 0, read INTEGER NOT NULL DEFAULT 0, kept INTEGER NOT NULL DEFAULT 0, UNIQUE (feed, guid))",
-    );
-    $pdo->exec('CREATE INDEX IF NOT EXISTS news_at ON news (at)');
-}
-
 /**
  * Fetches a public page, at most 3 MB. Feeds are written by strangers, so this never reaches into your own
  * network: the name is looked up once, private addresses are refused, and that same address is then used.
@@ -43,57 +32,32 @@ function web_get(string $url): array
         if ($ip === '') {
             throw new RuntimeException("$host was not found");
         }
-        $n = ip2long($ip);
-        $shared = $n !== false && ($n & 0xffc00000) === ip2long('100.64.0.0'); // also used by Tailscale
-        if (
-            $n === false ||
-            $shared ||
-            !filter_var(
-                $ip,
-                FILTER_VALIDATE_IP,
-                FILTER_FLAG_IPV4 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE,
-            )
-        ) {
+        if (ip2long($ip) === false || is_private_ip($ip)) {
             throw new RuntimeException('That address is inside your own network. News only comes from public sites');
         }
-        $http_response_header = [];
-        $h = @fopen(
+        $answer = web_request(
+            'GET',
             "$scheme://$ip:$port" . ($p['path'] ?? '/') . (isset($p['query']) ? '?' . $p['query'] : ''),
-            'rb',
-            false,
-            stream_context_create([
-                'http' => [
-                    'header' => [
-                        "Host: $host",
-                        'User-Agent: Mozilla/5.0 (compatible; Quest base news reader)',
-                        'Accept: application/rss+xml, application/atom+xml, application/xml, text/html;q=0.8',
-                        'Connection: close',
-                    ],
-                    'ignore_errors' => true,
-                    'follow_location' => 0,
-                    'timeout' => 10,
-                    'protocol_version' => 1.1,
-                ],
-                'ssl' => ['peer_name' => $host],
-            ]),
+            ["Host: $host", 'Accept: application/rss+xml, application/atom+xml, application/xml, text/html;q=0.8'],
+            '',
+            10,
+            ['peer_name' => $host], // the address is a number, but the certificate is for the name
+            'Mozilla/5.0 (compatible; Quest base news reader)',
         );
-        if (!$h) {
+        if (!$answer) {
             throw new RuntimeException("$host did not answer");
         }
-        $status = 0;
-        $to = '';
-        foreach (stream_get_meta_data($h)['wrapper_data'] ?? [] as $l) {
-            preg_match('~\AHTTP/\S+ (\d{3})~', $l, $m) && ($status = (int) $m[1]);
-            preg_match('~\ALocation:\s*(\S+)~i', $l, $m) && ($to = $m[1]);
-        }
+        [$status, $head, $h] = $answer;
+        $to = strtok($head['location'] ?? '', " \t") ?: '';
         if ($status >= 300 && $status < 400 && $to !== '') {
             fclose($h);
             $url = web_join($url, $to);
             continue;
         }
-        $body = (string) stream_get_contents($h, 3145728);
-        fclose($h);
-        $status === 200 || throw new RuntimeException("$host answered $status");
+        $body = web_text($h, 3145728);
+        if ($status !== 200) {
+            throw new RuntimeException("$host answered $status");
+        }
         if (str_starts_with($body, "\x1f\x8b")) {
             // some sites compress without being asked
             $body = (string) @gzdecode($body, 8388608);
@@ -224,7 +188,9 @@ function feed_time(string $s): int
 function feed_find(string $url): array
 {
     $url = trim($url);
-    preg_match('~\A[a-z][a-z0-9+.-]*://~i', $url) || ($url = 'https://' . $url);
+    if (!preg_match('~\A[a-z][a-z0-9+.-]*://~i', $url)) {
+        $url = 'https://' . $url;
+    }
     [$body, $at] = web_get($url);
     if ($f = feed_read($body, $at)) {
         return $f + ['url' => $at];
@@ -248,17 +214,17 @@ function feed_find(string $url): array
 
 function feed_store(int $feed, array $list): void
 {
-    db()->exec('BEGIN IMMEDIATE');
-    foreach ($list as $x) {
-        if ($x['at'] > time() - NEWS_KEEP) {
-            q(
-                'INSERT INTO news (feed, guid, title, link, text, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(feed, guid) DO UPDATE SET title = excluded.title, link = excluded.link',
-                [$feed, $x['guid'], $x['title'], $x['link'], $x['text'], $x['at']],
-            );
+    transaction(function () use ($feed, $list) {
+        foreach ($list as $x) {
+            if ($x['at'] > time() - NEWS_KEEP) {
+                q(
+                    'INSERT INTO news (feed, guid, title, link, text, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(feed, guid) DO UPDATE SET title = excluded.title, link = excluded.link',
+                    [$feed, $x['guid'], $x['title'], $x['link'], $x['text'], $x['at']],
+                );
+            }
         }
-    }
-    q("UPDATE feeds SET ok_at = ?, error = '' WHERE id = ?", [time(), $feed]);
-    db()->exec('COMMIT');
+        q("UPDATE feeds SET ok_at = ?, error = '' WHERE id = ?", [time(), $feed]);
+    });
 }
 
 /** Looks at the sites that are due. Each is claimed first, so two requests never fetch the same one. */
@@ -301,12 +267,14 @@ function news_fetch(int $max = 6, int $every = NEWS_EVERY): void
 /** The same, after an answer was sent, so nobody waits for it. */
 function news_when_due(): void
 {
-    (find_due() || q('SELECT 1 FROM feeds WHERE tried_at < ? LIMIT 1', [time() - NEWS_EVERY])) &&
-        register_shutdown_function(function () {
-            function_exists('fastcgi_finish_request') && fastcgi_finish_request();
+    if (find_due() || q('SELECT 1 FROM feeds WHERE tried_at < ? LIMIT 1', [time() - NEWS_EVERY])) {
+        after_answer(function () {
             news_fetch();
-            find_due() && find_step();
+            if (find_due()) {
+                find_step();
+            }
         });
+    }
 }
 
 function news_state(string $side): array
@@ -393,30 +361,43 @@ function news_result(array $job, ?string $content): void
         return;
     }
     foreach (ai_rows($job, $content) as $id => $x) {
-        in_array($x['match'] ?? null, [0, 1, 2], true) &&
+        if (in_array($x['match'] ?? null, [0, 1, 2], true)) {
             q('UPDATE news SET score = ?, about = ? WHERE id = ?', [$x['match'], ai_line($x['about'] ?? '', 260), $id]);
+        }
     }
 }
 
 function news_op(array $in): void
 {
-    $side = nc_side();
+    $side = side();
     $id = is_int($in['id'] ?? null) ? $in['id'] : 0;
     switch ($in['op'] ?? '') {
         case 'news':
-            ($in['fresh'] ?? false) === true && (($in['now'] ?? false) === true ? news_fetch(60, 60) : news_fetch());
+            if (($in['fresh'] ?? false) === true) {
+                if (($in['now'] ?? false) === true) {
+                    news_fetch(60, 60);
+                } else {
+                    news_fetch();
+                }
+            }
             out(200, news_state($side));
 
         case 'feed_add':
-            q('SELECT COUNT(*) AS n FROM feeds')[0]['n'] < 60 ||
-                out(422, ['error' => 'That is a lot of sites. Remove one first']);
+            abort_unless(
+                q('SELECT COUNT(*) AS n FROM feeds')[0]['n'] < 60,
+                422,
+                'That is a lot of sites. Remove one first',
+            );
             try {
                 $f = feed_find(is_string($in['url'] ?? null) ? mb_substr($in['url'], 0, 500) : '');
             } catch (RuntimeException $x) {
-                out(422, ['error' => $x->getMessage()]);
+                abort(422, $x->getMessage());
             }
-            q('SELECT 1 FROM feeds WHERE url = ? AND side = ?', [$f['url'], $side]) &&
-                out(422, ['error' => "{$f['name']} is on your list already"]);
+            abort_if(
+                q('SELECT 1 FROM feeds WHERE url = ? AND side = ?', [$f['url'], $side]),
+                422,
+                "{$f['name']} is on your list already",
+            );
             feed_store(
                 (int) q('INSERT INTO feeds (url, side, name, tried_at) VALUES (?, ?, ?, ?) RETURNING id', [
                     $f['url'],
@@ -443,7 +424,7 @@ function news_op(array $in): void
 
         case 'news_set': // what you like to read, and which model looks at it
             ai_choose('news_ai', $in);
-            $likes = mb_substr(trim(is_string($in['likes'] ?? null) ? $in['likes'] : ''), 0, 600);
+            $likes = mb_substr(trim(text_in($in, 'likes')), 0, 600);
             $block = mb_substr(
                 trim(is_string($in['block'] ?? null) ? $in['block'] : (string) setting("news_block_$side")),
                 0,
@@ -461,17 +442,21 @@ function news_op(array $in): void
                     [$side],
                 );
             }
-            $sync && find_sync($side);
+            if ($sync) {
+                find_sync($side);
+            }
             news_when_due();
             out(200, news_state($side));
 
         case 'news_read': // one, or everything on this side up to the newest one you saw
-            $id && ($in['all'] ?? false) !== true
-                ? q('UPDATE news SET read = ? WHERE id = ?', [(int) (($in['on'] ?? true) === true), $id])
-                : q('UPDATE news SET read = 1 WHERE id <= ? AND feed IN (SELECT id FROM feeds WHERE side = ?)', [
+            if ($id && ($in['all'] ?? false) !== true) {
+                q('UPDATE news SET read = ? WHERE id = ?', [(int) (($in['on'] ?? true) === true), $id]);
+            } else {
+                q('UPDATE news SET read = 1 WHERE id <= ? AND feed IN (SELECT id FROM feeds WHERE side = ?)', [
                     $id,
                     $side,
                 ]);
+            }
             out(200, ['ok' => true]);
 
         case 'news_keep':

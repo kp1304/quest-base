@@ -39,8 +39,12 @@ function contacts_cards($h, array $head): string
         if ($l[0] !== ' ' && $l[0] !== "\t") {
             $skip = (bool) preg_match('/\A(?:[\w-]+\.)?(?:PHOTO|LOGO|SOUND|KEY)[;:]/i', $l);
         }
-        $skip || ($text .= $l);
-        strlen($text) <= 16777216 || throw new RuntimeException('There are too many contacts in Nextcloud to read');
+        if (!$skip) {
+            $text .= $l;
+        }
+        if (strlen($text) > 16777216) {
+            throw new RuntimeException('There are too many contacts in Nextcloud to read');
+        }
     }
     $cut =
         stream_get_meta_data($h)['timed_out'] ||
@@ -66,12 +70,11 @@ function contacts_op(array $in): void
             $save = is_array($in['save'] ?? null) ? $in['save'] : [];
             $drop = is_array($in['drop'] ?? null) ? $in['drop'] : [];
             foreach ([...array_keys($save), ...$drop] as $id) {
-                (is_scalar($id) && preg_match('/\A[\w-]{1,60}\z/', (string) $id)) ||
-                    out(422, ['error' => 'Bad contact']);
+                abort_unless(is_scalar($id) && preg_match('/\A[\w-]{1,60}\z/', (string) $id), 422, 'Bad contact');
             }
             db()->exec('BEGIN IMMEDIATE'); // waits its turn before reading, so another writer cannot get in between
             foreach ($save as $id => $c) {
-                (is_array($c) && is_string($c['name'] ?? null)) || out(422, ['error' => 'A contact needs a name']);
+                abort_unless(is_array($c) && is_string($c['name'] ?? null), 422, 'A contact needs a name');
                 q('INSERT INTO contacts VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data', [
                     (string) $id,
                     json_encode($c, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
@@ -87,16 +90,16 @@ function contacts_op(array $in): void
             if (is_bool($in['on'] ?? null)) {
                 setting(
                     nc_name('contacts_follow'),
-                    json_encode(['on' => $in['on'], 'try' => 0] + contacts_state(nc_side())),
+                    json_encode(['on' => $in['on'], 'try' => 0] + contacts_state(side())),
                 );
             }
-            out(200, contacts_state(nc_side()));
+            out(200, contacts_state(side()));
 
         case 'contacts_followed': // the page has saved what it read, or could not
             $e = is_string($in['error'] ?? null) ? mb_substr($in['error'], 0, 200) : '';
             setting(
                 nc_name('contacts_follow'),
-                json_encode(['trouble' => $e] + ($e === '' ? ['at' => time()] : []) + contacts_state(nc_side())),
+                json_encode(['trouble' => $e] + ($e === '' ? ['at' => time()] : []) + contacts_state(side())),
             );
             out(200, ['ok' => true]);
 
@@ -105,11 +108,14 @@ function contacts_op(array $in): void
             if (($in['due'] ?? false) === true) {
                 // two open pages do not both do it
                 db()->exec('BEGIN IMMEDIATE');
-                $mine = in_array(nc_side(), contacts_due(), true);
-                $mine &&
-                    setting(nc_name('contacts_follow'), json_encode(['try' => time()] + contacts_state(nc_side())));
+                $mine = in_array(side(), contacts_due(), true);
+                if ($mine) {
+                    setting(nc_name('contacts_follow'), json_encode(['try' => time()] + contacts_state(side())));
+                }
                 db()->exec('COMMIT');
-                $mine || out(200, ['skip' => true]);
+                if (!$mine) {
+                    out(200, ['skip' => true]);
+                }
             }
             try {
                 [$status, , $h] = nc_dav(
@@ -120,7 +126,7 @@ function contacts_op(array $in): void
                     '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>',
                     'addressbooks/users',
                 );
-                $xml = nc_text($h);
+                $xml = web_text($h);
                 nc_ok($status, 'open the contacts');
                 $text = '';
                 foreach (array_slice(explode('<d:response>', $xml), 1) as $r) {
@@ -138,7 +144,7 @@ function contacts_op(array $in): void
                 }
                 out(200, ['text' => $text]);
             } catch (RuntimeException $x) {
-                out(502, ['error' => $x->getMessage()]);
+                abort(502, $x->getMessage());
             }
     }
 }

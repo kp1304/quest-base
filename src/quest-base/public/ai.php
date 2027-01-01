@@ -89,12 +89,14 @@ function ai_worker(string $name): ?array
 function ai_choose(string $name, array $in): void
 {
     $s = [
-        'host' => is_string($in['host'] ?? null) ? $in['host'] : '',
-        'model' => is_string($in['model'] ?? null) ? $in['model'] : '',
+        'host' => text_in($in, 'host'),
+        'model' => text_in($in, 'model'),
     ];
-    $s['host'] === '' ||
-        in_array($s['model'], ai_models($s['host']), true) ||
-        out(422, ['error' => 'That model is not on that computer']);
+    abort_unless(
+        $s['host'] === '' || in_array($s['model'], ai_models($s['host']), true),
+        422,
+        'That model is not on that computer',
+    );
     setting($name, json_encode($s));
 }
 
@@ -147,7 +149,9 @@ function ai_rows(array $job, ?string $content): array
     $rows = [];
     foreach (array_slice((array) (json_decode((string) $content, true)['list'] ?? []), 0, count($ids)) as $x) {
         $id = is_array($x) && is_int($x['i'] ?? null) ? $ids[$x['i'] - 1] ?? null : null;
-        $id === null || ($rows[$id] = $x);
+        if ($id !== null) {
+            $rows[$id] = $x;
+        }
     }
     return $rows;
 }
@@ -171,7 +175,9 @@ function ai_op(array $in): void
     switch ($in['op'] ?? '') {
         case 'ai_off':
             setting('ai', ($in['off'] ?? false) === true ? 'off' : 'on');
-            ai_on() || q('DELETE FROM jobs'); // also what is running: its answer is no longer taken
+            if (!ai_on()) {
+                q('DELETE FROM jobs');
+            } // also what is running: its answer is no longer taken
         // no break
         case 'ai':
             out(200, [

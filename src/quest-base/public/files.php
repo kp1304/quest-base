@@ -16,7 +16,9 @@ function send_file(int $status, array $got, $h, string $name): never
         ['content-length' => 'Content-Length', 'content-range' => 'Content-Range', 'accept-ranges' => 'Accept-Ranges']
         as $k => $title
     ) {
-        isset($got[$k]) && header("$title: {$got[$k]}");
+        if (isset($got[$k])) {
+            header("$title: {$got[$k]}");
+        }
     }
     while (!feof($h) && !connection_aborted()) {
         echo fread($h, 262144);
@@ -26,10 +28,10 @@ function send_file(int $status, array $got, $h, string $name): never
 }
 
 need_login();
-nc_side(is_string($_GET['side'] ?? null) ? $_GET['side'] : '');
-$get = fn(string $k) => is_string($_GET[$k] ?? null) ? $_GET[$k] : '';
+side(text_in($_GET, 'side'));
+$get = fn(string $k) => text_in($_GET, $k);
 $path = nc_path($get('path'));
-$path !== '' || out(422, ['error' => 'Choose a file']);
+abort_unless($path !== '', 422, 'Choose a file');
 
 try {
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -56,18 +58,21 @@ try {
                 "{$a['base']}/index.php/core/preview.png?file=" .
                     rawurlencode(rawurldecode(nc_in($a, $path))) .
                     '&x=256&y=256&a=1',
-                ['Authorization: Basic ' . base64_encode("{$a['login']}:{$a['pass']}")],
+                [basic_auth($a['login'], $a['pass'])],
                 null,
                 20,
             );
             $type = strtolower(strtok((string) ($got['content-type'] ?? ''), ';'));
             // Only plain pictures. An SVG could carry a script.
-            ($status === 200 && in_array($type, ['image/png', 'image/jpeg', 'image/webp', 'image/gif'], true)) ||
-                out(404, ['error' => 'No picture']);
+            abort_unless(
+                $status === 200 && in_array($type, ['image/png', 'image/jpeg', 'image/webp', 'image/gif'], true),
+                404,
+                'No picture',
+            );
             header("Content-Type: $type");
             header('Cache-Control: private, max-age=86400');
             header("Content-Security-Policy: default-src 'none'; sandbox");
-            echo nc_text($h, 2097152);
+            echo web_text($h, 2097152);
             exit();
         }
         $folder = $get('folder') === '1'; // Nextcloud packs a folder into one zip file
@@ -83,33 +88,33 @@ try {
                     : []),
         );
         nc_ok($status, 'open that file');
-        $folder &&
-            !str_contains((string) ($got['content-type'] ?? ''), 'zip') &&
-            out(502, [
-                'error' => 'Your Nextcloud is too old to pack a folder. Open it in Nextcloud and download it there',
-            ]);
+        abort_if(
+            $folder && !str_contains((string) ($got['content-type'] ?? ''), 'zip'),
+            502,
+            'Your Nextcloud is too old to pack a folder. Open it in Nextcloud and download it there',
+        );
         send_file($status, $got, $h, basename($path) . ($folder ? '.zip' : ''));
     }
     // Other websites cannot send this header, so they cannot act with your login.
     if ($_SERVER['REQUEST_METHOD'] !== 'PUT' || ($_SERVER['HTTP_X_QUEST'] ?? '') !== '1') {
-        out(403, ['error' => 'Missing header']);
+        abort(403, 'Missing header');
     }
     $a = nc_need();
     $over = $get('replace') === '1';
     $id = $get('upload');
     if ($id === '') {
         // small enough for one go
-        $body = (string) file_get_contents('php://input', false, null, 0, NC_CHUNK + 1);
-        strlen($body) <= NC_CHUNK || out(413, ['error' => 'Too large']);
+        $body = raw_body(NC_CHUNK + 1);
+        abort_unless(strlen($body) <= NC_CHUNK, 413, 'Too large');
         [$status, , $h] = nc_dav($a, 'PUT', $path, $over ? [] : ['If-None-Match: *'], $body);
         fclose($h);
         nc_ok($status, 'save here');
         out(200, ['ok' => true]);
     }
-    preg_match('/\A[a-z0-9]{8,40}\z/', $id) || out(422, ['error' => 'Bad upload']);
+    abort_unless(preg_match('/\A[a-z0-9]{8,40}\z/', $id), 422, 'Bad upload');
     $part = (int) $get('part');
     $size = (int) $get('size');
-    ($size > 0 && $part >= 0 && $part <= 10000) || out(422, ['error' => 'Too large']);
+    abort_unless($size > 0 && $part >= 0 && $part <= 10000, 422, 'Too large');
     $heads = [nc_dest($a, $path), "OC-Total-Length: $size"];
     if ($part === 1) {
         [$status, , $h] = nc_dav($a, 'MKCOL', "/$id", $heads, null, 'uploads');
@@ -117,8 +122,8 @@ try {
         nc_ok($status, 'start an upload');
     }
     if ($part > 0) {
-        $body = (string) file_get_contents('php://input', false, null, 0, NC_CHUNK + 1);
-        strlen($body) <= NC_CHUNK || out(413, ['error' => 'Too large']);
+        $body = raw_body(NC_CHUNK + 1);
+        abort_unless(strlen($body) <= NC_CHUNK, 413, 'Too large');
         [$status, , $h] = nc_dav($a, 'PUT', sprintf('/%s/%05d', $id, $part), $heads, $body, 'uploads');
         fclose($h);
         nc_ok($status, 'take that piece');
@@ -139,5 +144,5 @@ try {
     nc_ok($status, 'save here');
     out(200, ['ok' => true]);
 } catch (RuntimeException $x) {
-    out(502, ['error' => $x->getMessage()]);
+    abort(502, $x->getMessage());
 }

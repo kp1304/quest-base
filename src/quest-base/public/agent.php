@@ -13,13 +13,13 @@ $do = (string) ($_GET['do'] ?? '');
 
 if ($do === 'file') {
     $name = (string) ($_GET['name'] ?? '');
-    in_array($name, ['quest-helper.sh', 'quest-helper.ps1'], true) || out(404, ['error' => 'No such file']);
+    abort_unless(in_array($name, ['quest-helper.sh', 'quest-helper.ps1'], true), 404, 'No such file');
     header('Content-Type: text/plain; charset=utf-8');
     header('Cache-Control: no-store');
     readfile(__DIR__ . '/../helper/' . $name);
     exit();
 }
-$_SERVER['REQUEST_METHOD'] === 'POST' || out(405, ['error' => 'Use POST']);
+abort_unless($_SERVER['REQUEST_METHOD'] === 'POST', 405, 'Use POST');
 
 if ($do === 'where') {
     // a phone's OwnTracks app reporting where it is
@@ -31,7 +31,7 @@ if ($do === 'phone_due') {
         q('SELECT seen_at, asked_at FROM phones WHERE token_hash = ? AND termux = 1', [
             hash('sha256', is_string($k = body(1024)['key'] ?? null) ? $k : ''),
         ])[0] ?? null;
-    $row || out(401, ['error' => 'This phone was disconnected. Make a new key on the website']);
+    abort_unless($row, 401, 'This phone was disconnected. Make a new key on the website');
     out(200, ['due' => $row['asked_at'] > 0 || $row['seen_at'] < time() - 86400]);
 }
 if ($do === 'phone') {
@@ -43,7 +43,7 @@ if ($do === 'phone') {
             time(),
             hash('sha256', $text('key')),
         ])[0] ?? null;
-    $phone || out(401, ['error' => 'This phone was disconnected. Make a new key on the website']);
+    abort_unless($phone, 401, 'This phone was disconnected. Make a new key on the website');
     $system = $text('system');
     if ($phone['termux']) {
         $patch = preg_match('/\A\d{4}-\d\d-\d\d\z/', $text('patch')) ? ', security update ' . $text('patch') : '';
@@ -57,14 +57,17 @@ if ($do === 'phone') {
             ],
             fn($x) => $x !== '',
         );
-        $spec || out(422, ['error' => 'This phone told nothing about itself']);
+        abort_unless($spec, 422, 'This phone told nothing about itself');
         $keys = [];
         foreach (array_slice(is_array($in['keys'] ?? null) ? $in['keys'] : [], 0, 20) as $k) {
             // only what is a public key for certain
-            is_string($k['pub'] ?? null) &&
+            if (
+                is_string($k['pub'] ?? null) &&
                 is_string($k['name'] ?? null) &&
-                preg_match('/\A(ssh-|ecdsa-|sk-)[\w@.-]+ [A-Za-z0-9+\/=]{40,}( [^\r\n]*)?\z/', $k['pub']) &&
-                ($keys[] = ['name' => mb_substr($k['name'], 0, 80), 'pub' => $k['pub']]);
+                preg_match('/\A(ssh-|ecdsa-|sk-)[\w@.-]+ [A-Za-z0-9+\/=]{40,}( [^\r\n]*)?\z/', $k['pub'])
+            ) {
+                $keys[] = ['name' => mb_substr($k['name'], 0, 80), 'pub' => $k['pub']];
+            }
         }
         save('scan-' . $phone['host'], [
             't' => 'scan',
@@ -76,7 +79,7 @@ if ($do === 'phone') {
         ['model' => $text('model'), 'os' => preg_match('/\A[\d.]+\z/', $system) ? "iOS $system" : $system],
         fn($x) => $x !== '',
     );
-    $spec || out(422, ['error' => 'The model and system fields are empty. Check them in the shortcut']);
+    abort_unless($spec, 422, 'The model and system fields are empty. Check them in the shortcut');
     save('scan-' . $phone['host'], [
         't' => 'scan',
         'data' => ['scan' => 1, 'host' => $phone['host'], 'kind' => 'phone', 'spec' => $spec],
@@ -87,19 +90,20 @@ if ($do === 'phone') {
 $hash = hash('sha256', (string) ($_SERVER['HTTP_X_QUEST_TOKEN'] ?? ''));
 
 if ($do === 'pair') {
-    $host = strtolower(trim((string) file_get_contents('php://input', false, null, 0, 100)));
-    preg_match('/\A[a-z0-9][a-z0-9_-]{0,62}\z/', $host) || out(422, ['error' => 'Bad computer name']);
+    $host = strtolower(trim(raw_body(100)));
+    abort_unless(preg_match('/\A[a-z0-9][a-z0-9_-]{0,62}\z/', $host), 422, 'Bad computer name');
     $old = q('SELECT token_hash, seen_at FROM helpers WHERE host = ?', [$host]);
     if ($old && $old[0]['seen_at'] > time() - 90 && !hash_equals($old[0]['token_hash'], $hash)) {
-        out(409, [
-            'error' => "Another computer named $host is connected. Add a different name at the end of the command, or disconnect the other one first",
-        ]);
+        abort(
+            409,
+            "Another computer named $host is connected. Add a different name at the end of the command, or disconnect the other one first",
+        );
     }
     $ok = q('DELETE FROM pair_codes WHERE code_hash = ? AND expires_at >= ? RETURNING 1', [
         hash('sha256', (string) ($_SERVER['HTTP_X_QUEST_CODE'] ?? '')),
         time(),
     ]);
-    $ok || out(401, ['error' => 'That code was used already or has expired. Get a new command from the website']);
+    abort_unless($ok, 401, 'That code was used already or has expired. Get a new command from the website');
     $token = bin2hex(random_bytes(24));
     q(
         'INSERT INTO helpers (host, token_hash, paired_at) VALUES (?, ?, ?) ON CONFLICT(host) DO UPDATE SET token_hash = excluded.token_hash, paired_at = excluded.paired_at, scanned_at = 0, seen_at = 0',
@@ -110,11 +114,11 @@ if ($do === 'pair') {
 }
 
 $host = q('SELECT host FROM helpers WHERE token_hash = ?', [$hash])[0]['host'] ?? null;
-$host !== null || out(401, ['error' => 'This computer was disconnected']);
+abort_unless($host !== null, 401, 'This computer was disconnected');
 
 switch ($do) {
     case 'models': // the raw list from Ollama, or an empty body when it is not running
-        $j = json_decode((string) file_get_contents('php://input', false, null, 0, 262144), true);
+        $j = json_decode(raw_body(262144), true);
         $names = [];
         foreach (is_array($j['models'] ?? null) ? $j['models'] : [] as $m) {
             $n = $m['name'] ?? null;
@@ -174,7 +178,9 @@ switch ($do) {
             if ($job) {
                 header('X-Quest-Do: ask');
                 header('X-Quest-Job: ' . $job['id']);
-                $job['kind'] === '' || header('X-Quest-Rest: 1'); // stops as soon as you are back
+                if ($job['kind'] !== '') {
+                    header('X-Quest-Rest: 1');
+                } // stops as soon as you are back
                 header('Content-Type: application/json');
                 header('Cache-Control: no-store');
                 // While you use that computer, or after it got too hot, it may use half of its processor.
@@ -201,7 +207,7 @@ switch ($do) {
         }
 
     case 'result': // the raw answer from Ollama, passed on untouched by the helper
-        $j = json_decode((string) file_get_contents('php://input', false, null, 0, 1048576), true);
+        $j = json_decode(raw_body(1048576), true);
         $content = $j['message']['content'] ?? null;
         $error = is_string($content)
             ? null
@@ -213,7 +219,9 @@ switch ($do) {
                 "SELECT id, host, model, label, kind, started_at FROM jobs WHERE id = ? AND host = ? AND status = 'running'",
                 [(int) ($_GET['job'] ?? 0), $host],
             )[0] ?? null;
-        $job && ai_note($job, $error ?? '');
+        if ($job) {
+            ai_note($job, $error ?? '');
+        }
         $later = $_GET['later'] ?? '';
         if ($job && $job['kind'] === '' && in_array($later, ['game', 'hot'], true)) {
             // what you typed is not lost: it goes on afterwards
@@ -253,9 +261,9 @@ switch ($do) {
 
     case 'scan':
         $in = body(262144);
-        ($in['scan'] ?? null) === 1 || out(422, ['error' => 'Not a scan']);
+        abort_unless(($in['scan'] ?? null) === 1, 422, 'Not a scan');
         $in['host'] = $host; // a helper can only report on itself
         save('scan-' . $host, ['t' => 'scan', 'data' => $in]);
         out(200, ['ok' => true]);
 }
-out(404, ['error' => 'Unknown request']);
+abort(404, 'Unknown request');

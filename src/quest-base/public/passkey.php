@@ -3,15 +3,10 @@
 // private key; the database holds only public keys, which are useless to a thief.
 declare(strict_types=1);
 
-function b64u(string $b): string
-{
-    return rtrim(strtr(base64_encode($b), '+/', '-_'), '=');
-}
-
 function unb64u(mixed $s): string
 {
-    $b = is_string($s) ? base64_decode(strtr($s, '-_', '+/'), true) : false;
-    return $b === false || $b === '' ? out(422, ['error' => 'That passkey answer is not readable']) : $b;
+    $b = is_string($s) ? base64url_read($s) : '';
+    return $b !== '' ? $b : abort(422, 'That passkey answer is not readable');
 }
 
 function signing_key(): string
@@ -24,13 +19,13 @@ function signing_key(): string
 function new_challenge(string $for): string
 {
     $body = random_bytes(16) . pack('J', time() + 300);
-    return b64u($body . hash_hmac('sha256', $for . $body, signing_key(), true));
+    return base64url($body . hash_hmac('sha256', $for . $body, signing_key(), true));
 }
 
 /** Checks our signature, the time and the purpose, and lets each challenge through only once. */
 function use_challenge(string $challenge, string $for): bool
 {
-    $raw = (string) base64_decode(strtr($challenge, '-_', '+/'), true);
+    $raw = base64url_read($challenge);
     if (
         strlen($raw) !== 56 ||
         !hash_equals(hash_hmac('sha256', $for . substr($raw, 0, 24), signing_key(), true), substr($raw, 24))
@@ -54,7 +49,7 @@ function use_challenge(string $challenge, string $for): bool
  */
 function check_answer(string $client, string $auth, string $type, string $for, string $site): void
 {
-    $no = fn() => out(401, ['error' => 'That passkey was not accepted. Try again']);
+    $no = fn() => abort(401, 'That passkey was not accepted. Try again');
     $c = json_decode($client, true);
     if (
         !is_array($c) ||
@@ -77,7 +72,9 @@ function check_answer(string $client, string $auth, string $type, string $for, s
     ) {
         $no();
     }
-    use_challenge($c['challenge'], $for) || $no();
+    if (!use_challenge($c['challenge'], $for)) {
+        $no();
+    }
 }
 
 function passkeys(): array
@@ -99,13 +96,13 @@ function show_passkeys(): never
 
 function user_id(): string
 {
-    return b64u(hash('sha256', 'quest-base-user', true));
+    return base64url(hash('sha256', 'quest-base-user', true));
 }
 
 function site_name(): string
 {
     $h = strtolower((string) preg_replace('/:\d+\z/', '', (string) ($_SERVER['HTTP_HOST'] ?? '')));
-    return preg_match('/\A[a-z0-9.-]{1,253}\z/', $h) ? $h : out(400, ['error' => 'Bad address']);
+    return preg_match('/\A[a-z0-9.-]{1,253}\z/', $h) ? $h : abort(400, 'Bad address');
 }
 
 /** Step 1 of adding: needs a fresh sign-in or a code, so an unlocked laptop is not enough. */
@@ -117,7 +114,7 @@ function passkey_new(array $in, string $session): never
             out(200, ['needCode' => true]);
         }
         count_try();
-        code_ok($in['code']) || out(422, ['error' => 'That code is wrong. If it was just used, wait for the next one']);
+        abort_unless(code_ok($in['code']), 422, 'That code is wrong. If it was just used, wait for the next one');
         clear_tries();
     }
     $site = site_name();
@@ -143,7 +140,7 @@ function passkey_add(array $in, string $session): never
     // The new key's id is inside what the device sent; it must be the one we were told.
     $len = unpack('n', substr($auth, 53, 2) . "\0\0")[1];
     if (!(ord($auth[32]) & 64) || $len < 1 || $len > 1023 || !hash_equals(substr($auth, 55, $len), $id)) {
-        out(422, ['error' => 'That passkey is not complete. Try again']);
+        abort(422, 'That passkey is not complete. Try again');
     }
     $pem =
         "-----BEGIN PUBLIC KEY-----\n" .
@@ -155,21 +152,21 @@ function passkey_add(array $in, string $session): never
         $d &&
         (($d['type'] === OPENSSL_KEYTYPE_EC && ($d['ec']['curve_name'] ?? '') === 'prime256v1') ||
             ($d['type'] === OPENSSL_KEYTYPE_RSA && $d['bits'] >= 2048));
-    $good || out(422, ['error' => 'This device uses a kind of key that is not supported']);
-    $name = trim(mb_substr(is_string($in['name'] ?? null) ? $in['name'] : '', 0, 60)) ?: 'Passkey';
+    abort_unless($good, 422, 'This device uses a kind of key that is not supported');
+    $name = trim(mb_substr(text_in($in, 'name'), 0, 60)) ?: 'Passkey';
     q(
         'INSERT INTO passkeys (id, site, name, public_key, counter, created_at, used_at) VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT DO NOTHING',
-        [b64u($id), $site, $name, $pem, unpack('N', substr($auth, 33, 4))[1], time()],
+        [base64url($id), $site, $name, $pem, unpack('N', substr($auth, 33, 4))[1], time()],
     );
     show_passkeys();
 }
 
 function passkey_login(array $in): never
 {
-    $no = fn() => out(401, ['error' => 'That passkey is not known here. Use your password and code']);
+    $no = fn() => abort(401, 'That passkey is not known here. Use your password and code');
     $p =
-        q('SELECT * FROM passkeys WHERE id = ?', [is_string($in['id'] ?? null) ? $in['id'] : ''])[0] ??
-        out(404, ['error' => 'That passkey was removed here. Use your password and code']);
+        q('SELECT * FROM passkeys WHERE id = ?', [text_in($in, 'id')])[0] ??
+        abort(404, 'That passkey was removed here. Use your password and code');
     $client = unb64u($in['client'] ?? null);
     $auth = unb64u($in['auth'] ?? null);
     // Signature first: a stranger cannot use up challenges or learn anything.

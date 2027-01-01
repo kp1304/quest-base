@@ -5,12 +5,12 @@ declare(strict_types=1);
 /** One point from the OwnTracks app on a phone. The key can only add points for that phone. */
 function track(): never
 {
-    $key = is_string($_GET['key'] ?? null) ? $_GET['key'] : '';
+    $key = text_in($_GET, 'key');
     $t = q('SELECT id, paused FROM trackers WHERE token_hash = ?', [hash('sha256', $key)])[0] ?? null;
     if (!$t) {
-        out(401, ['error' => 'This phone was disconnected. Make a new address on the website']);
+        abort(401, 'This phone was disconnected. Make a new address on the website');
     }
-    $j = json_decode((string) file_get_contents('php://input', false, null, 0, 65536), true);
+    $j = json_decode(raw_body(65536), true);
     $num = fn(string $k) => is_int($j[$k] ?? null) || is_float($j[$k] ?? null) ? $j[$k] : null;
     [$lat, $lon, $at] = [$num('lat'), $num('lon'), (int) $num('tst')];
     // The app also sends other messages. Those get the same friendly answer, or it would keep retrying.
@@ -47,10 +47,13 @@ function track(): never
 function activity(string $host): never
 {
     $day = (string) ($_GET['day'] ?? '');
-    preg_match('/\A20\d\d-\d\d-\d\d\z/', $day) || out(422, ['error' => 'Needs a day']);
-    $j = json_decode((string) file_get_contents('php://input', false, null, 0, 2097152), true);
-    (is_array($j) && array_is_list($j) && in_array(count($j), [1, 96], true)) ||
-        out(422, ['error' => 'Not an answer from ActivityWatch']);
+    abort_unless(preg_match('/\A20\d\d-\d\d-\d\d\z/', $day), 422, 'Needs a day');
+    $j = json_decode(raw_body(2097152), true);
+    abort_unless(
+        is_array($j) && array_is_list($j) && in_array(count($j), [1, 96], true),
+        422,
+        'Not an answer from ActivityWatch',
+    );
     $text = fn(mixed $s) => is_string($s) ? mb_substr(trim((string) preg_replace('/[\p{C}]+/u', '', $s)), 0, 200) : '';
     $sum = $slots = [];
     foreach ($j as $slot => $events) {
@@ -72,7 +75,7 @@ function activity(string $host): never
     q('DELETE FROM activity WHERE host = ? AND day = ?', [$host, $day]);
     foreach ($sum as $app => $titles) {
         foreach ($titles as $title => $s) {
-            $s >= 5 &&
+            if ($s >= 5) {
                 q('INSERT INTO activity VALUES (?, ?, ?, ?, ?)', [
                     $host,
                     $day,
@@ -80,6 +83,7 @@ function activity(string $host): never
                     (string) $title,
                     (int) min(86400, $s),
                 ]);
+            }
         }
     }
     if (count($j) === 96) {
@@ -125,14 +129,17 @@ function day_op(array $in): void
             : null;
         return $l === null ? '' : " AND $col IN ('" . implode("','", $l) . "')";
     };
-    $id = is_string($in['id'] ?? null) ? $in['id'] : '';
+    $id = text_in($in, 'id');
     switch ($in['op'] ?? '') {
         case 'day':
             $day = (string) ($in['day'] ?? '');
             $from = (int) ($in['from'] ?? 0);
             $to = (int) ($in['to'] ?? 0);
-            (preg_match('/\A\d{4}-\d\d-\d\d\z/', $day) && $to > $from && $to - $from <= 90000) ||
-                out(422, ['error' => 'Needs a day']);
+            abort_unless(
+                preg_match('/\A\d{4}-\d\d-\d\d\z/', $day) && $to > $from && $to - $from <= 90000,
+                422,
+                'Needs a day',
+            );
             // Also the points just before and after, because you slept somewhere.
             $points = q('SELECT device, at, lat, lon, acc, batt FROM places WHERE at >= ? AND at < ? ORDER BY at', [
                 $from,
@@ -180,8 +187,7 @@ function day_op(array $in): void
             $day = (string) ($in['day'] ?? '');
             $starts = is_array($in['starts'] ?? null) ? array_values(array_filter($in['starts'], 'is_int')) : [];
             $n = count($starts) - 1;
-            (preg_match('/\A\d{4}-\d\d-\d\d\z/', $day) && $n >= 1 && $n <= 42) ||
-                out(422, ['error' => 'Needs a month']);
+            abort_unless(preg_match('/\A\d{4}-\d\d-\d\d\z/', $day) && $n >= 1 && $n <= 42, 422, 'Needs a month');
             $days = array_map(fn($i) => date('Y-m-d', strtotime("$day 12:00 +$i days")), range(0, $n - 1));
             $phones = [];
             foreach ($days as $i => $d) {
@@ -251,7 +257,7 @@ function day_op(array $in): void
                 $id = q('SELECT id FROM trackers WHERE asset = ?', [$gear['id']])[0]['id'] ?? '';
             }
             if (!q('UPDATE trackers SET token_hash = ? WHERE id = ? RETURNING 1', [hash('sha256', $key), $id])) {
-                $gear || out(422, ['error' => 'Choose a phone from Gear']);
+                abort_unless($gear, 422, 'Choose a phone from Gear');
                 q('INSERT INTO trackers (id, name, token_hash, created_at, asset) VALUES (?, ?, ?, ?, ?)', [
                     ($id = 't' . bin2hex(random_bytes(5))),
                     $gear['name'],

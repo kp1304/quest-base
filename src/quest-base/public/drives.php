@@ -17,43 +17,6 @@ const FILE_TYPES = [
     'archive' => 'zip rar 7z tar gz tgz bz2 xz zst iso img dmg',
 ];
 
-function drive_tables(PDO $pdo): void
-{
-    // What was last heard about a drive: the computer it was in, and where it was found there.
-    $pdo->exec(
-        "CREATE TABLE IF NOT EXISTS drives (id TEXT PRIMARY KEY, vol TEXT NOT NULL, rel TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, place TEXT NOT NULL DEFAULT '', offsite INTEGER NOT NULL DEFAULT 0, host TEXT NOT NULL DEFAULT '', mount TEXT NOT NULL DEFAULT '', listing INTEGER NOT NULL DEFAULT 0, files INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0, free INTEGER NOT NULL DEFAULT 0, seen_at INTEGER NOT NULL DEFAULT 0, listed_at INTEGER NOT NULL DEFAULT 0)",
-    );
-    // A new list is written next to the old one, and takes its place only when it is complete.
-    $pdo->exec(
-        'CREATE TABLE IF NOT EXISTS listings (id INTEGER PRIMARY KEY AUTOINCREMENT, drive TEXT NOT NULL, host TEXT NOT NULL, started_at INTEGER NOT NULL, got INTEGER NOT NULL DEFAULT 0)',
-    );
-    $pdo->exec(
-        'CREATE TABLE IF NOT EXISTS drive_dirs (id INTEGER PRIMARY KEY, listing INTEGER NOT NULL, parent INTEGER NOT NULL, path TEXT NOT NULL, files INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0, todo INTEGER NOT NULL DEFAULT 0, UNIQUE (listing, path))',
-    );
-    $pdo->exec('CREATE INDEX IF NOT EXISTS drive_dirs_parent ON drive_dirs (listing, parent)');
-    $pdo->exec(
-        'CREATE TABLE IF NOT EXISTS drive_files (listing INTEGER NOT NULL, dir INTEGER NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, at INTEGER NOT NULL, type TEXT NOT NULL, PRIMARY KEY (listing, dir, name)) WITHOUT ROWID',
-    );
-    // Added in version 32: what the disk says about its own health, drives you removed, and ghost files.
-    $has = fn(string $t) => array_column($pdo->query("PRAGMA table_info($t)")->fetchAll(), 'name');
-    in_array('health', $has('drives'), true) ||
-        $pdo->exec("ALTER TABLE drives ADD COLUMN health TEXT NOT NULL DEFAULT ''");
-    in_array('ignored', $has('drives'), true) ||
-        $pdo->exec('ALTER TABLE drives ADD COLUMN ignored INTEGER NOT NULL DEFAULT 0');
-    in_array('area', $has('drives'), true) || $pdo->exec("ALTER TABLE drives ADD COLUMN area TEXT NOT NULL DEFAULT ''");
-    // Added later: what the helper says the drive is made of, and what you chose instead.
-    in_array('media', $has('drives'), true) ||
-        $pdo->exec("ALTER TABLE drives ADD COLUMN media TEXT NOT NULL DEFAULT ''");
-    in_array('look', $has('drives'), true) || $pdo->exec("ALTER TABLE drives ADD COLUMN look TEXT NOT NULL DEFAULT ''");
-    in_array('ghost', $has('drive_files'), true) ||
-        $pdo->exec('ALTER TABLE drive_files ADD COLUMN ghost INTEGER NOT NULL DEFAULT 0');
-    $pdo->exec('CREATE INDEX IF NOT EXISTS drive_files_same ON drive_files (size, name)');
-    // What you said about a folder: "keep" is important, "skip" can be lost.
-    $pdo->exec(
-        'CREATE TABLE IF NOT EXISTS marks (drive TEXT NOT NULL, path TEXT NOT NULL, level TEXT NOT NULL, PRIMARY KEY (drive, path))',
-    );
-}
-
 function file_type(string $name): string
 {
     static $of = null;
@@ -93,7 +56,9 @@ function drop_listing(int $id): void
 /** Keeps what a helper says a drive is made of. Nothing changes when it does not know. */
 function drive_media(string $vol, string $media): void
 {
-    in_array($media, DRIVE_MEDIA, true) && q('UPDATE drives SET media = ? WHERE vol = ?', [$media, $vol]);
+    if (in_array($media, DRIVE_MEDIA, true)) {
+        q('UPDATE drives SET media = ? WHERE vol = ?', [$media, $vol]);
+    }
 }
 
 /** Starts a list for a drive. The drive is recognised by its own number, whatever computer it is in. */
@@ -103,7 +68,7 @@ function drive_begin(array $d, string $host): int
         ? mb_substr(mb_scrub(trim((string) $d[$k])), 0, $n)
         : '';
     $vol = $s('vol');
-    $vol !== '' || out(422, ['error' => 'Which drive is it?']);
+    abort_unless($vol !== '', 422, 'Which drive is it?');
     $rel = trim(str_replace('\\', '/', $s('rel', 1000)), '/');
     $id = substr(hash('sha256', "$vol|$rel"), 0, 16);
     $kind = in_array($s('kind'), DRIVE_KINDS, true) ? $s('kind') : 'other';
@@ -185,7 +150,9 @@ function drive_finish(int $listing): void
         time(),
         $drive,
     ]);
-    $old && drop_listing($old);
+    if ($old) {
+        drop_listing($old);
+    }
     q("DELETE FROM settings WHERE name = 'drive_risk'");
     db()->exec('COMMIT');
 }
@@ -196,7 +163,7 @@ function drive_step(string $host): never
     $step = (string) ($_GET['step'] ?? '');
     if ($step === 'now') {
         // which drives are in that computer at this moment, one per line
-        foreach (explode("\n", (string) file_get_contents('php://input', false, null, 0, 65536)) as $l) {
+        foreach (explode("\n", raw_body(65536)) as $l) {
             [$vol, $mount] = explode("\t", trim($l, "\r"), 2) + ['', ''];
             if ($vol === '' && $mount !== '') {
                 // a line that starts empty says what a drive is made of; older servers skip it
@@ -204,13 +171,14 @@ function drive_step(string $host): never
                 drive_media($vol, $media);
                 continue;
             }
-            $vol !== '' &&
+            if ($vol !== '') {
                 q('UPDATE drives SET host = ?, mount = ?, seen_at = ? WHERE vol = ?', [
                     $host,
                     mb_scrub($mount),
                     time(),
                     $vol,
                 ]);
+            }
         }
         // Which computers list new drives by themselves.
         $auto = json_decode((string) setting('drives_auto'), true) ?: [];
@@ -226,7 +194,7 @@ function drive_step(string $host): never
     }
     if ($step === 'health') {
         // drive, state, degrees, hours, damaged sectors, wear in percent, name of the disk
-        foreach (explode("\n", (string) file_get_contents('php://input', false, null, 0, 65536)) as $l) {
+        foreach (explode("\n", raw_body(65536)) as $l) {
             [$vol, $state, $temp, $hours, $sectors, $wear, $disk] =
                 explode("\t", trim($l, "\r"), 7) + array_fill(0, 7, '');
             if ($vol === '' || !in_array($state, ['good', 'warn', 'bad'], true)) {
@@ -256,17 +224,23 @@ function drive_step(string $host): never
         exit((string) drive_begin(body(8192), $host));
     }
     $run = (int) ($_GET['run'] ?? 0);
-    q('SELECT 1 FROM listings WHERE id = ? AND host = ? AND id NOT IN (SELECT listing FROM drives)', [$run, $host]) ||
-        out(409, ['error' => 'Start this list again']);
+    abort_unless(
+        q('SELECT 1 FROM listings WHERE id = ? AND host = ? AND id NOT IN (SELECT listing FROM drives)', [$run, $host]),
+        409,
+        'Start this list again',
+    );
     if ($step === 'end') {
-        (int) ($_GET['n'] ?? -1) === (int) q('SELECT got FROM listings WHERE id = ?', [$run])[0]['got'] ||
-            out(409, ['error' => 'A part is missing']);
+        abort_unless(
+            (int) ($_GET['n'] ?? -1) === (int) q('SELECT got FROM listings WHERE id = ?', [$run])[0]['got'],
+            409,
+            'A part is missing',
+        );
         drive_finish($run);
         out(200, ['ok' => true]);
     }
-    $step === 'part' || out(404, ['error' => 'Unknown request']);
-    $text = (string) file_get_contents('php://input', false, null, 0, 2097153);
-    strlen($text) <= 2097152 || out(413, ['error' => 'Too large']);
+    abort_unless($step === 'part', 404, 'Unknown request');
+    $text = raw_body(2097153);
+    abort_unless(strlen($text) <= 2097152, 413, 'Too large');
     $known = [];
     $got = 0;
     $dir = 0;
@@ -279,8 +253,7 @@ function drive_step(string $host): never
             // G is a ghost
             $got++;
             [, $size, $at, $name] = explode("\t", $l, 4) + ['', '0', '0', ''];
-            $name !== '' &&
-                $dir &&
+            if ($name !== '' && $dir) {
                 drive_put(
                     $run,
                     $dir,
@@ -289,6 +262,7 @@ function drive_step(string $host): never
                     ctype_digit($at) ? (int) $at : (int) strtotime($at),
                     (int) ($l[0] === 'G'),
                 );
+            }
         }
     }
     q('UPDATE listings SET got = got + ? WHERE id = ?', [$got, $run]);
@@ -442,9 +416,9 @@ function drive_cloud(int $run): never
         $run = drive_begin(
             [
                 'vol' =>
-                    "nextcloud:{$a['base']}:{$a['user']}" . (nc_side() === 'work' ? ':work:' . ($a['root'] ?? '') : ''),
+                    "nextcloud:{$a['base']}:{$a['user']}" . (side() === 'work' ? ':work:' . ($a['root'] ?? '') : ''),
                 'rel' => '',
-                'name' => 'Nextcloud' . (nc_side() === 'work' ? ' for work' : ''),
+                'name' => 'Nextcloud' . (side() === 'work' ? ' for work' : ''),
                 'kind' => 'cloud',
                 'mount' => $a['base'],
             ],
@@ -452,12 +426,15 @@ function drive_cloud(int $run): never
         );
         q("INSERT INTO drive_dirs (listing, parent, path, todo) VALUES (?, 0, '', 1)", [$run]);
         q("UPDATE drives SET area = ? WHERE area = '' AND id = (SELECT drive FROM listings WHERE id = ?)", [
-            nc_side(),
+            side(),
             $run,
         ]);
     }
-    q("SELECT 1 FROM listings WHERE id = ? AND host = '' AND id NOT IN (SELECT listing FROM drives)", [$run]) ||
-        out(409, ['error' => 'Start this list again']);
+    abort_unless(
+        q("SELECT 1 FROM listings WHERE id = ? AND host = '' AND id NOT IN (SELECT listing FROM drives)", [$run]),
+        409,
+        'Start this list again',
+    );
     set_time_limit(120);
     for ($end = time() + 12; time() < $end; ) {
         $dir = q('SELECT id, path FROM drive_dirs WHERE listing = ? AND todo = 1 LIMIT 1', [$run])[0] ?? null;
@@ -471,13 +448,15 @@ function drive_cloud(int $run): never
             if ($f['name'] === '' || $f['name'][0] === '.') {
                 continue;
             }
-            $f['folder']
-                ? q('INSERT OR IGNORE INTO drive_dirs (listing, parent, path, todo) VALUES (?, ?, ?, 1)', [
+            if ($f['folder']) {
+                q('INSERT OR IGNORE INTO drive_dirs (listing, parent, path, todo) VALUES (?, ?, ?, 1)', [
                     $run,
                     $dir['id'],
                     ltrim("{$dir['path']}/{$f['name']}", '/'),
-                ])
-                : drive_put($run, (int) $dir['id'], $f['name'], $f['size'], $f['at']);
+                ]);
+            } else {
+                drive_put($run, (int) $dir['id'], $f['name'], $f['size'], $f['at']);
+            }
         }
         q('UPDATE drive_dirs SET todo = 0 WHERE id = ?', [$dir['id']]);
         db()->exec('COMMIT');
@@ -526,9 +505,11 @@ function drives_op(array $in): void
                     trim($str('path'), '/'),
                 ])[0] ?? null;
             if (!$dir) {
-                $str('path') === ''
-                    ? out(200, ['folders' => [], 'files' => []])
-                    : out(404, ['error' => 'That folder is not in the newest list']);
+                if ($str('path') === '') {
+                    out(200, ['folders' => [], 'files' => []]);
+                } else {
+                    abort(404, 'That folder is not in the newest list');
+                }
             }
             out(200, [
                 'folders' => q('SELECT path, files, bytes FROM drive_dirs WHERE listing = ? AND parent = ?', [
@@ -543,7 +524,9 @@ function drives_op(array $in): void
 
         case 'drive_find': // every word has to be in the name or in the folder it is in
             $words = array_slice(array_filter(preg_split('/\s+/u', $str('text', 200)), fn($w) => $w !== ''), 0, 8);
-            $words || out(200, ['files' => [], 'folders' => []]);
+            if (!$words) {
+                out(200, ['files' => [], 'folders' => []]);
+            }
             $like = array_map(fn($w) => '%' . addcslashes($w, '%_\\') . '%', $words);
             $and = fn(string $col) => implode(' AND ', array_fill(0, count($like), $col));
             $name = $and("f.name LIKE ? ESCAPE '\\'");
@@ -574,13 +557,13 @@ function drives_op(array $in): void
         case 'drive_mark':
             q("DELETE FROM settings WHERE name = 'drive_risk'");
             q('DELETE FROM marks WHERE drive = ? AND path = ?', [$str('id'), $str('path')]);
-            in_array($str('level'), ['keep', 'skip'], true) &&
+            if (in_array($str('level'), ['keep', 'skip'], true)) {
                 q('INSERT INTO marks VALUES (?, ?, ?)', [$str('id'), $str('path'), $str('level')]);
+            }
             out(200, drives_state());
 
         case 'drive_save':
-            (in_array($str('kind'), DRIVE_KINDS, true) && $str('name') !== '') ||
-                out(422, ['error' => 'Give it a name']);
+            abort_unless(in_array($str('kind'), DRIVE_KINDS, true) && $str('name') !== '', 422, 'Give it a name');
             q('UPDATE drives SET name = ?, kind = ?, place = ?, offsite = ?, area = ?, look = ? WHERE id = ?', [
                 $str('name', 80),
                 $str('kind'),
@@ -613,7 +596,7 @@ function drives_op(array $in): void
             try {
                 drive_cloud((int) ($in['run'] ?? 0));
             } catch (RuntimeException $x) {
-                out(502, ['error' => $x->getMessage()]);
+                abort(502, $x->getMessage());
             }
     }
 }

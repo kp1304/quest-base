@@ -17,7 +17,7 @@ function cal_ask(array $a, string $method, string $path, string $body): array
         'calendars',
         20,
     );
-    $xml = nc_text($h);
+    $xml = web_text($h);
     nc_ok($status, 'read the calendar');
     if (!str_contains($xml, '</d:multistatus>')) {
         throw new RuntimeException('Nextcloud stopped in the middle of the calendar');
@@ -121,11 +121,13 @@ function calendar_op(array $in): void
     }
     $a = nc_account();
     // A work side that is a folder of the personal Nextcloud has no calendars of its own.
-    ($a && !($a['shared'] ?? false)) || out(200, ['on' => false, 'shared' => (bool) $a]);
+    if (!($a && !($a['shared'] ?? false))) {
+        out(200, ['on' => false, 'shared' => (bool) $a]);
+    }
     $a = nc_need();
     $from = (int) ($in['from'] ?? 0);
     $to = (int) ($in['to'] ?? 0);
-    ($from > 0 && $to > $from && $to - $from <= 62 * 86400) || out(422, ['error' => 'Needs a few weeks']);
+    abort_unless($from > 0 && $to > $from && $to - $from <= 62 * 86400, 422, 'Needs a few weeks');
     $range = 'start="' . gmdate('Ymd\THis\Z', $from) . '" end="' . gmdate('Ymd\THis\Z', $to) . '"';
     try {
         $events = $calendars = [];
@@ -183,6 +185,6 @@ function calendar_op(array $in): void
             'events' => array_slice($events, 0, 2000),
         ]);
     } catch (RuntimeException $x) {
-        out(502, ['error' => $x->getMessage()]);
+        abort(502, $x->getMessage());
     }
 }

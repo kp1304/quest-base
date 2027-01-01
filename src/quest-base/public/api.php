@@ -13,7 +13,7 @@ require __DIR__ . '/calendar.php';
 
 // Other websites cannot send this header, so they cannot act with your login.
 if (($_SERVER['HTTP_X_QUEST'] ?? '') !== '1') {
-    out(403, ['error' => 'Missing header']);
+    abort(403, 'Missing header');
 }
 
 $in = $_SERVER['REQUEST_METHOD'] === 'POST' ? body(262144) : [];
@@ -35,10 +35,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     out(200, (object) $items);
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    out(405, ['error' => 'Use GET or POST']);
+    abort(405, 'Use GET or POST');
 }
 
-nc_side(is_string($in['side'] ?? null) ? $in['side'] : '');
+side(text_in($in, 'side'));
 day_op($in);
 nc_op($in);
 clouds_op($in);
@@ -69,7 +69,7 @@ switch ($in['op'] ?? 'save') {
         if (preg_match('/\A[0-9a-f]{16}\z/', $which)) {
             if ($in['op'] === 'session_name') {
                 q('UPDATE sessions SET name = ? WHERE substr(token_hash, 1, 16) = ?', [
-                    mb_substr(trim(is_string($in['name'] ?? null) ? $in['name'] : ''), 0, 60),
+                    mb_substr(trim(text_in($in, 'name')), 0, 60),
                     $which,
                 ]);
             } elseif ($in['op'] === 'session_off') {
@@ -131,20 +131,15 @@ switch ($in['op'] ?? 'save') {
             'sick' => q(
                 "SELECT id, name, json_extract(health, '$.state') AS state FROM drives WHERE ignored = 0 AND health <> '' AND json_extract(health, '$.state') <> 'good'",
             ),
-            'standby' =>
-                json_decode(
-                    (string) @file_get_contents(
-                        dirname((string) (getenv('QUEST_DB') ?: '/data/quest.sqlite')) . '/standby.json',
-                    ),
-                    true,
-                ) ?:
-                null,
+            'standby' => json_decode((string) @file_get_contents(dirname(db_file()) . '/standby.json'), true) ?: null,
             'jobs' => q('SELECT id, host, model, label, status FROM jobs WHERE kind = \'\' ORDER BY id'),
         ]);
 
     case 'phone_key': // a new key for one phone; its old one stops working
         $host = (string) ($in['host'] ?? '');
-        preg_match('/\Aphone-[0-9a-f]{8}\z/', $host) || ($host = 'phone-' . bin2hex(random_bytes(4)));
+        if (!preg_match('/\Aphone-[0-9a-f]{8}\z/', $host)) {
+            $host = 'phone-' . bin2hex(random_bytes(4));
+        }
         $key = bin2hex(random_bytes(24));
         q(
             'INSERT INTO phones (host, token_hash, created_at, termux) VALUES (?, ?, ?, ?) ON CONFLICT(host) DO UPDATE SET token_hash = excluded.token_hash, created_at = excluded.created_at, termux = excluded.termux, seen_at = 0, asked_at = 0',
@@ -172,14 +167,16 @@ switch ($in['op'] ?? 'save') {
     case 'ask':
         foreach (['host', 'model', 'label', 'prompt'] as $k) {
             if (!is_string($in[$k] ?? null) || $in[$k] === '') {
-                out(422, ['error' => "Needs $k"]);
+                abort(422, "Needs $k");
             }
         }
-        ai_on() || out(422, ['error' => 'Your AI is switched off. You can switch it on under Settings']);
-        in_array($in['model'], ai_models($in['host']), true) ||
-            out(422, ['error' => 'That model is not on that computer']);
-        q("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('queued', 'running') AND kind = ''")[0]['n'] < 20 ||
-            out(422, ['error' => 'Your AI still has 20 tasks to do. Wait for those first']);
+        abort_unless(ai_on(), 422, 'Your AI is switched off. You can switch it on under Settings');
+        abort_unless(in_array($in['model'], ai_models($in['host']), true), 422, 'That model is not on that computer');
+        abort_unless(
+            q("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('queued', 'running') AND kind = ''")[0]['n'] < 20,
+            422,
+            'Your AI still has 20 tasks to do. Wait for those first',
+        );
         q('INSERT INTO jobs (host, model, label, request) VALUES (?, ?, ?, ?)', [
             $in['host'],
             $in['model'],
@@ -205,7 +202,7 @@ switch ($in['op'] ?? 'save') {
 
 $id = $in['id'] ?? null;
 if (!is_string($id) || !preg_match('/\A[\w-]{1,80}\z/', $id) || !array_key_exists('data', $in)) {
-    out(422, ['error' => 'Needs an id and data']);
+    abort(422, 'Needs an id and data');
 }
 if ($in['data'] === null) {
     q('DELETE FROM items WHERE id = ?', [$id]);
@@ -215,6 +212,6 @@ if ($in['data'] === null) {
 ) {
     save($id, $in['data']);
 } else {
-    out(422, ['error' => 'Unknown item type']);
+    abort(422, 'Unknown item type');
 }
 out(200, ['ok' => true]);

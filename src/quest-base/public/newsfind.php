@@ -13,17 +13,6 @@ const FIND_OPEN = 30; // this many wait for you: then it stops looking until you
 const FIND_TESTS = 12; // sites tested in one go
 const FIND_AT = 'https://cloud.feedly.com/v3/search/feeds?count=10&query=';
 
-/** state: 0 not tested, 1 works, 2 does not work or says nothing new, 3 you added it or do not want it. */
-function find_tables(PDO $pdo): void
-{
-    $pdo->exec(
-        'CREATE TABLE IF NOT EXISTS news_topics (side TEXT NOT NULL, topic TEXT NOT NULL, at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (side, topic)) WITHOUT ROWID',
-    );
-    $pdo->exec(
-        "CREATE TABLE IF NOT EXISTS news_sites (id INTEGER PRIMARY KEY, side TEXT NOT NULL, url TEXT NOT NULL, name TEXT NOT NULL, topic TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', titles TEXT NOT NULL DEFAULT '', state INTEGER NOT NULL DEFAULT 0, score INTEGER NOT NULL DEFAULT -1, tries INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, UNIQUE (side, url))",
-    );
-}
-
 /** "linux (ubuntu, fedora), steam" is four subjects. */
 function find_topics(string $likes): array
 {
@@ -42,7 +31,9 @@ function find_topics(string $likes): array
             " .'-",
         );
         $t = ['poe' => 'path of exile', 'poe2' => 'path of exile 2', 'poe 2' => 'path of exile 2'][$t] ?? $t; // what sites call it
-        mb_strlen($t) > 1 && mb_strlen($t) <= 60 && ($list[$t] = true);
+        if (mb_strlen($t) > 1 && mb_strlen($t) <= 60) {
+            $list[$t] = true;
+        }
     }
     return array_slice(array_map('strval', array_keys($list)), 0, 30);
 }
@@ -88,8 +79,9 @@ function find_sync(string $side): void
     q("DELETE FROM news_sites WHERE side = ? AND state <> 3 AND topic NOT IN ($marks)", [$side, ...$topics]);
     q('UPDATE news_sites SET score = -1, tries = 0 WHERE side = ? AND state = 1', [$side]);
     foreach (q('SELECT id, url, name, about, titles FROM news_sites WHERE side = ? AND state < 2', [$side]) as $s) {
-        news_blocked($side, "{$s['name']} {$s['about']} {$s['titles']}", $s['url']) &&
+        if (news_blocked($side, "{$s['name']} {$s['about']} {$s['titles']}", $s['url'])) {
             q('UPDATE news_sites SET state = 2 WHERE id = ?', [$s['id']]);
+        }
     }
 }
 
@@ -169,7 +161,9 @@ function find_step(): void
 function find_search(string $side, string $topic): void
 {
     $found = json_decode(web_get(FIND_AT . rawurlencode($topic))[0], true);
-    is_array($found['results'] ?? null) || throw new RuntimeException('The search did not answer');
+    if (!is_array($found['results'] ?? null)) {
+        throw new RuntimeException('The search did not answer');
+    }
     $n = 0;
     foreach ($found['results'] as $r) {
         $url = is_string($r['feedId'] ?? null) ? (string) preg_replace('~\Afeed/~', '', $r['feedId']) : '';
@@ -265,7 +259,8 @@ function find_result(array $job, ?string $content): void
         return;
     }
     foreach (ai_rows($job, $content) as $id => $x) {
-        in_array($x['match'] ?? null, [0, 1, 2], true) &&
+        if (in_array($x['match'] ?? null, [0, 1, 2], true)) {
             q('UPDATE news_sites SET score = ? WHERE id = ?', [$x['match'], $id]);
+        }
     }
 }
