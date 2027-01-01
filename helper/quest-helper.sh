@@ -12,13 +12,14 @@
 #   ssh status|skip NAME|forget|auto|auto off   how far that is, leave one out, delete the old key, renew every year
 #   ai on|off   whether this computer may do AI work for the website; off always wins
 #   ai game NAME, ai heat DEGREES   a program that counts as a game, and how hot it may get
+#   phone show|scan|off   on an Android phone, in Termux: what a scan sends, send one now, or stop sending
 #   uninstall   stop and remove the helper
 # It calls out to your website and opens no ports. It lists Ollama
 # models, passes AI tasks to Ollama on this computer, and sends a scan. After "activity on"
 # it also sends app time, and after "files add" or "files auto" a list of file names and the health of its disks. It cannot run commands for the website. With --updates it keeps itself up to date from that GitHub
 # repository, never from the website. It never sends private SSH keys, and for cron
 # jobs it reads the schedule and program name only.
-VER=17
+VER=18
 set -u
 export LC_ALL=C
 OLLAMA=${OLLAMA_URL:-http://127.0.0.1:11434}
@@ -51,8 +52,16 @@ waiting() {
   printf '%s\n' "$list" | sort -k2,2 -k1,1 | awk -v r=$reboot 'NF==2{gsub(/[^A-Za-z0-9.+_:-]/,"",$1);n++;if($2=="!")m++;if(n<=60)l=l (l?",":"") "\"" $1 "\""} END{printf "{\"all\":%d,\"important\":%d,\"reboot\":%s,\"names\":[%s]}",n,m,r,l}'
 }
 
+pub_keys() { # the public SSH keys here, each named after its file with $1 in front
+  keys=""
+  for f in "$HOME"/.ssh/*.pub; do
+    [ -f "$f" ] || continue; IFS= read -r l < "$f" || [ -n "$l" ] || continue
+    case $l in ssh-*|ecdsa-*|sk-*) keys="$keys${keys:+,}{\"name\":$(q "$1$(basename "$f" .pub)"),\"pub\":$(q "$l")}";; esac
+  done
+}
+
 scan() {
-svcs=""; keys=""; model=""; sticks=""; gpus=""; disks=""; vols=""; screens=""; bat="null"; slots=0; most=0; bmaker=""; bmodel=""; bios=""; cores=0; threads=0
+svcs=""; model=""; sticks=""; gpus=""; disks=""; vols=""; screens=""; bat="null"; slots=0; most=0; bmaker=""; bmodel=""; bios=""; cores=0; threads=0
 if [ "$(uname)" = Darwin ]; then
   model=$(sysctl -n hw.model); cpu=$(sysctl -n machdep.cpu.brand_string); ram=$(gb "$(sysctl -n hw.memsize)")
   gpu=$(system_profiler SPDisplaysDataType 2>/dev/null | awk -F': ' '/Chipset Model/{printf "%s%s",s,$2;s=", "}')
@@ -172,10 +181,7 @@ while IFS='|' read -r when n; do [ -n "$n" ] && svc "$n" cron running "$when"; d
 for a in steam:game sunshine:game ollama:system cloudflared:system; do case "$svcs" in *"\"name\":\"${a%%:*}\""*) continue;; esac; up "${a%%:*}" && svc "${a%%:*}" "${a##*:}" running; done
 [ "$(uname)" = Darwin ] && up steam_osx && svc steam game running
 
-for f in "$HOME"/.ssh/*.pub; do
-  [ -f "$f" ] || continue; IFS= read -r l < "$f" || [ -n "$l" ] || continue
-  case $l in ssh-*|ecdsa-*|sk-*) keys="$keys${keys:+,}{\"name\":$(q "$host $(basename "$f" .pub)"),\"pub\":$(q "$l")}";; esac
-done
+pub_keys "$host "
 
 json="{\"scan\":1,\"host\":$(q "$host"),\"addr\":$(q "$(my_address)"),\"kind\":\"$kind\",\"spec\":{\"model\":$(q "$model"),\"cpu\":$(q "$cpu"),\"ram\":$(q "$ram"),\"gpu\":$(q "$gpu"),\"disk\":$(q "$disk"),\"os\":$(q "$os")},\"hw\":{\"board\":{\"maker\":$(q "$bmaker"),\"model\":$(q "$bmodel"),\"bios\":$(q "$bios")},\"cpu\":{\"name\":$(q "${cpu%%, *}"),\"cores\":$(num "$cores"),\"threads\":$(num "$threads")},\"ram\":{\"slots\":$(num "$slots"),\"max\":$(num "$most"),\"sticks\":[$sticks]},\"gpus\":[$gpus],\"disks\":[$disks],\"vols\":[$vols],\"screens\":[$screens],\"battery\":${bat:-null}},\"updates\":$(waiting),\"services\":[$svcs],\"keys\":[$keys]}"
 printf '%s\n' "$json"
@@ -416,12 +422,13 @@ ssh_auto() { # once a day, from the helper itself
   if [ -f "$key.old" ]; then ssh_forget >/dev/null || return 0; fi
   ssh_renew auto
 }
-# Termux on Android runs nothing in the background by itself, so there it looks each time you open Termux.
+# Termux on Android runs nothing in the background by itself, so there it starts each time you open Termux.
 in_termux() { case ${PREFIX:-} in */com.termux/*) return 0;; esac; return 1; }
-termux_hook() { # on|off
+termux_hook() { # one line in the settings of your shell, for as long as there is something to do
+  [ -f "$conf/ssh-auto" ] || [ -s "$conf/phone-key" ] && set -- on || set -- off
   for f in "$HOME/.bashrc" "$HOME/.zshrc"; do
     [ -f "$f" ] || { [ "$1" = on ] && [ "$f" = "$HOME/.bashrc" ]; } || continue
-    { grep -v '# quest-base$' "$f" 2>/dev/null; [ "$1" = off ] || echo "(bash '$app' ssh check </dev/null >/dev/null 2>&1 &) # quest-base"; } > "$f.quest"; cat "$f.quest" > "$f"; rm -f "$f.quest"
+    { grep -v '# quest-base$' "$f" 2>/dev/null; [ "$1" = off ] || echo "(bash '$app' termux \$\$ </dev/null >/dev/null 2>&1 &) # quest-base"; } > "$f.quest"; cat "$f.quest" > "$f"; rm -f "$f.quest"
   done
 }
 ssh_check() { # at most once an hour, and never twice at the same time
@@ -429,15 +436,63 @@ ssh_check() { # at most once an hour, and never twice at the same time
   rm -f "$conf/ssh-checked"; (set -C; : > "$conf/ssh-checked") 2>/dev/null || return 0
   ssh_finish; ssh_auto
 }
+keep_here() { mkdir -p "$(dirname "$app")"; [ "$src" -ef "$app" ] || { cat "$src" > "$app.new" && mv -f "$app.new" "$app"; }; }
+
+# An Android phone, in Termux. It sends its model, Android version, memory, storage and public SSH keys, and
+# nothing else. The website cannot start anything here: this asks once a minute whether a scan is wanted.
+phone_json() { # KEY, or nothing to only look
+  prop() { v=$(getprop "$1" 2>/dev/null || /system/bin/getprop "$1" 2>/dev/null); printf %s "$v"; }
+  code=$(prop ro.product.model); maker=$(prop ro.product.manufacturer); model=""
+  # Some makers also keep the name it is sold under. Samsung does not.
+  for p in ro.product.marketname ro.config.marketing_name ro.vendor.oplus.market.name ro.vivo.market.name; do [ -n "$model" ] || model=$(prop $p); done
+  if [ -z "$model" ]; then model=$code; case $(printf %s "$code" | tr 'A-Z' 'a-z') in "$(printf %s "$maker" | tr 'A-Z' 'a-z')"*) ;; *) model="$maker $code";; esac; fi
+  # Android keeps some memory and storage to itself, so both are rounded up to the size they are sold in.
+  ram=$(awk '/^MemTotal/{g=$2/1048576; n=split("1 2 3 4 6 8 10 12 16 18 24 32",s," "); for(i=1;i<n&&s[i]<g;i++); print s[i]" GB"}' /proc/meminfo 2>/dev/null)
+  # An older Android counts in blocks of 512, whatever it is asked.
+  disk=$(df -kP "$HOME" 2>/dev/null | awk 'NR==1{u=/512-/?512:1024} NR==2&&$2>0{g=$2*u/1e9; n=split("8 16 32 64 128 256 512 1024 2048",s," "); for(i=1;i<n&&s[i]<g;i++); print (s[i]>1000?s[i]/1024" TB":s[i]" GB")", "int($4*u/1e9)" GB free"}')
+  pub_keys ""
+  printf '{"key":%s,"model":%s,"code":%s,"system":%s,"patch":%s,"ram":%s,"disk":%s,"keys":[%s]}\n' "$(q "${1:-}")" "$(q "$model")" "$(q "$code")" \
+    "$(q "$(prop ro.build.version.release)")" "$(q "$(prop ro.build.version.security_patch)")" "$(q "$ram")" "$(q "$disk")" "$keys"
+}
+phone_call() { curl -sS -K "$conf/phone-curl" --max-time 30 -H 'Content-Type: application/json' --data-binary @- "$(cat "$conf/phone-url")/agent.php?do=$1" 2>&1; }
+phone_send() { said=$(phone_json "$(cat "$conf/phone-key")" | phone_call phone); case $said in *'"ok"'*) return 0;; esac; return 1; }
+phone_forget() { rm -f "$conf"/phone-*; termux_hook; }
+phone_connect() { # [--updates OWNER/REPO] URL KEY [CF_ID CF_SECRET]
+  in_termux || { echo "This is for an Android phone, in the Termux app. Nothing was changed."; exit 1; }
+  repo=""; [ "${1:-}" != --updates ] || { repo=${2:-}; shift 2 || exit 1; }
+  [ $# -ge 2 ] && printf %s "$2" | grep -qxE '[0-9a-f]{48}' || { echo "Copy the full command from the website."; exit 1; }
+  umask 077; mkdir -p "$conf" && keep_here || exit 1
+  [ $# -lt 4 ] && : > "$conf/phone-curl" || printf 'header = "CF-Access-Client-Id: %s"\nheader = "CF-Access-Client-Secret: %s"\n' "$3" "$4" > "$conf/phone-curl"
+  printf %s "${1%/}" > "$conf/phone-url"; printf %s "$2" > "$conf/phone-key"
+  if printf %s "$repo" | grep -qxE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+'; then printf %s "$repo" > "$conf/repo"; fi
+  if ! phone_send; then phone_forget; echo "Could not connect: $(printf %s "${said:-no answer from $1}" | head -c 300)"; exit 1; fi
+  termux_hook; (bash "$app" termux "$PPID" </dev/null >/dev/null 2>&1 &)
+  echo "Done. Quest base has the first scan of this phone. It sends a new one every day that Termux is open."
+}
+termux_watch() { # PID of the shell that was opened: this stops when that closes
+  ( ssh_check ); upd=0
+  while [ -s "$conf/phone-key" ] && kill -0 "$1" 2>/dev/null; do
+    now=$(date +%s)
+    if [ $((now - upd)) -ge 21600 ]; then upd=$now; self_update termux "$1"; fi
+    # With more than one window open, only one of them asks.
+    if [ $((now - $(num "$(cat "$conf/phone-asked" 2>/dev/null)"))) -ge 50 ]; then
+      echo "$now" > "$conf/phone-asked"
+      case $(printf '{"key":"%s"}' "$(cat "$conf/phone-key")" | phone_call phone_due) in
+        *'"due":true'*) phone_send;; *'phone was disconnected'*) phone_forget; return;; esac
+    fi
+    sleep 60
+  done
+}
 
 # Fetches a newer helper from GitHub and switches to it.
 RAW=https://raw.githubusercontent.com
-self_update() {
+self_update() { # what to go on with after that; "run" when nothing is said
+  [ $# -gt 0 ] || set -- run
   [ -r "$conf/repo" ] || return 0
   from="$RAW/$(cat "$conf/repo")/main/helper"
   new=$(curl -fsS --max-time 20 "$from/VERSION" 2>/dev/null | tr -cd 0-9 | head -c 6); [ -n "$new" ] && [ "$new" -gt "$VER" ] || return 0
   if curl -fsS --max-time 60 "$from/quest-helper.sh" -o "$app.new" 2>/dev/null && bash -n "$app.new" 2>/dev/null && grep -qx "VER=$new" "$app.new"; then
-    chmod 700 "$app.new"; mv -f "$app.new" "$app"; echo "Updated from version $VER to $new."; rm -rf "$work"; exec /bin/bash "$app" run
+    chmod 700 "$app.new"; mv -f "$app.new" "$app"; echo "Updated from version $VER to $new."; rm -rf "${work:-}"; exec "${BASH:-/bin/bash}" "$app" "$@"
   fi
   rm -f "$app.new"
 }
@@ -736,7 +791,7 @@ src=${BASH_SOURCE[0]}
 case ${1:-} in
   install) shift; [ $# -ge 2 ] || { echo "Copy the full command from the website."; exit 1; }; install_helper "$@";;
   run) run;;
-  show) scan;;
+  show) if in_termux; then phone_json; else scan; fi;;
   copy) json=$(scan)
     for c in pbcopy wl-copy "xclip -selection clipboard" clip.exe; do
       if command -v ${c%% *} >/dev/null 2>&1 && printf %s "$json" | $c 2>/dev/null; then echo "Copied. Paste it under Import a scan."; exit; fi; done
@@ -754,11 +809,20 @@ case ${1:-} in
     case $what in
       renew) ssh_renew "" "$@";; finish) ssh_finish; ssh_status;; check) ssh_check;; status) ssh_status;; forget) ssh_forget;;
       skip) if [ -s "$todo" ]; then grep -vxF "${1:-}" "$todo" > "$todo.new"; mv -f "$todo.new" "$todo"; fi; ssh_status;;
-      auto) if [ "${1:-}" = off ]; then rm -f "$conf/ssh-auto"; ! in_termux || termux_hook off; echo "Your key is no longer renewed by itself."
-        elif in_termux; then touch "$conf/ssh-auto"; mkdir -p "$(dirname "$app")"; [ "$src" -ef "$app" ] || { cat "$src" > "$app.new" && mv -f "$app.new" "$app"; } || exit 1
-          termux_hook on; echo "Your key is renewed by itself when it is a year old. It looks each time you open Termux."
+      auto) if [ "${1:-}" = off ]; then rm -f "$conf/ssh-auto"; ! in_termux || termux_hook; echo "Your key is no longer renewed by itself."
+        elif in_termux; then touch "$conf/ssh-auto"; keep_here || exit 1
+          termux_hook; echo "Your key is renewed by itself when it is a year old. It looks each time you open Termux."
         else touch "$conf/ssh-auto"; echo "Your key is renewed by itself when it is a year old, while this helper runs."; fi;;
       *) echo "Use: ssh renew, ssh status, ssh skip NAME, ssh forget, ssh auto, or ssh auto off"; exit 1;; esac;;
+  termux) termux_watch "${2:-0}";;
+  phone) shift; what=${1:-}; [ $# -eq 0 ] || shift
+    case $what in
+      connect) phone_connect "$@";;
+      show) phone_json;;
+      scan) [ -s "$conf/phone-key" ] || { echo "Connect this phone first: open it under Gear on the website."; exit 1; }
+        phone_send && echo "Quest base has the new scan." || { echo "Could not send it: $(printf %s "$said" | head -c 300)"; exit 1; };;
+      off) phone_forget; echo "This phone no longer sends anything. Also press Disconnect on the website.";;
+      *) echo "Use: phone show, phone scan, or phone off"; exit 1;; esac;;
   ai) [ -d "$conf" ] || { echo "Connect this computer to the website first."; exit 1; }
     case ${2:-} in
       off) : > "$conf/ai-off"; echo "This computer no longer does any AI work for the website, whatever the website asks.";;
@@ -767,7 +831,7 @@ case ${1:-} in
       heat) case ${3:-} in [6-9][0-9]|10[0-5]) echo "$3" > "$conf/ai-heat"; echo "AI now stops at $3 degrees. It is $(heat) now.";; *) echo "Give a number from 60 to 105. Now: $(heat) degrees, and AI stops at $(cat "$conf/ai-heat" 2>/dev/null || echo 85).";; esac;;
       *) [ -f "$conf/ai-off" ] && echo "AI work is off on this computer." || echo "AI work is on for this computer."; ai_open && echo "Other devices can reach Ollama here. To close that, remove OLLAMA_HOST from its settings and start it again."; h=$(heat); [ -n "$h" ] && echo "It is $h degrees now, and AI stops at $(cat "$conf/ai-heat" 2>/dev/null || echo 85)." || echo "Its temperature cannot be read here."; echo "Use: ai on, ai off, ai game NAME, or ai heat DEGREES";; esac;;
   health) health_all | awk -F'\t' 'BEGIN{print "state, degrees, hours, damaged sectors, wear, disk"} {print $2", "$3", "$4", "$5", "$6", "$7;n++} END{if(!n)print "No disk here says anything about its health."}';;
-  uninstall) [ ! -f "$conf/ssh" ] || ssh_remove; ! in_termux || termux_hook off; stop; rm -rf "$conf" "$(dirname "$app")"; rm -f "$unit" "$plist"; echo "Removed. Also press Disconnect on the website.";;
+  uninstall) [ ! -f "$conf/ssh" ] || ssh_remove; rm -f "$conf/ssh-auto" "$conf"/phone-*; if in_termux; then termux_hook; else stop; fi; rm -rf "$conf" "$(dirname "$app")"; rm -f "$unit" "$plist"; echo "Removed. Also press Disconnect on the website.";;
   files) [ -r "$conf/curl" ] || { echo "Connect this computer to the website first."; exit 1; }
     case ${2:-} in
       add) files_add "${3:-}" "${4:-}";;
@@ -776,5 +840,5 @@ case ${1:-} in
         else touch "$conf/files-auto"; files_now; echo "From now on every drive you plug in here is listed by itself. This first time can take a few minutes."; files_find loud; rm -f "$conf/health-sent"; files_due; echo "Done. It is on the website under Drives."; fi;;
       list) [ -s "$conf/files" ] && cut -f4 "$conf/files" || echo "No folder is listed yet.";;
       *) echo "Use: files auto, files add FOLDER [NAME], files list, or files off FOLDER"; exit 1;; esac;;
-  *) sed -n '2,20p' "$src";;
+  *) sed -n '2,21p' "$src";;
 esac

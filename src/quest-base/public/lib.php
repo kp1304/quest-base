@@ -168,8 +168,13 @@ function db(): PDO
     $pdo->exec('CREATE TABLE IF NOT EXISTS login_tries (ip TEXT NOT NULL, at INTEGER NOT NULL)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, site TEXT NOT NULL, name TEXT NOT NULL, public_key TEXT NOT NULL, counter INTEGER NOT NULL, created_at INTEGER NOT NULL, used_at INTEGER NOT NULL)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS used_challenges (hash TEXT PRIMARY KEY, until INTEGER NOT NULL)');
-    // A phone's key can only send that phone's model and system. Only its hash is kept.
+    // A phone's key can only send a scan of that phone. Only its hash is kept. An iPhone sends its model and system;
+    // with termux it is an Android phone, which also sends its memory, storage and public SSH keys.
     $pdo->exec('CREATE TABLE IF NOT EXISTS phones (host TEXT PRIMARY KEY, token_hash TEXT NOT NULL, created_at INTEGER NOT NULL, seen_at INTEGER NOT NULL DEFAULT 0)');
+    $cols = array_column($pdo->query('PRAGMA table_info(phones)')->fetchAll(), 'name');
+    foreach (['termux', 'asked_at'] as $c) {
+        in_array($c, $cols, true) || $pdo->exec("ALTER TABLE phones ADD COLUMN $c INTEGER NOT NULL DEFAULT 0");
+    }
     // A tracker is a phone that reports where it is. Its history stays after it is disconnected.
     $pdo->exec("CREATE TABLE IF NOT EXISTS trackers (id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash TEXT NOT NULL, paused INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, seen_at INTEGER NOT NULL DEFAULT 0)");
     // The phone in Gear it belongs to.
@@ -212,6 +217,14 @@ function save(string $id, array $data): void
 {
     q('INSERT INTO items VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at',
         [$id, json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), gmdate('c')]);
+}
+
+/** What a command that connects a computer or phone needs to get here, and where its updates come from. */
+function for_command(): array
+{
+    $clean = fn (string $k) => preg_replace('/[^\w.\-]/', '', (string) getenv($k));
+    $repo = (string) getenv('QUEST_REPO');
+    return ['updates' => preg_match('~\A[\w.-]+/[\w.-]+\z~', $repo) ? $repo : '', 'cfId' => $clean('CF_SERVICE_ID'), 'cfSecret' => $clean('CF_SERVICE_SECRET')];
 }
 
 function body(int $max): array

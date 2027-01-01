@@ -1,4 +1,4 @@
-// A scan is what a computer's helper (or an iPhone shortcut) reports about itself.
+// A scan is what a computer's helper (or a phone) reports about itself.
 import type { Edit } from './ai'
 import type { Items, Row } from './model'
 import { clean, hash, today, uid } from './model'
@@ -21,7 +21,7 @@ export const scanEdits = (items: Items, j: any, gear: string): Edit[] => {
   const old: any = items[gear] || {}, id = items[gear] ? gear : uid(), seen = new Set<string>()
   const ed: Edit[] = [[id, clean('asset', { name: old.name || j.host, kind: old.kind || j.kind, host: String(j.host).toLowerCase(), spec: { ...old.spec, ...j.spec }, hw: j.hw || old.hw, updates: 'updates' in j ? j.updates : old.updates, addr: j.addr || old.addr, scanned: today() }, old)]]
   for (const k of (Array.isArray(j.keys) ? j.keys : []).slice(0, 50)) {
-    const n = clean('key', { name: k.name, pub: k.pub, asset: id })
+    const n = clean('key', { name: j.kind === 'phone' ? `${old.name || 'Phone'} ${String(k.name).replace(/^id_/, '')}` : k.name, pub: k.pub, asset: id })
     if (!n.pub) continue
     const body = n.pub.split(' ').slice(0, 2).join(' ')
     const known = all(items, 'key'), note = (p: string) => p.split(' ').slice(2).join(' ')

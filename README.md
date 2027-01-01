@@ -58,11 +58,13 @@ Nothing the AI fills in is saved until you have checked it. Quest base shows eac
 
 ### The dashboard
 
-**Base** goes from urgent to just there.
+**Base** puts what is most urgent on top.
 
-- **Needs you** has everything that waits for you, each thing once: what is overdue or due this week, then computers and drives, then the rest of the month. Things from the other side have a label. Long lists are cut off with a count, but what you are being reminded of always shows.
-- Next to it are your main quest and the other quests, daily ones first, and the news picked for you. On a phone they come below each other in that order.
-- **Your things**, the shelves with your gear, are at the bottom.
+- **Needs you** has everything that waits for you, each thing once. **Now** is what no longer works, is overdue, or is due today or tomorrow. Then come this week and later this month. Other quests with a date this week are here too. Things from the other side have a label. Long lists are cut off with a count, but what you are being reminded of always shows.
+- **Quests** has your main quest and the others by kind, the first date on top. **News for you** has the news picked for you.
+- These three change places by themselves. **Needs you** is first while something is due this week, your quests go first when nothing is, and news moves up when it has a warning about something you use.
+- **Your things**, the shelves with your gear, are always at the bottom.
+- Press a title to fold that part. It then says in one line what is inside. This is remembered on each device.
 
 ### What runs where
 
@@ -84,9 +86,16 @@ Updates are counted by the helper once a day, from what the computer already kno
 
 ### Phones
 
-Phones cannot run the helper. On the phone, sign in, press **+**, then **Phone**. The browser fills in what it knows. After a system update, press **Update this phone** on the Gear page.
+On the phone, sign in, press **+**, then **Phone**. The browser fills in what it knows. After a system update, press **Update this phone** on the Gear page.
 
 An iPhone can also report its model and iOS version every day. Open the phone in Gear and press **Daily iPhone updates** for the steps. Its key can only send those two things, and **Disconnect** makes it useless at once.
+
+An Android phone can be scanned through the [Termux](https://f-droid.org/packages/com.termux/) app. Open the phone in Gear, press **Scan through Termux**, and paste the command there on the phone itself. After that, **Scan now** works as it does for a computer.
+
+- It sends the model, the Android version with the date of its security update, memory, storage and the public SSH keys in Termux. See it with `bash ~/.local/share/quest-helper/quest-helper.sh phone show`. Nothing else is sent, and the website cannot run anything on the phone.
+- It scans once a day, and within a minute after **Scan now**, but only while Termux is open: Android stops programs in the background. `phone scan`, in place of `phone show`, sends one at once.
+- Memory and storage are rounded up to the size phones are sold in, because Android keeps a part to itself. A maker's code, such as SM-S911B, goes behind the name you gave the model.
+- Its key can only send scans of that phone. **Disconnect** makes it useless at once, and `phone off` stops it on the phone.
 
 ### My day
 
@@ -253,9 +262,16 @@ Everything with a date is on one page: licences, domains, rented servers, mainte
 
 ### SSH between your devices
 
-Fill in the **SSH address** of each computer or server in Gear, then open **SSH keys** and press **Connect devices**. Choose a device and who may connect to it, and paste the command there. The website only writes the command. It never runs it, and never sees a private key.
+Open **SSH keys** and press **Connect devices**. Choose a device and one of its two roles. Each has its own command to paste there, and doing one never changes the other:
 
-On Linux and Mac it keeps a list between two `# quest-base` lines in `~/.ssh/authorized_keys`, and short names in `~/.ssh/quest-base.conf`, so `ssh nova` works. The file from before is kept as `authorized_keys.before-quest`. On Windows it only writes the short names.
+- **As host**: others log in to it. Tick who may, and paste the command. A server that only gets visitors needs nothing else, also no key of its own. Linux, Mac and Android.
+- **As client**: it logs in to others. It needs an SSH key, and the **SSH address** of each device it goes to. The command saves short names, so `ssh nova` works. It gives no access by itself: the other device has to allow it as host.
+
+**Android phones** work through the Termux app, in both roles. Open the page on the phone, so you can paste there. As client, the first command makes a key and shows its public line, which you paste back into the page. As host, it installs OpenSSH, lets the ticked devices in and starts `sshd` on port 8022. Start `sshd` again when Android has stopped Termux. An iPhone cannot do this.
+
+The website only writes the command. It never runs it, and never sees a private key.
+
+As host it keeps a list between two `# quest-base` lines in `~/.ssh/authorized_keys`. Pasting again replaces only that list, and the file from before is kept as `authorized_keys.before-quest`. As client it keeps the names in `~/.ssh/quest-base.conf`.
 
 ### A new SSH key every year
 
@@ -270,7 +286,7 @@ A key is worth changing now and then: if someone ever copied it, the copy stops 
 - The old key stays as `id_ed25519.old`, and SSH offers both, so a place it does not know about keeps working. Add the new key to GitHub yourself. After a few days, `ssh forget` deletes the old one.
 - Computers you connect into can run Linux, macOS, Windows (with its OpenSSH server) or Termux. Put your key there once yourself; from then on it is renewed. On Windows it looks in both lists: `administrators_authorized_keys` and the one in your user folder.
 - Keys with a passphrase are left alone.
-- **Termux on Android** can renew its own key too, without connecting it to the website. It looks each time you open Termux, because Android stops programs in the background. Every server needs a `Host` name in `~/.ssh/config` there. Run this again for a newer version:
+- **Termux on Android** can renew its own key too, without connecting it to the website. It looks when you open Termux, and every hour after that if the phone also scans through Termux. Every server needs a `Host` name in `~/.ssh/config` there. Run this again for a newer version:
 
       curl -fsSL https://raw.githubusercontent.com/kp1304/quest-base/main/helper/quest-helper.sh -o quest-helper.sh
       bash quest-helper.sh ssh auto

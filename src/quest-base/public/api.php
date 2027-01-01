@@ -91,9 +91,7 @@ switch ($in['op'] ?? 'save') {
         $code = bin2hex(random_bytes(12));
         q('DELETE FROM pair_codes WHERE expires_at < ?', [time()]);
         q('INSERT INTO pair_codes VALUES (?, ?)', [hash('sha256', $code), time() + 900]);
-        $clean = fn (string $k) => preg_replace('/[^\w.\-]/', '', (string) getenv($k));
-        $repo = (string) getenv('QUEST_REPO');
-        out(200, ['now' => time(), 'updates' => preg_match('~\A[\w.-]+/[\w.-]+\z~', $repo) ? $repo : '', 'code' => $code, 'cfId' => $clean('CF_SERVICE_ID'), 'cfSecret' => $clean('CF_SERVICE_SECRET')]);
+        out(200, ['now' => time(), 'code' => $code] + for_command());
 
     case 'status':
         nc_backup_when_due();
@@ -108,14 +106,18 @@ switch ($in['op'] ?? 'save') {
             'paired' => (int) $h['paired_at'],
             'online' => $h['seen_at'] > time() - 90 || in_array($h['host'], $busy, true),
         ], q('SELECT * FROM helpers ORDER BY host'));
-        out(200, ['contacts_due' => contacts_due(), 'version' => (int) @file_get_contents(__DIR__ . '/../VERSION'), 'passkeys' => count(passkeys()), 'helpers' => $helpers, 'phones' => q('SELECT host, seen_at AS seen FROM phones'), 'sick' => q("SELECT id, name, json_extract(health, '$.state') AS state FROM drives WHERE ignored = 0 AND health <> '' AND json_extract(health, '$.state') <> 'good'"), 'standby' => json_decode((string) @file_get_contents(dirname((string) (getenv('QUEST_DB') ?: '/data/quest.sqlite')) . '/standby.json'), true) ?: null, 'jobs' => q('SELECT id, host, model, label, status FROM jobs WHERE kind = \'\' ORDER BY id')]);
+        out(200, ['contacts_due' => contacts_due(), 'version' => (int) @file_get_contents(__DIR__ . '/../VERSION'), 'passkeys' => count(passkeys()), 'helpers' => $helpers, 'phones' => q('SELECT host, seen_at AS seen, termux, asked_at AS asked FROM phones'), 'sick' => q("SELECT id, name, json_extract(health, '$.state') AS state FROM drives WHERE ignored = 0 AND health <> '' AND json_extract(health, '$.state') <> 'good'"), 'standby' => json_decode((string) @file_get_contents(dirname((string) (getenv('QUEST_DB') ?: '/data/quest.sqlite')) . '/standby.json'), true) ?: null, 'jobs' => q('SELECT id, host, model, label, status FROM jobs WHERE kind = \'\' ORDER BY id')]);
 
     case 'phone_key': // a new key for one phone; its old one stops working
         $host = (string) ($in['host'] ?? '');
         preg_match('/\Aphone-[0-9a-f]{8}\z/', $host) || $host = 'phone-' . bin2hex(random_bytes(4));
         $key = bin2hex(random_bytes(24));
-        q('INSERT INTO phones (host, token_hash, created_at) VALUES (?, ?, ?) ON CONFLICT(host) DO UPDATE SET token_hash = excluded.token_hash, created_at = excluded.created_at, seen_at = 0', [$host, hash('sha256', $key), time()]);
-        out(200, ['host' => $host, 'key' => $key]);
+        q('INSERT INTO phones (host, token_hash, created_at, termux) VALUES (?, ?, ?, ?) ON CONFLICT(host) DO UPDATE SET token_hash = excluded.token_hash, created_at = excluded.created_at, termux = excluded.termux, seen_at = 0, asked_at = 0', [$host, hash('sha256', $key), time(), (int) (($in['termux'] ?? false) === true)]);
+        out(200, ['host' => $host, 'key' => $key] + for_command());
+
+    case 'phone_scan': // the phone asks for this itself, while Termux is open there
+        q('UPDATE phones SET asked_at = ? WHERE host = ? AND termux = 1', [time(), (string) ($in['host'] ?? '')]);
+        out(200, ['ok' => true]);
 
     case 'phone_off':
         q('DELETE FROM phones WHERE host = ?', [(string) ($in['host'] ?? '')]);

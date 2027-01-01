@@ -16,15 +16,17 @@ import { readScan, scanEdits } from './scans'
 import { closeDialog, openDialog, ui } from './ui'
 
 export interface Helper { host: string, models: string[], seen: number, version: number, paired: number, online: boolean, hold?: string }
+/** A phone that may report about itself: an iPhone through a shortcut, an Android phone through Termux. */
+export interface Phone { host: string, seen: number, termux: number, asked: number }
 export interface Job { id: number, host: string, label: string, status: string }
 export interface ModelGroup { label: string, models: { value: string, name: string }[] }
 
 const LS = 'quest-base-v1'
-export const HELPER_VERSION = 17
+export const HELPER_VERSION = 18
 export const app = reactive({
   mode: '' as '' | 'server' | 'claude' | 'browser', ready: false, problem: '',
   signedOut: false, hasPasskeys: false, passkeys: -1,
-  items: {} as Items, helpers: [] as Helper[], phones: [] as { host: string, seen: number }[], sick: [] as { id: string, name: string, state: string }[], standby: null as null | { good: number, error: string }, jobs: [] as Job[],
+  items: {} as Items, helpers: [] as Helper[], phones: [] as Phone[], sick: [] as { id: string, name: string, state: string }[], standby: null as null | { good: number, error: string }, jobs: [] as Job[],
   review: null as { id: number, label: string, message: string, entries: Entry[] } | null,
   models: [] as ModelGroup[], model: '', noModel: 'No AI computer connected', busy: false, followed: 0,
 })
@@ -285,6 +287,16 @@ export const sync = async () => {
   }
   finally { asking = false }
 }
+export const phoneOf = (v?: any) => v?.host ? app.phones.find(p => p.host === v.host) : undefined
+/** A new key for one phone in Gear. Its scans go to that phone, so it is never added twice. */
+export const connectPhone = async (id: string, termux = false) => {
+  const v = app.items[id], j = await api({ op: 'phone_key', host: v.host, termux })
+  if (v.host !== j.host) change([[id, { ...v, host: j.host }]])
+  app.phones = [...app.phones.filter(x => x.host !== j.host), { host: j.host, seen: 0, termux: +termux, asked: 0 }]
+  return j
+}
+export const disconnectPhone = async (host: string) => { await api({ op: 'phone_off', host }); app.phones = app.phones.filter(x => x.host !== host); say('That phone can no longer send updates.') }
+export const scanPhone = async (v: any) => { await api({ op: 'phone_scan', host: v.host }); say(`Asked for a new scan. It arrives within a minute while Termux is open on ${v.name}. Otherwise, open Termux there.`); sync().catch(() => {}) }
 /** Known machines update on their own. A new one waits until somebody says which gear it is. */
 const known = new Set<string>()
 const inbox = () => {

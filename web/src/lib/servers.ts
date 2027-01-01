@@ -25,7 +25,7 @@ const silentOf = (g?: any) => g?.host ? app.helpers.find(h => h.host === g.host 
 /** Was this service found on a machine that does not answer now? */
 export const isSilent = (s: Item) => !!s.auto && !!silentOf(app.items[s.asset])
 /** A server is meant to be on all the time. A computer that is off is just off. */
-const offline = (g: any) => { const h = g.kind === 'server' && silentOf(g); return h && (h.seen ? `offline since ${clock(h.seen)}` : 'offline') }
+export const offline = (g: any) => { const h = g.kind === 'server' && silentOf(g); return h && (h.seen ? `offline since ${clock(h.seen)}` : 'offline') }
 export const needs = (g: any): string[] => [offline(g), g.updates?.important && some(g.updates.important, 'important update'), g.updates?.reboot && 'needs a restart', ...fullDisks(g)].filter(Boolean) as string[]
 export const needy = computed(() => gear.value.filter(g => needs(g).length))
 export const isBroken = (s: Item) => ['stopped', 'failed'].includes(s.state) && !s.off && !isSilent(s)
