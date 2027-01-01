@@ -308,6 +308,10 @@ A key is worth changing now and then: if someone ever copied it, the copy stops 
       curl -fsSL https://raw.githubusercontent.com/kp1304/quest-base/main/helper/quest-helper.sh -o quest-helper.sh
       bash quest-helper.sh ssh auto
 
+### Your KeePass file
+
+Keep the `.kdbx` file in a folder named `KeePassDB` in your Nextcloud. **SSH keys** then shows its name, when it last changed and a button to that folder, under **Passwords**. Open the file in a KeePass app, such as KeePassXC, KeePassium or Keepass2Android. Quest base never opens the file, and there is no place here to type its password: whoever took over a website could read everything typed there.
+
 ### On your home screen
 
 Android: Chrome's menu, then **Add to Home screen** or **Install app**. iPhone: **Share**, then **Add to Home Screen**. It opens like an app. On an iPhone you sign in once more there, because it keeps its own login.

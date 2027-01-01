@@ -8,6 +8,7 @@ import GearCard from '@/components/GearCard.vue'
 import KeyReminder from '@/components/KeyReminder.vue'
 import ItemRow from '@/components/ItemRow.vue'
 import OtherSide from '@/components/OtherSide.vue'
+import PasswordFile from '@/components/PasswordFile.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -55,5 +56,6 @@ const add = () => newItem(list.value.type, route.page === 'quests' && LINES[filt
       <EmptyState :art="list.art" :title="list.rows().length ? 'Nothing matches' : `No ${list.title === 'SSH keys' ? 'keys' : list.title.toLowerCase()} yet under ${AREAS[area]}`" :text="list.rows().length ? 'Try another filter or search.' : list.empty" />
     </Card>
     <OtherSide :count="elsewhere" />
+    <PasswordFile v-if="route.page === 'keys' && app.mode === 'server'" :key="area" />
   </div>
 </template>
