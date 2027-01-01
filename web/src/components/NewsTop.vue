@@ -6,7 +6,7 @@ import Section from '@/components/Section.vue'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import type { News, NewsState } from '@/lib/news'
-import { forYou, touches } from '@/lib/news'
+import { forYouIn, touches } from '@/lib/news'
 import { goTo } from '@/lib/route'
 import { app } from '@/lib/store'
 
@@ -24,9 +24,10 @@ onMounted(
 )
 const week = Date.now() / 1000 - 7 * 86400
 const rank = (n: News) => (touches(n).danger ? 3 : n.score)
+const forYou = computed(() => forYouIn(state.value))
 const top = computed(() =>
   (state.value?.items || [])
-    .filter(n => !n.read && n.at > week && forYou(n))
+    .filter(n => !n.read && n.at > week && forYou.value(n))
     .sort((a, b) => rank(b) - rank(a) || b.at - a.at)
     .slice(0, 4),
 )

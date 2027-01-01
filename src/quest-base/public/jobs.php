@@ -77,21 +77,26 @@ function agent_next(string $host): never
                             RETURNING id, request, kind, hot",
                         [time(), $host],
                     )[0] ?? null;
+        $own = ($job['kind'] ?? '') === ''; // you asked for it, so it does not wait until you are away
+        if (!$job && $hold === '' && find_asked()) {
+            $job = find_words_next($host) ?? find_next($host);
+        }
         if (!$job && $idle && $hold === '') {
+            $own = false;
             $idle = false;
-            $job = find_next($host) ?? (news_next($host) ?? sorter_next($host));
+            $job = find_words_next($host) ?? (find_next($host) ?? (news_next($host) ?? sorter_next($host)));
         }
         if ($job) {
             header('X-Quest-Do: ask');
             header('X-Quest-Job: ' . $job['id']);
-            if ($job['kind'] !== '') {
+            if (!$own) {
                 header('X-Quest-Rest: 1'); // stops as soon as you are back
             }
             header('Content-Type: application/json');
             header('Cache-Control: no-store');
             // While you use that computer, or after it got too hot, it may use half of its processor.
             exit(
-                $job['kind'] === '' && (!$free || ($job['hot'] ?? 0) > 0)
+                $own && (!$free || ($job['hot'] ?? 0) > 0)
                     ? ai_gently($job['request'], (int) ($_SERVER['HTTP_X_QUEST_THREADS'] ?? 0))
                     : $job['request']
             );
@@ -144,7 +149,10 @@ function agent_result(string $host): never
     }
     if ($job && $job['kind'] !== '') {
         q('DELETE FROM jobs WHERE id = ?', [$job['id']]);
-        $done = ['news' => news_result(...), 'sites' => find_result(...)][$job['kind']] ?? sorter_result(...);
+        $done =
+            ['news' => news_result(...), 'sites' => find_result(...), 'words' => find_words_result(...)][
+                $job['kind']
+            ] ?? sorter_result(...);
         $done($job, $error ? null : $content);
         out(200, OK);
     }

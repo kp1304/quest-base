@@ -296,6 +296,9 @@ function news_tables(PDO $pdo): void
         at INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (side, topic)
     ) WITHOUT ROWID');
+    add_columns($pdo, 'news_topics', [
+        "words TEXT NOT NULL DEFAULT ''", // what the AI says to search for
+    ]);
     $pdo->exec("CREATE TABLE IF NOT EXISTS news_sites (
         id INTEGER PRIMARY KEY,
         side TEXT NOT NULL,

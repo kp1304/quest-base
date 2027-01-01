@@ -59,6 +59,7 @@ const KINDS: Record<string, string> = {
   sort: 'Window names',
   news: 'News',
   sites: 'News sites',
+  words: 'Search words for news sites',
 }
 const time = (s: number) => (s < 90 ? `${s} s` : `${Math.round(s / 60)} min`)
 const windows = (host: string) => /windows/i.test(gear.value.find(g => g.host === host)?.spec?.os || '')

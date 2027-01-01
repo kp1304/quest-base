@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // News from sites you choose. Works without an AI; with one, it also says what fits you.
-import { CheckCheck, Plus, RefreshCw, Sparkles } from '@lucide/vue'
+import { CheckCheck, ChevronDown, Plus, RefreshCw, Search, Sparkles } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import NewsSitesDialog from '@/components/dialogs/NewsSitesDialog.vue'
 import NewsTasteDialog from '@/components/dialogs/NewsTasteDialog.vue'
@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { api } from '@/lib/api'
 import type { News, NewsState } from '@/lib/news'
-import { forYou } from '@/lib/news'
+import { forYouIn, rows } from '@/lib/news'
 import { goTo } from '@/lib/route'
 import { app, fail } from '@/lib/store'
 
@@ -31,14 +31,17 @@ onMounted(async () => {
   if (app.mode !== 'server') return
   await get()
   await get({ fresh: true })
+  let tick = 0
   timer = window.setInterval(() => {
-    if (!document.hidden && !panel.value) get()
-  }, 60000)
+    // Every minute, and more often while you wait for a search.
+    if (++tick % (progress.value ? 1 : 12) === 0 && !document.hidden && !panel.value && !busy.value) get()
+  }, 5000)
 })
 onUnmounted(() => clearInterval(timer))
 
 const names = computed(() => Object.fromEntries((state.value?.feeds || []).map(f => [f.id, f.name])))
-const fits = computed(() => state.value?.items.filter(forYou) || [])
+const forYou = computed(() => forYouIn(state.value))
+const fits = computed(() => state.value?.items.filter(forYou.value) || [])
 // "For you" is where you start once there is something in it.
 const now = computed(() => filter.value || (fits.value.some(n => !n.read) ? 'you' : 'all'))
 const pick = (f: string) => {
@@ -49,10 +52,16 @@ const list = computed(() => {
   const t = search.value.trim().toLowerCase()
   return (state.value?.items || [])
     .filter(n =>
-      now.value === 'you' ? forYou(n) : now.value === 'kept' ? n.kept : now.value === 'new' ? !n.read : true,
+      now.value === 'you' ? forYou.value(n) : now.value === 'kept' ? n.kept : now.value === 'new' ? !n.read : true,
     )
     .filter(n => !t || `${n.title} ${n.about} ${n.text} ${names.value[n.feed]}`.toLowerCase().includes(t))
 })
+/** The days of which you opened everything from a site. */
+const opened = ref(new Set<string>())
+// When you search or look at what you kept, nothing is left out.
+const lines = computed(() =>
+  search.value.trim() || now.value === 'kept' ? list.value.map(item => ({ item })) : rows(list.value, opened.value),
+)
 const unread = computed(() => state.value?.items.filter(n => !n.read).length || 0)
 const read = (n: News, on: boolean) => {
   if (!!n.read === on) return
@@ -85,7 +94,7 @@ const openSites = () => {
   panel.value = 'sites'
 }
 const sites = useSites(state, openSites)
-const { ideas, offers, busy, error, add } = sites
+const { ideas, fitting, offers, busy, error, add, addAll, findNow, progress } = sites
 const showSites = () => {
   openSites()
   error.value = ''
@@ -104,7 +113,10 @@ const saved = (s: NewsState) => {
     <PageHeader title="News" description="From sites you choose, without ads or tracking.">
       <template v-if="state?.feeds.length"
         ><Button variant="secondary" @click="panel = 'taste'"><Sparkles />What I like</Button
-        ><Button @click="showSites"><Plus />Sites</Button></template
+        ><Button variant="secondary" @click="showSites"><Plus />Sites</Button
+        ><Button :disabled="state.asked && !!progress" @click="state.likes ? findNow() : (panel = 'taste')"
+          ><Search />Find sites for me</Button
+        ></template
       >
     </PageHeader>
     <EmptyState
@@ -160,9 +172,27 @@ const saved = (s: NewsState) => {
           ><Button v-if="unread" variant="ghost" @click="readAll"><CheckCheck />Mark all as read</Button>
         </div>
       </div>
-      <p v-if="offers">
-        {{ offers }} more {{ offers === 1 ? 'site fits' : 'sites fit' }} what you like.
-        <button type="button" class="underline" @click="showSites">See {{ offers === 1 ? 'it' : 'them' }}</button>
+      <p v-if="progress" role="status" class="text-muted-foreground">{{ progress }}</p>
+      <div
+        v-if="offers"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-lg border-2 border-border p-3"
+      >
+        <p>
+          <b>{{ offers }} more {{ offers === 1 ? 'site fits' : 'sites fit' }} what you like.</b> News only comes from
+          sites you add.
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <Button v-if="fitting.length > 1" :disabled="!!busy" @click="addAll"
+            ><Plus />{{
+              busy || `Add ${fitting.length === offers ? 'them all' : `the best ${fitting.length}`}`
+            }}</Button
+          ><Button variant="secondary" @click="showSites">Look at {{ offers === 1 ? 'it' : 'them' }}</Button>
+        </div>
+      </div>
+      <p v-else-if="!state.likes">
+        News only comes from sites you add.
+        <button type="button" class="underline" @click="panel = 'taste'">Write what you like</button>, and sites for it
+        show up here.
       </p>
       <p v-if="failed.length" class="text-destructive">
         Could not get new items from {{ failed.map(f => f.name).join(', ') }}.
@@ -178,14 +208,20 @@ const saved = (s: NewsState) => {
       </p>
       <Section :title="now === 'you' ? 'For you' : now === 'kept' ? 'Kept' : now === 'new' ? 'Unread' : 'Everything'">
         <div v-if="list.length" class="divided">
-          <NewsRow
-            v-for="n in list.slice(0, shown)"
-            :key="n.id"
-            :item="n"
-            :site="names[n.feed]"
-            @read="read(n, $event)"
-            @keep="keep(n, $event)"
-          />
+          <template v-for="r in lines.slice(0, shown)" :key="'item' in r ? r.item.id : r.key">
+            <NewsRow
+              v-if="'item' in r"
+              :item="r.item"
+              :site="names[r.item.feed]"
+              @read="read(r.item, $event)"
+              @keep="keep(r.item, $event)"
+            />
+            <div v-else class="py-1">
+              <Button variant="ghost" size="sm" @click="opened.add(r.key)"
+                ><ChevronDown />{{ r.more }} more from {{ names[r.feed] }}</Button
+              >
+            </div>
+          </template>
         </div>
         <p v-else class="px-2 py-3 text-muted-foreground">
           {{
@@ -196,7 +232,7 @@ const saved = (s: NewsState) => {
                 : 'Nothing new.'
           }}
         </p>
-        <Button v-if="list.length > shown" variant="ghost" class="mt-2" @click="shown += 40">Show more</Button>
+        <Button v-if="lines.length > shown" variant="ghost" class="mt-2" @click="shown += 40">Show more</Button>
       </Section>
     </template>
 

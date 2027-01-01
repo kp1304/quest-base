@@ -11,32 +11,30 @@ import type { NewsState } from '@/lib/news'
 
 const props = defineProps<{ state: NewsState; sites: Sites }>()
 const emit = defineEmits<{ close: [] }>()
-const { url, error, busy, fitting, others, offers, add, addAll, noSite, drop } = props.sites
+const { url, error, busy, fitting, others, offers, add, addAll, addOrFind, noSite, drop } = props.sites
 </script>
 
 <template>
   <AppDialog
     open
     title="Sites"
-    description="Paste the address of a site. Its feed is found for you."
+    description="Type the address of a site, such as kompas.com, or what it should be about. A subject is searched at Feedly."
     @close="emit('close')"
   >
-    <form class="flex items-start gap-2" novalidate @submit.prevent="add(url)">
+    <form class="flex items-start gap-2" novalidate @submit.prevent="addOrFind">
       <Field :data-invalid="!!error || undefined" class="gap-1.5"
-        ><FieldLabel for="site" class="sr-only">Address of a site</FieldLabel
+        ><FieldLabel for="site" class="sr-only">Address or subject</FieldLabel
         ><Input
           id="site"
           v-model="url"
-          type="url"
-          inputmode="url"
-          placeholder="laravel-news.com"
+          placeholder="kompas.com, or: space games"
           autocapitalize="none"
           autocomplete="off"
           spellcheck="false"
           :aria-invalid="!!error || undefined"
         /><FieldError v-if="error">{{ error }}</FieldError></Field
       >
-      <Button type="submit" :disabled="!!busy || !url.trim()">{{ busy ? 'Looking…' : 'Add' }}</Button>
+      <Button type="submit" :disabled="!!busy || !url.trim()">{{ busy ? 'Looking…' : 'Find' }}</Button>
     </form>
     <section v-if="offers" class="grid gap-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
