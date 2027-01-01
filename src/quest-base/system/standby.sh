@@ -135,12 +135,22 @@ try_copy() {
   return $r
 }
 
+# After a quiet while, the first contact over ZeroTier can take longer than ssh waits, so it tries a few times.
+fetch_file() {
+  local i
+  for i in 1 2 3 4; do
+    if remote fetch > "$1" 2>"$store/ssh.log"; then return 0; fi
+    [ "$i" = 4 ] || sleep 5
+  done
+  return 1
+}
+
 # Fetches a copy, tests it, and only then keeps it. A bad one never replaces a good one.
 fetch() {
   local new="$store/new.tgz"; why=""; made=0; from=""
   [ "$(role)" = standby ] || die "this server is not a standby."
   exec 8>/run/quest-base.lock; flock -w 900 8 || die "an update is still busy."
-  if ! remote fetch > "$new" 2>"$store/ssh.log"; then
+  if ! fetch_file "$new"; then
     why="could not fetch it from $(val QUEST_LIVE): $(tail -n 1 "$store/ssh.log" | tr -cd '[:print:]' | cut -c1-120)"
   elif ! try_copy "$new"; then
     [ ! -f "$store/latest.tgz" ] || { local bad=$why; why=""; try_copy "$store/latest.tgz" || true; why=$bad; }
