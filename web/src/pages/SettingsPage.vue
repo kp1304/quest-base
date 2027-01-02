@@ -6,6 +6,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import PasskeyDialog from '@/components/dialogs/PasskeyDialog.vue'
 import Section from '@/components/Section.vue'
 import AiPanel from '@/components/AiPanel.vue'
+import ChatLink from '@/components/ChatLink.vue'
 import PushPanel from '@/components/PushPanel.vue'
 import AppDialog from '@/components/AppDialog.vue'
 import { Badge } from '@/components/ui/badge'
@@ -199,6 +200,7 @@ const loadBackup = () => {
       <template v-if="app.mode === 'server'">
         <PushPanel />
         <AiPanel />
+        <ChatLink />
         <Section
           title="Passkeys"
           description="Sign in with your fingerprint, face or PIN. Add one on each device you use."

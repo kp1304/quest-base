@@ -47,6 +47,8 @@ export const app = reactive({
   phones: [] as Phone[],
   sick: [] as { id: string; name: string; state: string }[],
   standby: null as null | { good: number; error: string },
+  /** The address of your own AI chat, such as Open WebUI. Empty: no link in the menu. */
+  chat: '',
   jobs: [] as Job[],
   review: null as { id: number; label: string; message: string; entries: Entry[] } | null,
   models: [] as ModelGroup[],

@@ -24,6 +24,7 @@ require_once __DIR__ . '/phones.php';
 // Your own AI. Everything for it goes through ai.php.
 require_once __DIR__ . '/ai.php';
 require_once __DIR__ . '/jobs.php';
+require_once __DIR__ . '/chat.php';
 require_once __DIR__ . '/sorter.php';
 
 // My day.

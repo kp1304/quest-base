@@ -41,6 +41,7 @@ const flip = () =>
     say(s.on ? 'Your AI may work again.' : 'Your AI is switched off, and its tasks are gone.')
   }, fail)
 const MAY = [
+  'Chat with you on the Chat page',
   'Turn what you type into entries, which you check before they are saved',
   'Say what window names were about, if you turned that on',
   'Sum up and round up news, and pick items and sites that fit you, if you turned that on',

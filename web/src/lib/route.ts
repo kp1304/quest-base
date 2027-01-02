@@ -9,6 +9,7 @@ export const PAGES = [
   'gear',
   'day',
   'news',
+  'chat',
   'files',
   'servers',
   'upkeep',

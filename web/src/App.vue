@@ -25,6 +25,7 @@ import { area, moveTo, route } from '@/lib/route'
 import { app, sideOf, start } from '@/lib/store'
 import { ui } from '@/lib/ui'
 import BasePage from '@/pages/BasePage.vue'
+import ChatPage from '@/pages/ChatPage.vue'
 import ContactsPage from '@/pages/ContactsPage.vue'
 import DayPage from '@/pages/DayPage.vue'
 import DrivesPage from '@/pages/DrivesPage.vue'
@@ -59,6 +60,7 @@ watch([() => route.id, () => app.ready], () => {
           <BasePage v-if="route.page === 'base'" />
           <DayPage :key="area" v-else-if="route.page === 'day'" />
           <NewsPage :key="area" v-else-if="route.page === 'news'" />
+          <ChatPage :key="area" v-else-if="route.page === 'chat'" />
           <VideosPage v-else-if="route.page === 'videos'" />
           <ContactsPage :key="area" v-else-if="route.page === 'contacts'" />
           <DrivesPage :key="area" v-else-if="route.page === 'drives'" />
