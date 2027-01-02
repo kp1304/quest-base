@@ -20,7 +20,7 @@
 # repository, never from the website. A scan has your public SSH keys, whose keys may log in here and which servers you have
 # logged in to. It never sends private SSH keys, and for cron
 # jobs it reads the schedule and program name only.
-VER=19
+VER=20
 set -u
 export LC_ALL=C
 OLLAMA=${OLLAMA_URL:-http://127.0.0.1:11434}

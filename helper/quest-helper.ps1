@@ -18,7 +18,7 @@
 # repository, never from the website. A scan has your public SSH keys, whose keys may log in here and which servers you have
 # logged in to. It never sends private SSH keys.
 param([Parameter(Position = 0)][string]$Action = 'help', [Parameter(Position = 1)][string]$Folder, [Parameter(Position = 2)][string]$Label, [string]$Url, [string]$Code, [string]$CfId, [string]$CfSecret, [string]$Name, [string]$Updates, [switch]$Ssh)
-$ver = 19
+$ver = 20
 $raw = 'https://raw.githubusercontent.com'
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -186,6 +186,21 @@ function Get-Config {
   @{ url = $c.url; name = $c.name; headers = $h; repo = "$($c.repo)" }
 }
 function Get-Status($err) { try { [int]$err.Exception.Response.StatusCode } catch { 0 } }
+# At login Windows shows a console before PowerShell can hide it, so there it starts without one. Needs Windows 10 1809.
+function Get-RunLine {
+  $line = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$app`" run"
+  if ([Environment]::OSVersion.Version.Build -ge 17763) { "conhost.exe --headless $line" } else { $line }
+}
+# A line from an older version is replaced. One that was taken out stays out.
+function Update-RunLine {
+  $now = (Get-ItemProperty $runKey -Name QuestHelper -ErrorAction SilentlyContinue).QuestHelper
+  if ($now -and $now -ne (Get-RunLine)) { Set-ItemProperty $runKey -Name QuestHelper -Value (Get-RunLine) }
+}
+function Start-Hidden([string]$what) { # this helper again, with no window at all
+  $i = New-Object Diagnostics.ProcessStartInfo 'powershell.exe', "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$app`" $what"
+  $i.UseShellExecute = $false; $i.CreateNoWindow = $true
+  [void][Diagnostics.Process]::Start($i)
+}
 function Stop-Helper {
   Remove-ItemProperty $runKey -Name QuestHelper -ErrorAction SilentlyContinue
   Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
@@ -208,7 +223,7 @@ function Install-Helper {
   if ($PSCommandPath -ne $app) { Copy-Item $PSCommandPath $app -Force }
   Stop-Helper
   $line = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$app`" run"
-  Set-ItemProperty $runKey -Name QuestHelper -Value "powershell.exe $line"
+  Set-ItemProperty $runKey -Name QuestHelper -Value (Get-RunLine)
   Start-Process powershell.exe -ArgumentList $line -WindowStyle Hidden
   "$n is connected. It will appear on the website in a moment."
 }
@@ -706,6 +721,7 @@ function Start-Loop {
   try { if (-not $one.WaitOne(0)) { return } } catch [Threading.AbandonedMutexException] { }
   $c = Get-Config
   if (-not $c) { throw 'Not connected yet.' }
+  try { Update-RunLine } catch { }
   $body = Join-Path $dir 'task.tmp'; $answer = Join-Path $dir 'answer.tmp'
   if (Test-Path $sshOn) { Remove-SshList }
   $last = [datetime]::MinValue; $checked = [datetime]::MinValue; $acted = [datetime]::MinValue; $listed = [datetime]::MinValue; $drives = ''; $wait = 5; $models = @(); $hour = -1; $worked = 0; $keyed = [datetime]::MinValue
@@ -714,7 +730,7 @@ function Start-Loop {
       $checked = Get-Date
       if (Update-Self $c) {
         $one.ReleaseMutex()
-        Start-Process powershell.exe -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$app`" run" -WindowStyle Hidden
+        Start-Hidden run
         return
       }
     }
@@ -726,7 +742,7 @@ function Start-Loop {
       if ($plugged -ne $drives -or ((Get-Date) - $listed).TotalSeconds -ge 300) {
         $change = $plugged -ne $drives; $drives = $plugged; $listed = Get-Date; try { Send-Now $c } catch { }
         $old = (Get-Unix) - 86400; $sick = -not (Test-Path $healthFile) -or [long]"$(Get-Content $healthFile -TotalCount 1)" -lt $old + 82800
-        if ($sick -or ($change -and (Test-Path $autoFile)) -or @(Read-Folders | Where-Object { [long]$_.at -lt $old })) { Start-Process powershell.exe -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$app`" files-now" -WindowStyle Hidden }
+        if ($sick -or ($change -and (Test-Path $autoFile)) -or @(Read-Folders | Where-Object { [long]$_.at -lt $old })) { Start-Hidden files-now }
       }
     }
     try {
