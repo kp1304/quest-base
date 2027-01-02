@@ -56,7 +56,10 @@ function status(array $in): array
                 WHERE ignored = 0 AND health <> '' AND json_extract(health, '$.state') <> 'good'",
         ),
         'standby' => json_decode((string) @file_get_contents(dirname(db_file()) . '/standby.json'), true) ?: null,
-        'jobs' => q("SELECT id, host, model, label, status FROM jobs WHERE kind = '' ORDER BY id"),
+        'chat' => (string) setting('ai_chat'),
+        'jobs' => q("SELECT id, host, model, label, status FROM jobs WHERE kind = '' AND label <> ? ORDER BY id", [
+            CHAT,
+        ]),
     ];
 }
 

@@ -52,6 +52,7 @@ function ai_request(
     int $context,
     int $longest,
     bool $rest = false,
+    ?array $chat = null, // a conversation, in place of one prompt
 ): string {
     return json_encode(
         [
@@ -59,11 +60,14 @@ function ai_request(
             'stream' => false,
             'think' => false,
             ...$rest ? ['keep_alive' => '30s'] : [], // soon out of memory again
-            'format' => $format,
+            ...$chat ? [] : ['format' => $format],
             'options' => ['temperature' => 0, 'num_ctx' => $context, 'num_predict' => $longest],
             'messages' => [
-                ['role' => 'system', 'content' => AI_RULES],
-                ['role' => 'user', 'content' => ai_hide($prompt)],
+                ['role' => 'system', 'content' => $chat ? CHAT_RULES : AI_RULES],
+                ...array_map(
+                    fn($m) => ['role' => $m['role'], 'content' => ai_hide($m['content'])],
+                    $chat ?? [['role' => 'user', 'content' => $prompt]],
+                ),
             ],
         ],
         JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
@@ -193,6 +197,19 @@ function ai_off(array $in): array
         q('DELETE FROM jobs');
     }
     return ai_state();
+}
+
+/** The address of a chat of your own, such as Open WebUI. The menu links to it; this server never opens it. */
+function ai_chat(array $in): array
+{
+    $url = line_in($in, 'url', 300);
+    abort_unless(
+        $url === '' || (preg_match('~\Ahttps?://[^\s/@]+(/\S*)?\z~i', $url) && filter_var($url, FILTER_VALIDATE_URL)),
+        422,
+        'That is not an address. It looks like http://192.168.196.5:3000',
+    );
+    setting('ai_chat', $url);
+    return ['chat' => $url];
 }
 
 function ai_state(): array

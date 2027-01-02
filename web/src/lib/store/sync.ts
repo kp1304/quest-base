@@ -39,6 +39,7 @@ export const sync = async () => {
     app.phones = j.phones || []
     app.sick = j.sick || []
     app.standby = j.standby || null
+    app.chat = j.chat || ''
     app.passkeys = canPasskey() ? j.passkeys : -1
     setModels(
       app.helpers

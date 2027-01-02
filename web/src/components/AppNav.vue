@@ -2,16 +2,19 @@
 // The same groups everywhere: a side bar that folds to icons, and on a phone three large tabs plus Add.
 import {
   Bell,
+  Bot,
   CalendarDays,
   Castle,
   Clapperboard,
   ContactRound,
   Cpu,
+  ExternalLink,
   Flag,
   FolderOpen,
   HardDrive,
   KeyRound,
   ListTodo,
+  MessageCircle,
   Newspaper,
   Package,
   PanelLeftClose,
@@ -45,6 +48,7 @@ const GROUPS: { name: string; icon: any; links: Link[] }[] = [
       { page: 'day', name: 'My day', icon: CalendarDays },
       { page: 'upkeep', name: 'Upkeep', icon: Bell },
       { page: 'news', name: 'News', icon: Newspaper },
+      { page: 'chat', name: 'Chat', icon: MessageCircle },
     ],
   },
   {
@@ -147,6 +151,19 @@ onUnmounted(() => big.removeEventListener('change', watchSize))
             ><span class="sr-only">needs attention</span></i
           >
         </a>
+        <a
+          v-if="g.name === 'Plan' && app.chat"
+          :href="app.chat"
+          target="_blank"
+          rel="noopener noreferrer"
+          :title="wide ? undefined : 'Open WebUI, in a new tab'"
+          class="flex items-center rounded-md outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring"
+          :class="wide ? 'min-h-10 gap-3 px-3' : 'min-h-12 justify-center'"
+        >
+          <Bot class="shrink-0 opacity-80" :class="wide ? 'size-5' : 'size-6'" /><span :class="!wide && 'sr-only'"
+            >Open WebUI<span class="sr-only">, opens in a new tab</span></span
+          ><ExternalLink v-if="wide" class="ml-auto size-4 opacity-60" />
+        </a>
       </div>
     </nav>
   </aside>
@@ -209,6 +226,16 @@ onUnmounted(() => big.removeEventListener('change', watchSize))
             ><span class="sr-only">needs attention</span></i
           ></a
         >
+        <a
+          v-if="group.name === 'Plan' && app.chat"
+          :href="app.chat"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="flex min-h-16 items-center gap-3 rounded-lg bg-secondary px-4 text-secondary-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring"
+          @click="open = ''"
+          ><Bot class="size-6 shrink-0" />Open WebUI<span class="sr-only">, opens in a new tab</span
+          ><ExternalLink class="ml-auto size-4 shrink-0 opacity-60"
+        /></a>
       </nav>
     </SheetContent>
   </Sheet>

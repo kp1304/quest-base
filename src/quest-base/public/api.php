@@ -52,9 +52,12 @@ $routes = [
     'phone_scan' => phone_scan(...),
     'phone_off' => phone_off(...),
 
-    // ai.php, jobs.php and sorter.php
+    // ai.php, jobs.php, chat.php and sorter.php
     'ai' => ai_state(...),
     'ai_off' => ai_off(...),
+    'ai_chat' => ai_chat(...),
+    'chat' => chat(...),
+    'chat_answer' => chat_answer(...),
     'ask' => ask(...),
     'answer' => answer(...),
     'claim' => claim(...),

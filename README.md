@@ -67,6 +67,12 @@ Nothing the AI fills in is saved until you have checked it. Quest base shows eac
 - **Your things**, the shelves with your gear, come after those.
 - Press a title to fold that part. It then says in one line what is inside. This is remembered on each device.
 
+### Chat
+
+**Chat** talks with a model on one of your own computers, through its helper, so it works wherever you sign in. The whole answer comes at once. It waits while you play a game there or when it gets too hot. The conversation is only in the open page: a reload removes it. **Stop** means the answer is no longer wanted, but the computer may still finish the one it started.
+
+Do you run Open WebUI as well? Put its address under **Settings**, and the menu links to it. That one works only on devices that can reach the address.
+
 ### What runs where
 
 **Servers** has a short card per server: whether it is online, how full its disks are, and the apps you use. Databases, scheduled jobs, network and the machine's own services are folded away under **more in the background**. Your own computers come below the servers. The buttons above show one kind of service on every computer.
